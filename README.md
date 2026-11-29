@@ -1,3 +1,11 @@
+## 2026-11-29 後台「成效統計」只給總管理者
+
+使用者要求 `/admin/analytics` 只給總管理者。原本這頁是全站匿名彙總，所有登入的後台帳號都能看。
+
+- 後端權限表新增 `analytics.site`（只給 super_admin），成效統計頁的七支 API（`/admin/analytics/traffic`、`engagement`、`monthly`、`health`、`not-found`、`crawlers`、`contact-hours`）改用它，其他角色 403。
+- 側欄「成效統計」與路由守衛跟著 `analytics.site`；使用小技巧的角色說明、使用者頁的唯讀／總管理者角色說明一併改。
+- 招生統計頁的參觀預約統計（`funnel` 等四支，`admissions.stats`）與逐人授權不變。沒有 migration。
+
 ## 2026-11-29 廣告成效：Meta 廣告活動的花費與成效自動抓（PR #162，已部署 main `8898d223`，紀錄見 `deploy/README.md`）
 
 業主問「有辦法讓我透過 Meta 接入廣告或是這個活動的期間嗎，這樣我才可以記錄每次活動的花費以及成效」，選了先照 Meta 上建的廣告活動抓（「直接幫我做」）。規格與我施工時定的判斷在 `docs/specs/2026-11-29-meta-ad-campaigns-design.md`；變數與上線步驟在 `deploy/README.md` 同日段落。

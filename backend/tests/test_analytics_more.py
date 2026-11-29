@@ -126,8 +126,8 @@ async def test_rollup_and_monthly_summary(admin_client, minghua_client, public_c
     assert item["bookings"] == 0
     assert [row["key"] for row in item["form"]][:2] == ["visit", "campus"]
     assert {row["key"] for row in item["sources"]} == {"ai", "search"}
-    other = (await minghua_client.get(f"{BASE}/admin/analytics/monthly")).json()
-    assert {item["month"]: item for item in other["months"]}[month.isoformat()[:7]]["bookings"] is None
+    # 成效統計 2026-11-29 起只給總管理者（analytics.site）。
+    assert (await minghua_client.get(f"{BASE}/admin/analytics/monthly")).status_code == 403
 
 
 @pytest.mark.asyncio

@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.auth.deps import get_current_user, get_db_session
 from app.auth.models import User
-from app.auth.permissions import covers_campus, has_capability
+from app.auth.permissions import covers_campus, has_capability, require_scope
 from app.campuses.models import CAMPUS_KEYS
 from app.common import ratelimit
 from app.common.timezones import now_utc
@@ -165,6 +165,7 @@ async def get_monthly(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ) -> dict:
+    require_scope(current_user, "analytics.site")
     stats_start = request.app.state.settings.analytics_stats_start
     summary = await monthly_service.get_monthly(db, _booking_campuses(current_user), stats_start)
     return {**summary, "stats_start": stats_start, "as_of": now_utc()}
@@ -190,6 +191,7 @@ async def get_stats_health(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ) -> dict:
+    require_scope(current_user, "analytics.site")
     day, issues = await stats_health.check(db, request.app.state.settings, ga4=request.app.state.ga4_ads)
     return {
         "day": day,
@@ -236,6 +238,7 @@ async def get_not_found(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ) -> dict:
+    require_scope(current_user, "analytics.site")
     summary = await crawler_service.get_not_found(db, days, request.app.state.settings.analytics_stats_start)
     return {**summary, "as_of": now_utc()}
 
@@ -280,6 +283,7 @@ async def get_crawlers(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ) -> dict:
+    require_scope(current_user, "analytics.site")
     summary = await crawler_service.get_crawlers(db, days, request.app.state.settings.analytics_stats_start)
     return {**summary, "as_of": now_utc()}
 
@@ -332,5 +336,6 @@ async def get_contact_hours(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ) -> dict:
+    require_scope(current_user, "analytics.site")
     summary = await contact_hours_service.get_contact_hours(db, days, request.app.state.settings.analytics_stats_start)
     return {**summary, "as_of": now_utc()}

@@ -82,6 +82,9 @@ _CAPABILITY_ROLES: dict[str, set[Role]] = {
     # 招生統計裡不分校區的全站數字：廣告花費與成效、廣告轉換回傳、Google 商家檔案、搜尋需求與搜尋成效、
     # 網站速度（CrUX）、LINE 官方帳號成效。沒有校區可以限，所以不跟著 admissions.stats 授權出去。
     "admissions.stats_site": {Role.SUPER_ADMIN},
+    # 成效統計頁（/admin/analytics/traffic、engagement、monthly、health、not-found、crawlers、
+    # contact-hours）：2026-11-29 業主裁定只給總管理者。原本是登入就能看的全站匿名彙總。
+    "analytics.site": {Role.SUPER_ADMIN},
     # 匯入／清除在籍清冊與歷年註冊（整批寫入、含學生住址比對）：授權看統計的人不能改資料。
     "admissions.imports": {Role.SUPER_ADMIN},
     # 後台列出「官網內容」各頁與素材庫、發布紀錄。接待有 content.read（案件畫面要讀分校資料），

@@ -6,7 +6,7 @@ const CAMPUS_READ = ['campuses.read', 'content.read', 'media.read']
 export const ROLE_CAPABILITIES: Record<Role, string[]> = {
   super_admin: [
     ...CAMPUS_READ, 'admissions.convert', 'admissions.imports', 'admissions.read', 'admissions.stats', 'admissions.stats_site',
-    'admissions.write', 'audit.read', 'audit.read_all', 'booking.cross_campus',
+    'admissions.write', 'analytics.site', 'audit.read', 'audit.read_all', 'booking.cross_campus',
     'booking.export', 'booking.handle', 'booking.manage', 'booking.read', 'campuses.activate', 'campuses.manage',
     'contact_phrases.manage', 'contact_phrases.read',
     'content.browse', 'content.manage', 'content.publish', 'content.release_restore', 'content.shared', 'content.shared_publish',
