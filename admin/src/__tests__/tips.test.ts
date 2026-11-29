@@ -1,6 +1,7 @@
 // 使用小技巧頁（2026-11-10）：內容資料的完整性（連結、角色、截圖）與頁面的篩選、角色顯示。
 // 2026-11-20：入口從側欄搬到頁首；頁面改成可展開的清單＋搜尋。
 // 2026-11-26：搜尋同義詞與標示、別的分類還有幾條、展開的那條寫進網址與複製連結、截圖放大。
+// 2026-11-29：圖文教學（每一步自己的小標與截圖）。
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
@@ -11,7 +12,7 @@ import { routes } from '../router'
 import { NAV_GROUPS, SEARCH_ONLY_GROUPS, canListNavItem, canSeeNavItem } from '../router/nav'
 import { useAuthStore } from '../stores/auth'
 import manifest from '../assets/tips/manifest.json'
-import { KEY_TIP_KEYWORDS, TIPS, TIP_SECTIONS, formatKey, matchSnippet, splitKeys, splitMatches, stepText, tipSearchParts } from '../tips/tips'
+import { KEY_TIP_KEYWORDS, TIPS, TIP_SECTIONS, formatKey, isGuide, matchSnippet, splitKeys, splitMatches, stepLead, stepTexts, tipImages, tipSearchParts, type TipStep } from '../tips/tips'
 import { tipSectionForPath } from '../tips/pageSections'
 import TipsView from '../views/TipsView.vue'
 import { testUser } from './fixtures'
@@ -48,14 +49,39 @@ describe('小技巧資料', () => {
   })
 
   it('有寫截圖的都拍了，資料夾裡也沒有沒人用的截圖', () => {
-    const wanted = TIPS.flatMap(tip => (tip.image ? [tip.image] : []))
+    // 整條一張的截圖，加上圖文教學每一步自己的截圖。
+    const wanted = TIPS.flatMap(tip => tipImages(tip).map(item => item.image))
     expect(new Set(wanted).size).toBe(wanted.length)
     expect([...shotFiles].sort()).toEqual([...wanted].sort())
     expect(Object.keys(sizes).sort()).toEqual([...wanted].sort())
-    for (const tip of TIPS.filter(tip => tip.image)) {
-      expect(tip.imageAlt, `${tip.id} 缺截圖說明`).toBeTruthy()
-      expect(sizes[tip.image!]!.width).toBeGreaterThan(0)
+    for (const tip of TIPS) {
+      for (const item of tipImages(tip)) {
+        expect(item.alt, `${tip.id}／${item.image} 缺截圖說明`).toBeTruthy()
+        expect(sizes[item.image]!.width).toBeGreaterThan(0)
+      }
     }
+  })
+
+  it('圖文教學：每一步都有小標、說明與自己的截圖；示意圖要標出來', () => {
+    const guides = TIPS.filter(isGuide)
+    expect(guides.map(tip => tip.id)).toEqual(['line-group-setup'])
+    for (const tip of guides) {
+      // 整條一張的截圖和每步一張的版型不混用
+      expect(tip.image, tip.id).toBeUndefined()
+      expect(tip.steps.length, tip.id).toBeGreaterThan(2)
+      for (const step of tip.steps as TipStep[]) {
+        expect(typeof step, tip.id).toBe('object')
+        expect(step.lead, `${tip.id}：${step.text}`).toBeTruthy()
+        expect(step.image, `${tip.id}：${step.lead}`).toBeTruthy()
+        expect(step.imageAlt, `${tip.id}：${step.lead}`).toBeTruthy()
+        // LINE 那一側不是真的截圖：說明文字寫「示意圖」的，圖下面也要有那一行小字（反過來也是）
+        expect(Boolean(step.caption), `${tip.id}：${step.lead}`).toBe(step.imageAlt!.includes('示意圖'))
+      }
+    }
+    // 一般的步驟（字串、或只帶 feature 的物件）不算圖文教學
+    expect(isGuide(TIPS.find(tip => tip.id === 'attend-inline')!)).toBe(false)
+    expect(stepLead('一般的步驟')).toBeUndefined()
+    expect(stepTexts({ lead: '小標', text: '說明' })).toEqual(['小標', '說明'])
   })
 
   it('按鍵：mod 在 Mac 是 ⌘、其他系統是 Ctrl，反引號拆成按鍵', () => {
@@ -72,7 +98,7 @@ describe('小技巧資料', () => {
     ])
     // 每條說明的反引號都成對，不會整段被當成按鍵。
     for (const tip of TIPS) {
-      for (const text of [tip.title, ...tip.steps.map(stepText)]) {
+      for (const text of [tip.title, ...tip.steps.flatMap(stepTexts)]) {
         expect(text.split('`').length % 2, `${tip.id}：${text}`).toBe(1)
       }
     }
@@ -91,7 +117,7 @@ describe('搜尋用的字', () => {
     expect(tipSearchParts(tip('search')).join(' ')).toContain('Ctrl＋K')
     // 已經寫在標題或步驟裡的字不用再列一次
     for (const item of TIPS) {
-      const visible = [item.title, ...item.steps.map(stepText)].join(' ')
+      const visible = [item.title, ...item.steps.flatMap(stepTexts)].join(' ')
       for (const word of item.keywords ?? []) expect(visible, `${item.id}：${word}`).not.toContain(word)
     }
   })
@@ -350,7 +376,7 @@ describe('小技巧頁', () => {
     const { wrapper } = await mountTips('super_admin')
     const input = wrapper.get('.tips__search input')
     await input.setValue('快捷鍵')
-    const withKeys = TIPS.filter(tip => [tip.title, ...tip.steps.map(stepText)].some(text => text.includes('`')))
+    const withKeys = TIPS.filter(tip => [tip.title, ...tip.steps.flatMap(stepTexts)].some(text => text.includes('`')))
     expect(wrapper.findAll('li.tip').map(li => li.attributes('id'))).toEqual(withKeys.map(tip => `tip-${tip.id}`))
     expect(wrapper.find('#tip-search').exists()).toBe(true)
     await input.setValue('颱風假')
@@ -383,7 +409,7 @@ describe('小技巧頁', () => {
     const { wrapper, router } = await mountTips('super_admin', { query: { section: 'visits' } })
     const input = wrapper.get('.tips__search input')
     const elsewhere = (word: string) => TIPS.filter(tip => tip.section !== 'visits'
-      && [tip.title, ...tip.steps.map(stepText), ...(tip.keywords ?? [])].join(' ').includes(word)).length
+      && [tip.title, ...tip.steps.flatMap(stepTexts), ...(tip.keywords ?? [])].join(' ').includes(word)).length
     // 這一類 0 條、別類有
     await input.setValue('密碼')
     expect(wrapper.findAll('li.tip')).toHaveLength(0)
@@ -482,10 +508,13 @@ describe('小技巧頁', () => {
     for (const tip of short) {
       expect(plain.wrapper.get(`#tip-${tip.id} .tip__shot`).attributes('style'), tip.id).toBeUndefined()
     }
-    expect(plain.wrapper.findAll('.tip__zoom').length).toBe(tall.filter(tip => {
-      const size = sizes[tip.image!]!
-      return Math.round((size.width * 440) / size.height) < size.width * 0.75
-    }).length)
+    const zoomedWhenCapped = (size: { width: number; height: number }) =>
+      size.height > 440 && Math.round((size.width * 440) / size.height) < size.width * 0.75
+    // 圖文教學每一步的圖一律排在說明下面，同樣限高（窄的 LINE 示意圖也是）。
+    const guideShots = TIPS.filter(isGuide).flatMap(tip => tipImages(tip).map(item => sizes[item.image]!))
+    expect(plain.wrapper.findAll('.tip__zoom').length).toBe(
+      tall.filter(tip => zoomedWhenCapped(sizes[tip.image!]!)).length + guideShots.filter(zoomedWhenCapped).length,
+    )
 
     const width = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth')
     const innerWidth = window.innerWidth
@@ -521,6 +550,101 @@ describe('小技巧頁', () => {
       expect(desktop.wrapper.find('#tip-search .tip__zoom').exists()).toBe(false)
       expect(desktop.wrapper.find('#tip-live-preview .tip__zoom').exists()).toBe(true)
       expect(desktop.wrapper.get('#tip-preview img').attributes('loading')).toBe('lazy')
+    } finally {
+      if (width) Object.defineProperty(Element.prototype, 'clientWidth', width)
+      window.innerWidth = innerWidth
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('圖文教學：標題旁標出來；展開後每一步是編號、小標、說明與那一步的圖', async () => {
+    const { wrapper } = await mountTips('super_admin')
+    const guide = TIPS.find(tip => tip.id === 'line-group-setup')!
+    const steps = guide.steps as TipStep[]
+    const row = wrapper.get('#tip-line-group-setup')
+    expect(row.get('.tip__badge').text()).toBe('圖文教學')
+    expect(row.get('.tip__toggle').text()).toBe(`${guide.title}圖文教學`)
+    expect(wrapper.findAll('.tip__badge')).toHaveLength(1)
+    expect(row.get('.tip__who').text()).toBe('誰能用：總管理者')
+
+    const items = row.findAll('ol.tip__guide > li.tip__guide-step')
+    expect(items).toHaveLength(steps.length)
+    // 一般條目的版型（一串步驟＋整條一張圖）不出現
+    expect(row.find('.tip__steps').exists()).toBe(false)
+    items.forEach((item, index) => {
+      const step = steps[index]!
+      expect(item.get('.tip__guide-num').text()).toBe(String(index + 1))
+      expect(item.get('.tip__guide-num').attributes('aria-hidden')).toBe('true')
+      expect(item.get('.tip__guide-lead').text()).toBe(step.lead)
+      expect(item.get('.tip__guide-text').text()).toBe(step.text)
+      const img = item.get('.tip__shot img')
+      expect(img.attributes('alt')).toBe(step.imageAlt)
+      expect(img.attributes('loading')).toBe('lazy')
+      expect(Number(img.attributes('width'))).toBe(sizes[step.image!]!.width)
+      expect(item.find('.tip__caption').exists()).toBe(Boolean(step.caption))
+      if (step.caption) expect(item.get('.tip__caption').text()).toBe('LINE 畫面示意')
+    })
+    expect(row.get('.tip__link').attributes('href')).toBe('/line-notifications')
+    // 頁名是英文開頭：「前往」後面空一格
+    expect(row.get('.tip__link').text()).toBe('前往 LINE 通知')
+    expect(row.get('.tip__copy').text()).toBe('複製這一條的連結')
+    // 櫃台進不去 LINE 通知：沒有「前往」，教學照樣看得到
+    const reception = await mountTips('reception')
+    expect(reception.wrapper.find('#tip-line-group-setup .tip__link').exists()).toBe(false)
+    expect(reception.wrapper.findAll('#tip-line-group-setup .tip__guide-step')).toHaveLength(steps.length)
+  })
+
+  it('特別強調的條目：只有 LINE 群組教學那一列標出來，其他列照舊', async () => {
+    expect(TIPS.filter(tip => tip.highlight).map(tip => tip.id)).toEqual(['line-group-setup'])
+    const { wrapper } = await mountTips('reception')
+    expect(wrapper.findAll('li.tip.is-highlight').map(li => li.attributes('id'))).toEqual(['tip-line-group-setup'])
+    // 展開、搜尋都不影響：強調的是那一列，不是某個狀態
+    await wrapper.get('#tip-line-group-setup .tip__toggle').trigger('click')
+    expect(wrapper.get('#tip-line-group-setup').classes()).toEqual(expect.arrayContaining(['is-open', 'is-highlight']))
+    await wrapper.get('.tips__search input').setValue('驗證碼')
+    expect(wrapper.get('#tip-line-group-setup').classes()).toContain('is-highlight')
+    expect(wrapper.find('#tip-line-group-setup .tip__title mark').exists()).toBe(false)
+    expect(wrapper.find('#tip-line-group-setup mark').exists()).toBe(true)
+  })
+
+  it('圖文教學：小標與說明裡的字都搜得到，收起的列下面列出對到的那一句', async () => {
+    const { wrapper } = await mountTips('super_admin')
+    const input = wrapper.get('.tips__search input')
+    // 只在小標裡
+    await input.setValue('產生驗證碼')
+    expect(wrapper.find('#tip-line-group-setup').exists()).toBe(true)
+    expect(wrapper.get('#tip-line-group-setup .tip__snippet').text()).toContain('按「產生驗證碼」')
+    // 只在說明裡
+    await input.setValue('未到場')
+    expect(wrapper.find('#tip-line-group-setup').exists()).toBe(true)
+    await wrapper.get('#tip-line-group-setup .tip__toggle').trigger('click')
+    expect(wrapper.findAll('#tip-line-group-setup .tip__guide-text mark').map(mark => mark.text())).toContain('未到場')
+    // 畫面上沒寫的說法
+    await input.setValue('綁定')
+    expect(wrapper.find('#tip-line-group-setup').exists()).toBe(true)
+  })
+
+  it('圖文教學：手機上後台截圖被縮小，點開看原本的大小，標題是那一步的小標', async () => {
+    const width = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth')
+    const innerWidth = window.innerWidth
+    vi.stubGlobal('ResizeObserver', class {
+      private readonly callback: () => void
+      constructor(callback: () => void) { this.callback = callback }
+      observe() { this.callback() }
+      disconnect() {}
+    })
+    try {
+      Object.defineProperty(Element.prototype, 'clientWidth', { configurable: true, get: () => 358 })
+      window.innerWidth = 390
+      const { wrapper } = await mountTips('super_admin')
+      const steps = TIPS.find(tip => tip.id === 'line-group-setup')!.steps as TipStep[]
+      const index = steps.findIndex(step => step.image === 'line-guide-refresh')
+      const item = wrapper.findAll('#tip-line-group-setup .tip__guide-step')[index]!
+      await item.get('.tip__zoom').trigger('click')
+      await flushPromises()
+      const dialog = wrapper.get('.tips__zoom-dialog')
+      expect(dialog.text()).toContain(steps[index]!.lead)
+      expect(Number(dialog.get('.tips__zoom-scroll img').attributes('width'))).toBe(sizes['line-guide-refresh']!.width)
     } finally {
       if (width) Object.defineProperty(Element.prototype, 'clientWidth', width)
       window.innerWidth = innerWidth

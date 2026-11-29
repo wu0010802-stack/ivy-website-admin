@@ -347,6 +347,10 @@ onMounted(() => load())
             <li>替每校選擇已驗證的群組，按「送測試訊息」確認群組真的收到。</li>
           </ol>
           <p class="field-help">推播會使用官方帳號每月的訊息則數：推到群組時，群組裡有幾個人就算幾則。</p>
+          <!-- 第 3～5 步每一步的畫面：使用小技巧的圖文教學（tips.ts 的 line-group-setup）。 -->
+          <p class="guide-link">
+            <router-link :to="{ path: '/tips', hash: '#tip-line-group-setup' }" data-test="line-guide-link">看圖文教學：讓學校的 LINE 群組收到參觀通知</router-link>
+          </p>
         </div>
       </section>
 
@@ -707,6 +711,26 @@ onMounted(() => load())
   margin: 16px 0 8px;
   padding-left: 20px;
   line-height: 1.8;
+}
+
+.guide-link {
+  margin: 8px 0 0;
+}
+
+.guide-link a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  font-weight: 600;
+}
+
+.guide-link a::after {
+  content: ' →' / '';
+  white-space: pre;
+}
+
+@media (pointer: coarse), (max-width: 720px) {
+  .guide-link a { min-height: 44px; }
 }
 
 .webhook {

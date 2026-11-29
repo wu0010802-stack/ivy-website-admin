@@ -39,6 +39,38 @@
     "height": 380,
     "width": 460
   },
+  "line-guide-assign": {
+    "height": 417,
+    "width": 752
+  },
+  "line-guide-card": {
+    "height": 393,
+    "width": 372
+  },
+  "line-guide-code": {
+    "height": 247,
+    "width": 690
+  },
+  "line-guide-invite": {
+    "height": 172,
+    "width": 372
+  },
+  "line-guide-paste": {
+    "height": 152,
+    "width": 372
+  },
+  "line-guide-refresh": {
+    "height": 476,
+    "width": 750
+  },
+  "line-guide-switches": {
+    "height": 196,
+    "width": 702
+  },
+  "line-guide-test": {
+    "height": 261,
+    "width": 372
+  },
   "live-preview": {
     "height": 780,
     "width": 1100
