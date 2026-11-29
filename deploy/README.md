@@ -14,6 +14,12 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
 - 後台：<https://www.ivykidschool.com/admin/>
 - Railway 網址：<https://web-production-04caa.up.railway.app/>（部署 smoke 與過渡期使用，robots 全擋；轉址與收尾見 `docs/website-admin/migration-checklist.md`「切換後待辦」）
 
+## 2026-11-29 後台「成效統計」只給總管理者（PR #163，main `55f16e9a`；已部署）
+
+- 新 capability `analytics.site`（只給 super_admin）。成效統計頁七支 API（`/admin/analytics/traffic`、`engagement`、`monthly`、`health`、`not-found`、`crawlers`、`contact-hours`）其他角色改回 403；側欄入口與路由守衛跟著它。`/auth/me` 的 `effective_capabilities` 總管理者多這一項。
+- 沒有 migration、沒有新變數、沒有依賴檔變動，沒有備份。回退可直接切回上一個映像（其他角色會重新看得到成效統計）。
+- 部署後檢查：CI 與 Deploy Railway production 全綠；正式站 `/api/website/v1/health` ok；正式站後台打包的成效統計項目帶 `capability:analytics.site`。**沒驗**：用分校帳號實際登入看 403 與側欄不出現（只有本機與 CI 測試）。
+
 ## 2026-11-29 廣告名單改版、廣告成效加 Meta 活動的花費與成效（PR #162，main `8898d223`；已部署）
 
 規格 `docs/specs/2026-11-29-meta-ad-campaigns-design.md`（Meta 活動）與 `docs/specs/2026-11-26-meta-lead-inbox-design.md` §6.1（廣告名單）。內容見根目錄 README 同日兩段。
