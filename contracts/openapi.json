@@ -18389,6 +18389,17 @@
             "title": "Status",
             "type": "string"
           },
+          "visit_parent_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visit Parent Name"
+          },
           "visit_request_id": {
             "anyOf": [
               {

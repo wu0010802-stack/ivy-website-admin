@@ -64,6 +64,12 @@ describe('補登對話框：帶入廣告名單', () => {
     expect(document.body.textContent).toContain('廣告名單轉成參觀案件')
   })
 
+  it('題目結尾有問號時先拿掉，聯絡紀錄不寫成「？：」', async () => {
+    await openDialog({ ...lead, answers: [{ question: '孩子目前幾歲？', answer: '未滿2歲' }, { question: '12/19（六）希望參觀的時段？', answer: '10:00–11:00' }] })
+    const note = document.body.querySelector<HTMLTextAreaElement>('textarea[placeholder^="例如：家長來電"]')!
+    expect(note.value).toBe('Meta 廣告名單（表單：義華參觀表單）\n孩子目前幾歲：未滿2歲\n12/19（六）希望參觀的時段：10:00–11:00')
+  })
+
   it('校區只能是名單所屬那一校；送出時帶 meta_lead_id 與預填的聯絡紀錄', async () => {
     const post = vi.spyOn(api, 'post').mockResolvedValue({ id: 'v1', status: 'confirmed', slot } as never)
     const wrapper = await openDialog(lead)

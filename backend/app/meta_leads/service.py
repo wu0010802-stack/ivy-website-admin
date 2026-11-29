@@ -18,12 +18,22 @@ from app.common.timezones import OPERATING_TZ, now_utc
 from app.meta_leads.models import MetaLead
 from app.operations import audit_service
 
-# Meta 即時表單內建的聯絡欄位代碼；姓名、電話另存欄位，不放進作答清單。
+# Meta 即時表單內建的聯絡欄位；姓名、電話另存欄位，不放進作答清單。
+# 欄位名稱跟著表單的語系：英文表單回代碼（full_name），中文表單回中文。正式站 2026-11-28 收到的是
+# 「全名」「電話號碼」，當時只認英文代碼，姓名電話全掉進作答、補登表單也帶不進去。
+# 只收實際看過的名稱；之後遇到別的寫法（例如分開的姓、名）再照實際收到的補。
 _FULL_NAME = "full_name"
 _FIRST_NAME = "first_name"
 _LAST_NAME = "last_name"
 _PHONE = "phone_number"
-_CONTACT_FIELDS = frozenset({_FULL_NAME, _FIRST_NAME, _LAST_NAME, _PHONE})
+_CONTACT_FIELDS = {
+    "full_name": _FULL_NAME,
+    "全名": _FULL_NAME,
+    "first_name": _FIRST_NAME,
+    "last_name": _LAST_NAME,
+    "phone_number": _PHONE,
+    "電話號碼": _PHONE,
+}
 _TW_MOBILE = re.compile(r"(?:\+?886|00886)0?(9\d{8})")
 # 轉案件時案件的網站來源：廣告、Meta（app/booking/attribution.py 的代碼）。
 ADS_SOURCE = "ads"
@@ -55,14 +65,28 @@ def contact_fields(fields: tuple[tuple[str, str], ...]) -> tuple[str | None, str
     first: dict[str, str] = {}
     answers: list[dict] = []
     for name, answer in fields:
-        if name in _CONTACT_FIELDS:
-            first.setdefault(name, answer)
+        if kind := _CONTACT_FIELDS.get(name.strip().casefold()):
+            first.setdefault(kind, answer)
         else:
             answers.append({"question": name, "answer": answer})
     full = first.get(_FULL_NAME) or " ".join(
         part for part in (first.get(_FIRST_NAME), first.get(_LAST_NAME)) if part
     )
     return (full.strip()[:64] or None), normalize_phone(first.get(_PHONE)), answers
+
+
+def lead_contact(lead: MetaLead) -> tuple[str | None, str | None, list[dict]]:
+    """名單要顯示的 (家長姓名, 電話, 其餘作答)。
+
+    認得中文欄位名稱以前收進來的名單，姓名電話還留在作答裡：讀的時候再拆一次，不回頭改資料
+    （沒轉成案件的名單到期就刪，轉成案件時整份清掉）。已經拆好的名單照欄位回傳。"""
+    answers = [item for item in (lead.answers or []) if isinstance(item, dict)]
+    if lead.parent_name and lead.phone:
+        return lead.parent_name, lead.phone, answers
+    name, phone, rest = contact_fields(
+        tuple((str(item.get("question", "")), str(item.get("answer", ""))) for item in answers)
+    )
+    return lead.parent_name or name, lead.phone or phone, rest
 
 
 async def lock_lead(db: AsyncSession, user: User, lead_id: uuid.UUID, capability: str) -> MetaLead:

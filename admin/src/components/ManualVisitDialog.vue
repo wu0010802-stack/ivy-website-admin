@@ -5,6 +5,7 @@ import { notifyWarning } from '../composables/notify'
 import { api, ApiError } from '../api/client'
 import type { MetaLeadOut, VisitRequestDetailOut, VisitRequestManualCreate, VisitSlotOut } from '../api/types'
 import { MANUAL_VISIT_SOURCES, PARTY_SIZE_OPTIONS, VISIT_SOURCE_LABELS, expectedStartStaffOptions, formatSlotWhen, slotStarted } from '../api/labels'
+import { questionLabel } from '../utils/metaLeads'
 import { groupSlotsByDay, slotChoiceTime } from '../utils/sessions'
 import { staffSlotsRange, taipeiDay } from '../utils/visitSchedule'
 import CampusSelect from './CampusSelect.vue'
@@ -71,10 +72,11 @@ function newKey(): string {
 const NOTE_MAX = 1000
 
 // 廣告名單帶進聯絡紀錄的預填：表單名稱加每一題「題目：回答」（Email 已填進 Email 欄，不重複）。
+// 題目結尾的問號先拿掉，不然會寫成「孩子目前幾歲？：3歲」。
 // 作答很長時截到聯絡紀錄上限，不然送出會被後端擋下。
 function metaLeadNote(lead: MetaLeadOut): string {
   const lines = [`Meta 廣告名單（表單：${lead.form_name ?? '未命名'}）`]
-  for (const a of lead.answers) if (a.question !== 'email') lines.push(`${a.question}：${a.answer}`)
+  for (const a of lead.answers) if (a.question !== 'email') lines.push(`${questionLabel(a.question)}：${a.answer}`)
   return lines.join('\n').slice(0, NOTE_MAX)
 }
 
