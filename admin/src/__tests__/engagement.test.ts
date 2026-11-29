@@ -343,9 +343,9 @@ describe('內容興趣面板', () => {
     expect(wrapper.findAll('[data-test="interest-conversion-few"] tbody tr')).toHaveLength(3)
   })
 
-  it('還沒有紀錄時寫清楚上線日，不顯示一排 0', async () => {
+  it('還沒有紀錄時只寫一句，不顯示一排 0（起算日寫在口徑說明，不寫過時的上線日）', async () => {
     const { wrapper } = await mountPanel(emptySummary())
-    expect(wrapper.find('[data-test="interest-empty"]').text()).toContain('2026/11/11 上線')
+    expect(wrapper.find('[data-test="interest-empty"]').text()).toBe('這段期間還沒有紀錄。')
     expect(wrapper.find('.stat').exists()).toBe(false)
     for (const name of ['classes', 'stories']) expect(wrapper.find(`[data-test="interest-${name}"]`).exists()).toBe(false)
     const journey = (await mountPanel(emptySummary(), 'journey')).wrapper
