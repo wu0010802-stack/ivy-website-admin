@@ -75,6 +75,34 @@
 - `nav.ts` 的 NavItem 加了 `searchOnly`（側欄平常不列、搜尋才出現，路由標題、權限與麵包屑照常）。沒有放進 `SEARCH_ONLY_GROUPS`，原因是在那邊另開一個「參觀預約」分組時，搜「預約」會把聯絡片語整組帶出來，而且會多一個同名的分組標題。
 - 小技巧「記聯絡紀錄」那句改成「在『參觀案件』右上角的『聯絡片語』設定」；從片語頁點「使用小技巧」改成打開參觀案件類。
 
+## 2026-11-29 後台「使用小技巧」加圖文教學：讓學校的 LINE 群組收到參觀通知（未 commit、未部署）
+
+使用者：「LINE 通知特別做一個教學，就是學校端的參觀通知」「就是圖文步驟」，放在使用小技巧的「統計與系統」。
+
+- **新的版型：圖文教學**。原本每條小技巧只有幾句步驟＋一張截圖；把 LINE 群組接上參觀通知要在後台與 LINE 之間來回八步，每一步畫面都不同。`tips.ts` 的步驟現在可以帶自己的小標與截圖（`lead`／`image`／`imageAlt`／`caption`），有帶圖的那一條展開後是「編號＋小標＋說明＋那一步的圖」一路往下排，收起的列在標題旁標「圖文教學」。搜尋、標出符合的字、複製連結、截圖放大照舊（放大的標題是那一步的小標）。截圖的 `<figure>` 拆成 `TipShot.vue`，一般條目與教學共用。
+- **教學內容**（`line-group-setup`，總管理者）：把官方帳號邀進群組 → 後台重新整理 → 產生驗證碼 → 貼到群組 → 再重新整理、挑要收哪些通知 → 替這一校選群組、送測試訊息 → 群組收到測試訊息 → 之後收到的卡片怎麼用（開啟案件、已到場、未到場、輸入「指令」）。原本三句話的「LINE 群組要先貼驗證碼，才會出現通知開關」由它取代；總部群組那一句另成一條 `line-hq-group`。
+- **截圖八張**：後台四張是真的「LINE 通知」頁（測試庫沒接 LINE，`/admin/line` 的回應在截圖腳本裡換成假的官方帳號與群組）；LINE 那一側四張拍不到真的，用 `tests/stack/fixtures/line-guide-chat.html` 照聊天室的樣子畫，卡片的欄位與按鈕照 `line_flex.staff_card`，圖下面標「LINE 畫面示意」。群組名稱、家長姓名、驗證碼都是虛構的。
+- **這一條特別標出來**（使用者看完預覽後追加：「把這個 LINE 的文字高亮，這是我特別想強調的功能」）：`tips.ts` 的 `highlight: true`，那一列鋪淡藍底、標題用操作色加粗、「圖文教學」標籤改實心；搜尋時符合的字照樣標得出來。目前只有這一條有。
+- **入口**：「LINE 通知」頁設定步驟下面多一個「看圖文教學」連結，直接展開這一條（`/tips#tip-line-group-setup`）；頁首的「使用小技巧」照舊帶到「統計與系統」。
+- **轉檔腳本**：`scripts/build-admin-tips-images.py` 後面接檔名就只轉那幾張、併進原本的 `manifest.json`，其他 WebP 不動（原本只重拍幾張會把沒拍到的全部刪掉）。只重拍這八張的指令寫在 `tests/stack/admin-tips-shots.spec.ts` 開頭。
+
+我定的、使用者沒逐項確認的：教學寫成「怎麼設定」為主、最後一步帶到群組裡怎麼用（沒有另外做一份給學校同仁的群組操作教學）；LINE 畫面用示意圖；圖一律排在說明下面；舊條目改寫成教學＋總部群組兩條。規則記在 `DESIGN.md`「後台：使用小技巧頁」。
+
+驗證（本機，Node 22.23.2）：
+
+| 指令 | 結果 |
+|---|---|
+| `npm --prefix admin run typecheck` | exit 0 |
+| admin `npx vitest run`（用到小技巧頁或 LINE 通知頁的 7 個檔） | 139 passed；`tips.test.ts` 新增 4 個（教學資料完整、版型、搜尋小標與說明、手機放大），`lineNotifications.test.ts` 新增 1 個（教學連結）。加上強調樣式後 `tips.test.ts`＋`lineNotifications.test.ts` 重跑 51 passed（多 1 個：只有這一列被標出來） |
+| admin `npx vitest run`（全套 222 檔，`VITEST_MAX_FORKS=2`） | 4040 passed、1 failed、1 skipped。失敗的是沒動到的 `admissionsView.test.ts` 一項 5 秒逾時（當時另有幾個 session 在跑整套測試，負載 100 以上）；單獨重跑那一檔 21 passed |
+| `ADMIN_TIPS_SHOTS=1 npx playwright test -c playwright.stack.config.ts admin-tips-shots -g 'LINE 群組圖文教學'`（獨立測試庫與埠） | 3 passed（含 setup），產出 8 張；`python3 scripts/build-admin-tips-images.py <8 個檔名>` 轉成 WebP 共 224 KB，manifest 34 → 42 張，其他檔沒動 |
+| stack：`a11y.spec.ts` 的 `/admin/tips`，另加一次性腳本對**展開的教學**跑 axe（1440 與 390 寬） | 都沒有任何違規 |
+| 一次性 Playwright 腳本（正式建置＋stack）：1440／1280／390 三種寬度，從「LINE 通知」頁按「看圖文教學」 | 著陸後那一條自己展開、標題接在黏住的分類列下面 16px（修正前被蓋住）；八張圖都載入；桌機圖以原寸顯示（只有第 2 步限高縮到 92%）；手機上四張後台截圖有「放大」、對話框標題是那一步的小標；console 沒有錯誤 |
+
+強調樣式另外在預覽上看過（1440 與 390 寬）：收起、滑鼠移上去、搜尋「LINE」、展開四種狀態，axe 沒有違規。這一輪之後整套單元測試沒有重跑（只多一個 class 與幾條 CSS）。
+
+沒驗：真的 LINE 畫面與示意圖對照（官方帳號在 LINE 上的系統訊息用字可能略有不同）；登入正式後台實看；iOS 實機。web 沒動，`npm --prefix web run typecheck`、`npm run test:website`、`contract:check` 沒跑（沒有動到 web、API 或型別契約）。
+
 ## 2026-11-28 再接六個 LINE API：檢查連線、已讀與等待動畫、圖文選單、群組成員、好友輪廓、在 LINE 裡預約就綁定（PR #158，已部署 main `7fce6ccf`，紀錄見 `deploy/README.md`）
 
 使用者問「LINE 有什麼 API 可以接上」，看完 10 項盤點後挑了 1、2、3、4、5、9（「先做這個」）。規格與我施工時定的判斷在 `docs/specs/2026-11-28-line-apis-design.md`；變數與上線步驟在 `deploy/README.md` 同日段落。

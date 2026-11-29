@@ -1,10 +1,12 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { expect, request, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import { currentTerm } from '../../admin/src/admissions/academic'
+import type { LineSettingsOut } from '../../admin/src/api/types'
 import { adminApi, taipeiDate, type AdminApi, type SlotOut } from './api'
-import { DB_NAME, ROOT, SLOTS_CAMPUS, WEB_ORIGIN, storageStatePath, type StackRole } from './stack-env'
+import { DB_NAME, ROOT, SECOND_CAMPUS, SLOTS_CAMPUS, WEB_ORIGIN, storageStatePath, type StackRole } from './stack-env'
 
 // 後台「使用小技巧」頁的截圖（2026-11-10）：用拋棄式 e2e 測試庫建一批假家長、假案件、假消息，
 // 照 admin/src/tips/tips.ts 每條的 image 拍一張，框出要點的地方。平常的 stack 測試不跑：
@@ -14,6 +16,11 @@ import { DB_NAME, ROOT, SLOTS_CAMPUS, WEB_ORIGIN, storageStatePath, type StackRo
 //   python3 scripts/build-admin-tips-images.py      # output/admin-tips/*.png → admin/src/assets/tips/*.webp
 //
 // 2 倍像素拍，頁面上以一半大小顯示。家長姓名、電話都是虛構的；不連正式站。
+//
+// 只重拍其中幾張（例如 LINE 群組的圖文教學，不用建假資料，一分鐘內拍完）：
+//
+//   ADMIN_TIPS_SHOTS=1 npx playwright test -c playwright.stack.config.ts admin-tips-shots -g 'LINE 群組圖文教學'
+//   python3 scripts/build-admin-tips-images.py line-guide-invite line-guide-refresh …   # 後面接檔名：只轉這幾張，其他不動
 // 「今天的參觀」要用現在的台北時間排場次，在台北 22 點以後或 1 點以前跑，時間會跨日、拍不到。
 
 test.skip(!process.env.ADMIN_TIPS_SHOTS, '重拍「使用小技巧」截圖才跑：ADMIN_TIPS_SHOTS=1')
@@ -704,6 +711,126 @@ test('統計與系統：操作紀錄', async ({ browser }) => {
       marks: [caseRow.locator('[data-test="audit-actor"]'), caseLink], pad: 24,
     })
   })
+})
+
+// ── LINE 群組的圖文教學（2026-11-29，tips.ts 的 line-group-setup）──
+// 測試庫沒有接 LINE（start-api.sh 把金鑰拿掉）：「LINE 通知」頁要的 /admin/line 拿真的回應當底（五校的校名與順序），
+// 官方帳號與群組換成假的，照教學的每一步換一種狀態；產生驗證碼、選群組也只回假資料。不連 LINE、不寫資料庫，
+// 所以不用先建假資料。LINE 那一側的畫面拍不到，另外用 fixtures/line-guide-chat.html 畫示意圖。
+
+const LINE_GUIDE = {
+  existing: 'Cguide00000000000000000000000000a1',
+  fresh: 'Cguide00000000000000000000000000b2',
+  freshName: '明華校行政群',
+  campus: SECOND_CAMPUS,
+  // 同 fixtures/line-guide-chat.html 貼進群組的那一組（虛構）。
+  code: 'IVY-7KQ2M4XD',
+}
+type LineStage = 'joined' | 'verified' | 'assigned'
+
+function lineSettings(base: LineSettingsOut, stage: LineStage): LineSettingsOut {
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
+  const kinds = ['visit_request_created', 'visit_request_confirmed', 'visit_request_rescheduled', 'visit_request_cancelled']
+  const group = { source_type: 'group', left_at: null, kinds, digest_enabled: true, mention_all_same_day: true, is_hq: false }
+  return {
+    ...base,
+    enabled: true,
+    webhook_url: `${WEB_ORIGIN}${API}/line/webhook`,
+    accounts: [{
+      key: 'main', display_name: '常春藤官網通知', basic_id: '@123abcde', webhook_url: null,
+      quota: { limit: 200, used: 64, warning: false }, quota_error_status: null, pnp_available: false, rich_menu: null,
+    }],
+    groups: [
+      { ...group, target_id: LINE_GUIDE.existing, name: '義華校行政群', first_seen_at: ago(60 * 24 * 40), last_seen_at: ago(90), verified_at: ago(60 * 24 * 40 - 6) },
+      { ...group, target_id: LINE_GUIDE.fresh, name: LINE_GUIDE.freshName, first_seen_at: ago(4), last_seen_at: ago(1), verified_at: stage === 'joined' ? null : ago(0) },
+    ],
+    targets: base.targets.map(target => ({
+      ...target,
+      target_id: target.campus_key === SLOTS_CAMPUS
+        ? LINE_GUIDE.existing
+        : target.campus_key === LINE_GUIDE.campus && stage === 'assigned' ? LINE_GUIDE.fresh : null,
+    })),
+  }
+}
+
+test('統計與系統：LINE 群組圖文教學（後台四張）', async ({ browser }) => {
+  test.setTimeout(120_000)
+  const api = await adminApi('super_admin')
+  const base = await api.get<LineSettingsOut>('/admin/line')
+  await api.dispose()
+  const { context, page } = await open(browser, 'super_admin', TALL)
+  try {
+    let stage: LineStage = 'joined'
+    await page.route(`**${API}/admin/line`, route => route.fulfill({ json: lineSettings(base, stage) }))
+    await page.route(`**${API}/admin/line/verification-codes`, route => route.fulfill({
+      json: { code: LINE_GUIDE.code, expires_at: new Date(Date.now() + 10 * 60_000).toISOString() },
+    }))
+    await page.route(`**${API}/admin/line/campus-targets/${LINE_GUIDE.campus}`, (route) => {
+      stage = 'assigned'
+      return route.fulfill({ json: lineSettings(base, stage) })
+    })
+    await goto(page, '/line-notifications')
+
+    // 第 2 步：按「重新整理」，剛加入的群組出現在清單最下面，標著未驗證。
+    const groups = page.locator('section.panel', { has: page.getByRole('heading', { name: '官方帳號所在的群組' }) })
+    const fresh = groups.locator('.group-list__item', { hasText: LINE_GUIDE.freshName })
+    await expect(fresh.getByText('未驗證', { exact: true })).toBeVisible()
+    // 清單下面那一大段說明緊接著最後一個群組，會在截圖底部露出切一半的字：拍的時候藏起來（版面不動）。
+    await groups.locator('.panel__body > .field-help').evaluate(el => { (el as HTMLElement).style.visibility = 'hidden' })
+    // 每拍一張前把要拍的地方捲到畫面中間：產生驗證碼、出現開關都會把下面的內容往下推，shot() 只拍視窗裡的範圍。
+    const center = (target: Locator) => target.evaluate(el => el.scrollIntoView({ block: 'center' }))
+    await center(groups)
+    await shot(page, 'line-guide-refresh', [groups.locator('.panel__head'), fresh], {
+      marks: [groups.locator('.panel__head').getByRole('button', { name: '重新整理' }), fresh],
+    })
+
+    // 第 3 步：產生驗證碼、複製。
+    const generate = groups.getByRole('button', { name: '產生驗證碼' })
+    await generate.click()
+    const code = groups.locator('[data-test="line-verification-code"]')
+    await expect(code).toContainText(LINE_GUIDE.code)
+    await center(code)
+    // 只拍到驗證碼那一塊為止（留白 10）：再往下會露出群組清單第一列切一半的標籤。
+    await shot(page, 'line-guide-code', [groups.locator('.verify__lead'), code], {
+      marks: [generate, code.getByRole('button', { name: '複製驗證碼' })], pad: 10,
+    })
+
+    // 第 5 步：貼完驗證碼再重新整理，群組變成已驗證、出現通知開關。
+    stage = 'verified'
+    await code.getByRole('button', { name: '重新整理' }).click()
+    const verified = fresh.locator('.el-tag', { hasText: '已驗證' })
+    await expect(verified).toBeVisible()
+    await center(fresh)
+    await shot(page, 'line-guide-switches', [fresh], { marks: [verified, fresh.locator('.group-switches')] })
+
+    // 第 6 步：替這一校選剛驗證的群組，旁邊按送測試訊息。
+    const targets = page.locator('section.panel', { has: page.getByRole('heading', { name: '各校通知群組' }) })
+    const row = targets.locator('.target-row', { hasText: '明華校' })
+    await row.locator('.el-select').click()
+    await page.locator('.el-select-dropdown__item', { hasText: LINE_GUIDE.freshName }).filter({ visible: true }).click()
+    await expect(row.locator('.el-select')).toContainText(LINE_GUIDE.freshName)
+    await page.mouse.move(0, 0)
+    await center(targets)
+    await shot(page, 'line-guide-assign', [targets], {
+      marks: [row.locator('.el-select'), row.getByRole('button', { name: '送測試訊息' })],
+    })
+  } finally {
+    await context.close()
+  }
+})
+
+test('統計與系統：LINE 群組圖文教學（LINE 畫面示意四張）', async ({ browser }) => {
+  // 一次把四個場景排在同一頁，視窗開得夠高：shot() 只拍視窗裡的範圍。
+  const context = await browser.newContext({ locale: 'zh-TW', viewport: { width: 420, height: 1600 }, deviceScaleFactor: 2 })
+  const page = await context.newPage()
+  try {
+    await page.goto(pathToFileURL(path.join(ROOT, 'tests/stack/fixtures/line-guide-chat.html')).href)
+    for (const scene of ['invite', 'paste', 'test', 'card']) {
+      await shot(page, `line-guide-${scene}`, [page.locator(`[data-scene="${scene}"]`)], { pad: 0 })
+    }
+  } finally {
+    await context.close()
+  }
 })
 
 test('官網內容：送審與核准（最後跑，會讓義華消息停在待審）', async ({ browser }) => {

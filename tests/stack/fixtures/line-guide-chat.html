@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LINE 群組畫面示意（後台使用小技巧的圖文教學）</title>
+<!--
+  後台「使用小技巧」圖文教學裡 LINE 那一側的示意圖（2026-11-29）。真的 LINE 畫面拍不到（要真的官方帳號與群組），
+  所以照 LINE 聊天室的樣子畫：tests/stack/admin-tips-shots.spec.ts 打開這一頁，每個 [data-scene] 拍一張。
+  卡片的字、欄位、顏色、按鈕照 backend/app/notifications/line_flex.py 的 staff_card（園方群組卡片）與
+  line_routes.py 的測試訊息；那邊改了，這裡跟著改再重拍。姓名、驗證碼都是虛構的。
+-->
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 24px;
+    display: grid;
+    gap: 24px;
+    justify-items: start;
+    background: #fff;
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+    color: #111;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .chat { width: 372px; background: #8fa8cf; }
+
+  /* 聊天室最上面那一列：返回、群組名稱（人數）、右上角的選單。 */
+  .chat__bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 48px;
+    padding: 0 12px;
+    background: #fff;
+    border-bottom: 1px solid #d9dee6;
+  }
+  .chat__bar svg { display: block; width: 22px; height: 22px; fill: none; stroke: #1f2937; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .chat__name { flex: 1; min-width: 0; font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chat__count { font-weight: 400; color: #4b5563; }
+  .chat__menu { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 6px; }
+  /* 同後台截圖的框（admin-tips-shots.spec.ts 的 .tips-mark）。 */
+  .mark { outline: 3px solid #f97316; outline-offset: 1px; }
+
+  .chat__body { display: grid; gap: 10px; padding: 14px 12px 18px; }
+
+  /* 日期與系統訊息：置中的小膠囊。 */
+  .note {
+    justify-self: center;
+    max-width: 290px;
+    padding: 3px 12px;
+    border-radius: 999px;
+    background: rgb(40 56 84 / 0.42);
+    color: #fff;
+    font-size: 12px;
+    text-align: center;
+  }
+
+  /* 自己送出的訊息：靠右的綠色泡泡，左邊是已讀與時間。 */
+  .mine { display: flex; justify-content: flex-end; align-items: flex-end; gap: 6px; }
+  .meta { color: #f3f6fb; font-size: 11px; line-height: 1.35; text-align: right; white-space: nowrap; }
+  .bubble {
+    padding: 8px 12px;
+    border-radius: 16px;
+    background: #8de07a;
+    font-size: 15px;
+    letter-spacing: 0.04em;
+  }
+
+  /* 官方帳號送來的訊息：頭像、名稱、卡片。 */
+  .theirs { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 0 8px; align-items: start; }
+  .avatar {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: #244933;
+    color: #fff;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .sender { margin: 0 0 3px; color: #f3f6fb; font-size: 12px; }
+  .row { display: flex; align-items: flex-end; gap: 6px; }
+
+  /* 卡片訊息：標題區、內容、按鈕（line_flex._bubble）。 */
+  /* 寬度固定：旁邊的時間字數不同（上午 10:15／下午 2:30）時，兩張卡片才會一樣寬。 */
+  .card { flex: none; width: 240px; border-radius: 16px; background: #fff; overflow: hidden; }
+  .card__head { display: grid; gap: 2px; padding: 16px 16px 8px; }
+  .card__eyebrow { color: #505f55; font-size: 12px; }
+  .card__title { font-size: 18px; font-weight: 700; line-height: 1.35; color: #244933; }
+  .card__body { display: grid; gap: 4px; padding: 6px 16px 16px; font-size: 13px; }
+  .field { display: grid; grid-template-columns: 2fr 5fr; gap: 8px; align-items: baseline; }
+  .field span:first-child { color: #505f55; }
+  .card__text { margin: 8px 0 0; }
+  .card__foot { display: grid; gap: 4px; padding: 0 16px 14px; }
+  .btn { display: grid; place-items: center; height: 38px; border-radius: 8px; color: #244933; font-size: 14px; font-weight: 600; }
+  .btn--primary { background: #244933; color: #fff; }
+</style>
+</head>
+<body>
+
+<!-- 1. 邀請官方帳號進群組之後 -->
+<section class="chat" data-scene="invite">
+  <div class="chat__bar">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+    <span class="chat__name">明華校行政群<span class="chat__count">（6）</span></span>
+    <span class="chat__menu mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></span>
+  </div>
+  <div class="chat__body">
+    <span class="note">今天</span>
+    <span class="note">王園長邀請常春藤官網通知加入群組。</span>
+    <span class="note">常春藤官網通知已加入群組。</span>
+  </div>
+</section>
+
+<!-- 2. 把後台的驗證碼貼到群組 -->
+<section class="chat" data-scene="paste">
+  <div class="chat__bar">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+    <span class="chat__name">明華校行政群<span class="chat__count">（6）</span></span>
+    <span class="chat__menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></span>
+  </div>
+  <div class="chat__body">
+    <span class="note">常春藤官網通知已加入群組。</span>
+    <div class="mine">
+      <span class="meta">已讀 4<br>上午 10:12</span>
+      <span class="bubble mark">IVY-7KQ2M4XD</span>
+    </div>
+  </div>
+</section>
+
+<!-- 3. 後台按「送測試訊息」之後 -->
+<section class="chat" data-scene="test">
+  <div class="chat__bar">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+    <span class="chat__name">明華校行政群<span class="chat__count">（6）</span></span>
+    <span class="chat__menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></span>
+  </div>
+  <div class="chat__body">
+    <div class="theirs">
+      <span class="avatar" aria-hidden="true">藤</span>
+      <div>
+        <p class="sender">常春藤官網通知</p>
+        <div class="row">
+          <div class="card">
+            <div class="card__head">
+              <span class="card__eyebrow">常春藤官網</span>
+              <span class="card__title">LINE 通知測試</span>
+            </div>
+            <div class="card__body">
+              <div class="field"><span>校區</span><span>明華校</span></div>
+              <p class="card__text">之後這校的參觀案件通知會送到這個群組。</p>
+            </div>
+          </div>
+          <span class="meta">上午 10:15</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 4. 之後有新的參觀預約 -->
+<section class="chat" data-scene="card">
+  <div class="chat__bar">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+    <span class="chat__name">明華校行政群<span class="chat__count">（6）</span></span>
+    <span class="chat__menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></span>
+  </div>
+  <div class="chat__body">
+    <div class="theirs">
+      <span class="avatar" aria-hidden="true">藤</span>
+      <div>
+        <p class="sender">常春藤官網通知</p>
+        <div class="row">
+          <div class="card">
+            <div class="card__head">
+              <span class="card__eyebrow">常春藤官網</span>
+              <span class="card__title">新的參觀預約</span>
+            </div>
+            <div class="card__body">
+              <div class="field"><span>校區</span><span>明華校</span></div>
+              <div class="field"><span>參觀時段</span><span>12/5（六）10:00</span></div>
+              <div class="field"><span>家長</span><span>陳怡君</span></div>
+            </div>
+            <div class="card__foot">
+              <span class="btn btn--primary">開啟案件</span>
+              <span class="btn">已到場</span>
+              <span class="btn">未到場</span>
+            </div>
+          </div>
+          <span class="meta">下午 2:30</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+</body>
+</html>

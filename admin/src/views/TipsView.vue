@@ -2,9 +2,10 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { ArrowRight, Link as LinkIcon, Search, ZoomIn } from '@element-plus/icons-vue'
+import { ArrowRight, Link as LinkIcon, Search } from '@element-plus/icons-vue'
 import { roleLabel } from '../api/labels'
 import PageHeader from '../components/PageHeader.vue'
+import TipShot, { type TipShotImage } from '../components/TipShot.vue'
 import TipText from '../components/TipText.vue'
 import { notifyWarning } from '../composables/notify'
 import { canEditSharedContent, canListNavItem, canOpenPath, NAV_GROUPS, navSearchHits, normalizeSearch, SEARCH_ONLY_GROUPS } from '../router/nav'
@@ -15,12 +16,16 @@ import {
   TIPS,
   TIP_ROLE_ORDER,
   TIP_SECTIONS,
+  isGuide,
   matchSnippet,
   splitKeys,
+  stepLead,
   stepText,
+  stepTexts,
   tipSearchParts,
   type Tip,
   type TipSectionKey,
+  type TipStep,
 } from '../tips/tips'
 
 // 使用小技巧（2026-11-10）：只列不容易自己發現的功能。所有人都進得來，每條寫出哪些角色能用；
@@ -38,6 +43,10 @@ import {
 // 2026-11-27：分類與搜尋列黏在頁首下面（桌機），捲到下面也換得了分類；拿掉「全部展開」
 // （一按就把三十幾張截圖全部攤開，又回到 16,000px 的長頁）；放在文字下面的截圖限高，
 // 太高的縮小後給「放大」；搜不到小技巧時，列出名稱或關鍵字對得到的後台頁面（同側欄搜尋）。
+//
+// 2026-11-29：圖文教學。要照順序做、每一步畫面都不同的設定（把 LINE 群組接上參觀通知），
+// 一條只放一張截圖講不清楚：步驟帶自己的截圖時（tips.ts 的 isGuide），展開後每一步是
+// 編號＋小標＋說明＋那一步的圖，一路往下排；收起來的那一列在標題旁標「圖文教學」。
 
 const route = useRoute()
 const router = useRouter()
@@ -56,13 +65,13 @@ const ZOOM_BELOW = 0.75
 // 放在文字右邊的窄截圖不限：旁邊就是步驟，高一點不會把下一條推走。
 const SHOT_MAX_HEIGHT = 440
 
-interface Shot { src: string; width: number; height: number; alt: string }
+type Shot = TipShotImage
 
-function shotOf(tip: Tip): Shot | null {
-  if (!tip.image) return null
-  const src = shotUrls[`../assets/tips/${tip.image}.webp`]
-  const size = sizes[tip.image]
-  return src && size ? { src, ...size, alt: tip.imageAlt ?? '' } : null
+function shotOf(image: string | undefined, alt: string | undefined): Shot | null {
+  if (!image) return null
+  const src = shotUrls[`../assets/tips/${image}.webp`]
+  const size = sizes[image]
+  return src && size ? { src, ...size, alt: alt ?? '' } : null
 }
 
 // 部署開關沒開的功能，誰都用不到，整條不列。
@@ -95,10 +104,8 @@ function whoCanUse(tip: Tip): string {
   return TIP_ROLE_ORDER.filter(role => tip.roles!.includes(role)).map(roleLabel).join('、')
 }
 
-function visibleSteps(tip: Tip): string[] {
-  return tip.steps
-    .filter(step => typeof step === 'string' || !step.feature || auth.features?.[step.feature])
-    .map(stepText)
+function visibleSteps(tip: Tip): (string | TipStep)[] {
+  return tip.steps.filter(step => typeof step === 'string' || !step.feature || auth.features?.[step.feature])
 }
 
 // 搜尋比對標題、步驟、keywords（畫面上沒寫的同義詞）、誰能用與分類名。按鍵兩種寫法都收（⌘K 與 Ctrl＋K），
@@ -184,9 +191,11 @@ function toggle(tip: Tip) {
 }
 
 // 「前往」只給進得去的人：看不到那一頁的帳號點了會被導回起始頁，看起來像壞掉。
+// 頁名是英文開頭時空一格（「前往 LINE 通知」，系統狀態頁的連結也是這樣寫）。
 function linkOf(tip: Tip): { to: RouteLocationRaw; label: string } | null {
   if (!tip.to || !canOpenPath(tip.to.path, auth.user)) return null
-  return { to: { path: tip.to.path, query: tip.to.query }, label: tip.to.label }
+  const label = /^[A-Za-z0-9]/.test(tip.to.label) ? `前往 ${tip.to.label}` : `前往${tip.to.label}`
+  return { to: { path: tip.to.path, query: tip.to.query }, label }
 }
 
 // 連結不帶分類與「只列我能用的」：對方打開看到的是完整清單裡的這一條。
@@ -245,6 +254,8 @@ watch([sectionParam, onlyMine, terms], () => {
 // 展開內容能用的寬度（頁面寬度扣掉左右留白），用來判斷截圖有沒有被縮小；側欄收合、轉橫都會變。
 const root = ref<HTMLElement | null>(null)
 const bodyWidth = ref(Number.POSITIVE_INFINITY)
+// 圖文教學每一步的圖排在編號右邊，能用的寬度再扣掉編號那一欄。
+const guideIndent = ref(0)
 const sideLayout = ref(true)
 let observer: ResizeObserver | null = null
 
@@ -255,7 +266,12 @@ function measure() {
   const px = (name: string) => Number.parseFloat(style.getPropertyValue(name)) || 0
   // 2＝面板左右的邊框
   bodyWidth.value = el.clientWidth - px('--tip-pad-x') - px('--tip-indent') - 2
+  guideIndent.value = px('--tip-guide-indent')
   sideLayout.value = window.innerWidth >= 1100
+  measureBar()
+}
+
+function measureBar() {
   barHeight.value = bar.value && getComputedStyle(bar.value).position === 'sticky' ? bar.value.offsetHeight : 0
 }
 
@@ -266,9 +282,9 @@ function cappedWidth(shot: Shot, side: boolean): number | null {
   return Math.round((shot.width * SHOT_MAX_HEIGHT) / shot.height)
 }
 
-function isShrunk(shot: Shot, side: boolean): boolean {
+function isShrunk(shot: Shot, side: boolean, inset = 0): boolean {
   if (sideLayout.value && side) return false
-  const shown = Math.min(bodyWidth.value, cappedWidth(shot, side) ?? shot.width)
+  const shown = Math.min(bodyWidth.value - inset, cappedWidth(shot, side) ?? shot.width)
   return shown < shot.width * ZOOM_BELOW
 }
 
@@ -276,9 +292,9 @@ function isShrunk(shot: Shot, side: boolean): boolean {
 const ZOOM_CHROME = 42
 const zoomed = ref<{ title: string; shot: Shot; pans: boolean } | null>(null)
 const zoomOpen = ref(false)
-function zoom(tip: Tip, shot: Shot) {
+function zoom(title: string, shot: Shot) {
   zoomed.value = {
-    title: splitKeys(tip.title, IS_APPLE).map(part => part.value).join(''),
+    title: splitKeys(title, IS_APPLE).map(part => part.value).join(''),
     shot,
     pans: shot.width + ZOOM_CHROME > window.innerWidth - 16,
   }
@@ -292,6 +308,9 @@ onMounted(() => {
     // 列本身變高（分類按鈕折成兩行）時頁面寬度不一定變，另外看它。
     if (bar.value) observer.observe(bar.value)
   }
+  // ResizeObserver 的第一次回呼排在這一輪之後：從 #tip-<id> 連進來時（同事貼的連結、「LINE 通知」頁的
+  // 「看圖文教學」）先把黏住的列量好，不然捲過去的位置沒扣掉它，那一條的標題會被列蓋住（2026-11-29）。
+  measureBar()
   void revealHash(route.hash, true)
 })
 onBeforeUnmount(() => observer?.disconnect())
@@ -303,23 +322,40 @@ const sections = computed(() =>
     .map(section => ({
       ...section,
       rows: shownTips.value.filter(tip => tip.section === section.key).map((tip) => {
-        const steps = visibleSteps(tip)
-        const shot = shotOf(tip)
+        const visible = visibleSteps(tip)
+        const shot = shotOf(tip.image, tip.imageAlt)
         const open = openIds.value.has(tip.id)
         const side = Boolean(shot && shot.width <= SIDE_MAX_WIDTH)
-        const capped = shot ? cappedWidth(shot, side) : null
+        const guide = isGuide(tip)
         return {
           tip,
-          steps,
+          steps: visible.map(stepText),
+          // 圖文教學：每一步自己的小標與截圖，圖一律排在說明下面（寬的後台截圖與窄的 LINE 示意圖交錯，
+          // 一下右邊一下下面反而難跟）。
+          guide,
+          guideSteps: guide
+            ? visible.map((step) => {
+                const item = typeof step === 'string' ? { text: step } : step
+                const stepShot = shotOf(item.image, item.imageAlt)
+                return {
+                  lead: stepLead(step),
+                  text: item.text,
+                  shot: stepShot,
+                  maxWidth: stepShot ? cappedWidth(stepShot, false) : null,
+                  zoomable: Boolean(stepShot && isShrunk(stepShot, false, guideIndent.value)),
+                  caption: item.caption,
+                }
+              })
+            : [],
           shot,
           open,
           who: whoCanUse(tip),
           link: linkOf(tip),
           side,
-          shotStyle: capped ? { maxWidth: `${capped}px` } : undefined,
+          maxWidth: shot ? cappedWidth(shot, side) : null,
           zoomable: Boolean(shot && isShrunk(shot, side)),
           // 搜尋字只在步驟裡時，收起的列下面多列出那一句，看得出為什麼找到這一條。
-          snippet: open ? null : matchSnippet(tip.title, steps, terms.value, IS_APPLE),
+          snippet: open ? null : matchSnippet(tip.title, visible.flatMap(stepTexts), terms.value, IS_APPLE),
         }
       }),
     }))
@@ -393,7 +429,7 @@ const sections = computed(() =>
           :id="`tip-${row.tip.id}`"
           :key="row.tip.id"
           class="tip"
-          :class="{ 'is-open': row.open }"
+          :class="{ 'is-open': row.open, 'is-highlight': row.tip.highlight }"
         >
           <div class="tip__row">
             <h3 class="tip__heading">
@@ -407,6 +443,7 @@ const sections = computed(() =>
               >
                 <el-icon class="tip__chevron" aria-hidden="true"><ArrowRight /></el-icon>
                 <span class="tip__title"><TipText :text="row.tip.title" :terms="terms" /></span>
+                <span v-if="row.guide" class="tip__badge">圖文教學</span>
               </button>
             </h3>
             <p v-if="row.snippet" class="tip__snippet"><TipText :text="row.snippet" :terms="terms" /></p>
@@ -420,7 +457,33 @@ const sections = computed(() =>
             :hidden.attr="row.open ? undefined : 'until-found'"
             @beforematch="setOpen(row.tip.id, true)"
           >
-            <div class="tip__content" :class="{ 'is-side': row.side }">
+            <div v-if="row.guide" class="tip__content">
+              <ol class="tip__guide" role="list">
+                <li v-for="(step, index) in row.guideSteps" :key="index" class="tip__guide-step">
+                  <span class="tip__guide-num num" aria-hidden="true">{{ index + 1 }}</span>
+                  <div class="tip__guide-main">
+                    <p v-if="step.lead" class="tip__guide-lead"><TipText :text="step.lead" :terms="terms" /></p>
+                    <p class="tip__guide-text"><TipText :text="step.text" :terms="terms" /></p>
+                    <TipShot
+                      v-if="step.shot"
+                      class="tip__guide-shot"
+                      :shot="step.shot"
+                      :max-width="step.maxWidth"
+                      :zoomable="step.zoomable"
+                      :caption="step.caption"
+                      @zoom="zoom(step.lead ?? row.tip.title, step.shot)"
+                    />
+                  </div>
+                </li>
+              </ol>
+              <p class="tip__actions tip__actions--guide">
+                <router-link v-if="row.link" :to="row.link.to" class="tip__link">{{ row.link.label }}</router-link>
+                <button type="button" class="tip__copy" @click="copyLink(row.tip)">
+                  <el-icon aria-hidden="true"><LinkIcon /></el-icon>複製這一條的連結
+                </button>
+              </p>
+            </div>
+            <div v-else class="tip__content" :class="{ 'is-side': row.side }">
               <div class="tip__text">
                 <component :is="row.steps.length > 1 ? 'ol' : 'div'" class="tip__steps">
                   <component :is="row.steps.length > 1 ? 'li' : 'p'" v-for="(step, index) in row.steps" :key="index">
@@ -428,34 +491,19 @@ const sections = computed(() =>
                   </component>
                 </component>
                 <p class="tip__actions">
-                  <router-link v-if="row.link" :to="row.link.to" class="tip__link">前往{{ row.link.label }}</router-link>
+                  <router-link v-if="row.link" :to="row.link.to" class="tip__link">{{ row.link.label }}</router-link>
                   <button type="button" class="tip__copy" @click="copyLink(row.tip)">
                     <el-icon aria-hidden="true"><LinkIcon /></el-icon>複製這一條的連結
                   </button>
                 </p>
               </div>
-              <figure v-if="row.shot" class="tip__shot" :style="row.shotStyle">
-                <button v-if="row.zoomable" type="button" class="tip__zoom" @click="zoom(row.tip, row.shot)">
-                  <img
-                    :src="row.shot.src"
-                    :width="row.shot.width"
-                    :height="row.shot.height"
-                    :alt="row.shot.alt"
-                    loading="lazy"
-                    decoding="async"
-                  />
-                  <span class="tip__zoom-hint"><el-icon aria-hidden="true"><ZoomIn /></el-icon>放大</span>
-                </button>
-                <img
-                  v-else
-                  :src="row.shot.src"
-                  :width="row.shot.width"
-                  :height="row.shot.height"
-                  :alt="row.shot.alt"
-                  loading="lazy"
-                  decoding="async"
-                />
-              </figure>
+              <TipShot
+                v-if="row.shot"
+                :shot="row.shot"
+                :max-width="row.maxWidth"
+                :zoomable="row.zoomable"
+                @zoom="zoom(row.tip.title, row.shot)"
+              />
             </div>
           </div>
         </li>
@@ -489,6 +537,7 @@ const sections = computed(() =>
   --tip-pad-x: 20px;
   --tip-indent: 48px; /* 展開的內容對齊標題字，不對齊箭頭：pad-x＋箭頭 16＋間距 12 */
   --tip-who-w: 18em;
+  --tip-guide-indent: 40px; /* 圖文教學：編號 28＋間距 12；JS 用它算每一步的圖有多寬 */
 }
 
 /* 分類＋搜尋整塊黏在頁首下面：34 條展開幾條就超過 2,500px，捲到下面也要換得了分類、改得了搜尋字。
@@ -763,50 +812,109 @@ ol.tip__steps li + li {
   text-decoration: underline;
 }
 
-/* 截圖的 width／height 是 CSS 像素（拍的時候 2 倍），不放大超過原寸。 */
-.tip__shot {
-  margin: 0;
+/* 圖文教學：收起的那一列在標題旁標出來，看得出這一條展開是一步一張圖。 */
+.tip__badge {
+  flex-shrink: 0;
+  align-self: center;
+  padding: 1px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+/* 特別強調的條目（tips.ts 的 highlight，2026-11-29 業主指定）：整列鋪淡藍底、標題用深一階的操作色、
+   標籤改實心，配色同選取中的分類鈕（.status-tab.is-active）。不直接在標題字後面鋪底色：
+   搜尋符合的字（<mark>）也是淡藍底，疊在一起會看不出哪幾個字符合。 */
+.tip.is-highlight .tip__row {
+  background: var(--el-color-primary-light-9);
+}
+
+@media (hover: hover) {
+  .tip.is-highlight .tip__row:hover {
+    background: var(--el-color-primary-light-8);
+  }
+}
+
+.tip.is-highlight .tip__title {
+  color: var(--admin-accent-hover);
+  font-weight: 700;
+}
+
+.tip.is-highlight .tip__chevron {
+  color: var(--admin-accent-hover);
+}
+
+.tip.is-highlight .tip__badge {
+  border-color: transparent;
+  background: var(--admin-accent-hover);
+  color: var(--surface);
+  font-weight: 600;
+}
+
+/* 每一步：左邊編號，右邊小標、說明、那一步的圖。步驟之間留得比一般條目寬，圖才不會跟下一步的字黏在一起。 */
+.tip__guide {
+  display: grid;
+  gap: 28px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tip__guide-step {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 0 calc(var(--tip-guide-indent) - 28px);
+  align-items: start;
+}
+
+.tip__guide-num {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--surface);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.tip__guide-main {
+  display: grid;
+  gap: 6px;
   min-width: 0;
 }
 
-.tip__shot img {
-  display: block;
-  max-width: 100%;
-  height: auto;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface-2);
+.tip__guide-lead,
+.tip__guide-text {
+  max-width: 72ch;
+  margin: 0;
+  line-height: 1.7;
 }
 
-/* 截圖被縮小時整張可以點（JS 量寬度決定，見 isShrunk）；右下角的「放大」讓人知道能點。 */
-.tip__zoom {
-  position: relative;
-  display: block;
-  max-width: 100%;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius);
-  background: none;
-  font: inherit;
-  cursor: zoom-in;
-}
-
-.tip__zoom-hint {
-  position: absolute;
-  right: 8px;
-  bottom: 8px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--ink);
-  font-size: var(--text-xs);
+/* 小標跟編號的圓對齊（圓 28、行高 15×1.7≈25.5）。 */
+.tip__guide-lead {
+  padding-top: 1px;
+  font-size: var(--text-md);
   font-weight: 600;
-  box-shadow: var(--shadow-sm);
+}
+
+.tip__guide-text {
+  color: var(--ink);
+}
+
+/* TipShot 自己的樣式把 figure 的 margin 歸零（兩邊權重一樣，誰贏看打包順序）：這裡用 padding 留白。 */
+.tip__guide-shot {
+  padding-top: 6px;
+}
+
+.tip__actions--guide {
+  margin-top: 0;
+  padding-left: var(--tip-guide-indent);
 }
 
 .tips__elsewhere {
@@ -834,9 +942,24 @@ ol.tip__steps li + li {
 }
 
 @media (max-width: 720px) {
+  /* 手機上展開的內容本來就縮排 44px：圖文教學只有小標排在編號右邊，說明與圖回到編號下面、用整個寬度（indent 0）。 */
   .tips {
     --tip-pad-x: 16px;
     --tip-indent: 44px;
+    --tip-guide-indent: 0px;
+  }
+
+  .tip__guide-step {
+    gap: 6px 10px;
+  }
+
+  .tip__guide-main {
+    display: contents;
+  }
+
+  .tip__guide-text,
+  .tip__guide-shot {
+    grid-column: 1 / -1;
   }
 
   .tips__search {

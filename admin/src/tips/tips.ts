@@ -10,6 +10,11 @@
 //
 // keywords（2026-11-26）：同事會打、但標題與步驟沒寫到的說法（「圖片」「颱風假」「改時間」），只給這一頁的搜尋用。
 // 標題或步驟已經有的字不用再列（tips.test.ts 會擋）；有寫按鍵的條目自動多收「快捷鍵」「鍵盤」。
+//
+// 圖文教學（2026-11-29）：要照順序做、每一步畫面都不同的設定（例如把 LINE 群組接上參觀通知），
+// 步驟寫成物件：lead 是那一步的小標（在哪裡、做什麼），text 是說明，image 是那一步自己的截圖。
+// 只要有一步帶 image，整條就照圖文教學的版型排（每步一張圖），標題旁標「圖文教學」。
+// LINE 那一側的畫面拍不到，用 tests/stack/fixtures/line-guide-chat.html 畫的示意圖，caption 寫「LINE 畫面示意」。
 
 import type { Role } from '../api/types'
 
@@ -24,6 +29,13 @@ export interface TipStep {
   text: string
   /** 只在這個部署開關打開時顯示這一句 */
   feature?: 'admissions'
+  /** 圖文教學：這一步的小標（在哪裡、做什麼），粗體排在說明上面 */
+  lead?: string
+  /** 圖文教學：這一步自己的截圖，assets/tips/ 底下的檔名（不含副檔名） */
+  image?: string
+  imageAlt?: string
+  /** 截圖下面的一行小字（示意圖要講明） */
+  caption?: string
 }
 
 export interface Tip {
@@ -47,6 +59,11 @@ export interface Tip {
   imageAlt?: string
   /** 只給搜尋用、畫面上不顯示的說法：同事會打、但標題與步驟沒寫到的字（「圖片」「颱風假」「改時間」） */
   keywords?: string[]
+  /**
+   * 特別強調的條目：收起的那一列鋪淡藍底、標題用操作色。業主指定要強調的功能才標（2026-11-29：LINE 群組
+   * 收參觀通知），不是每條新的都標——大家都亮就等於沒有亮。
+   */
+  highlight?: boolean
 }
 
 export const TIP_SECTIONS: TipSection[] = [
@@ -694,17 +711,79 @@ export const TIPS: Tip[] = [
     keywords: ['誰改的', '稽核', '登入紀錄'],
   },
   {
-    id: 'line-groups',
+    id: 'line-group-setup',
     section: 'system',
-    title: 'LINE 群組要先貼驗證碼，才會出現通知開關',
+    title: '讓學校的 LINE 群組收到參觀通知',
+    highlight: true,
     steps: [
-      '把官方帳號拉進群組後，在「LINE 通知」按「產生驗證碼」，把驗證碼貼到那個群組（10 分鐘內有效、只能用一次），再按「重新整理」。',
-      '群組標成「已驗證」後，下面才會出現「新的參觀預約」「每日摘要」這些開關，也才能選為各校的通知群組。',
-      '打開「設為總部群組」會收到所有校區的通知，另外多一個「官網統計異常」可以開。',
+      {
+        lead: '在 LINE：把官方帳號邀進學校的群組',
+        text: '打開學校同仁的 LINE 群組，按右上角的選單，再按「邀請」，選官方帳號。它的名稱列在「LINE 通知」頁的「官方帳號與本月額度」；要先加它為好友，邀請名單裡才找得到。',
+        image: 'line-guide-invite',
+        imageAlt: 'LINE 群組聊天室的示意圖：系統訊息寫著王園長已邀請常春藤官網通知加入群組',
+        caption: 'LINE 畫面示意',
+      },
+      {
+        lead: '回後台：按「重新整理」，群組會出現在清單裡',
+        text: '到「LINE 通知」頁的「官方帳號所在的群組」按「重新整理」。剛加入的群組會列在最下面，旁邊標著「未驗證」，這時還不能選它收通知。',
+        image: 'line-guide-refresh',
+        imageAlt: '「官方帳號所在的群組」區塊：右上角的重新整理被框起來，清單最下面多了標著未驗證的明華校行政群',
+      },
+      {
+        lead: '按「產生驗證碼」，再按「複製驗證碼」',
+        text: '驗證碼 10 分鐘內有效、只能用一次；過期了再產生一組就好。',
+        image: 'line-guide-code',
+        imageAlt: '按下產生驗證碼後出現一組 IVY 開頭的驗證碼，下面有複製驗證碼與重新整理',
+      },
+      {
+        lead: '在 LINE：把驗證碼貼到那個群組送出',
+        text: '官方帳號不會回話，貼完就回後台。這一步是確認群組裡有能登入後台的人，別人自己開的群組通不過。',
+        image: 'line-guide-paste',
+        imageAlt: 'LINE 群組聊天室的示意圖：王園長在群組裡送出一則驗證碼',
+        caption: 'LINE 畫面示意',
+      },
+      {
+        lead: '回後台：再按一次「重新整理」，挑要收哪些通知',
+        text: '群組會變成「已驗證」，下面多一排開關。前四個是預約新增、確認、改期、取消時各推一張卡片；「每日摘要」是每天早上 8 點後推一則當天的參觀名單；「當天異動 @所有人」是參觀當天才有變動時，順便標記群組所有人。這六個預設都開著，不想收的關掉就好；「設為總部群組」學校的群組不用開。',
+        image: 'line-guide-switches',
+        imageAlt: '明華校行政群變成已驗證，下面出現新的參觀預約、每日摘要、當天異動 @所有人等開關',
+      },
+      {
+        lead: '在「各校通知群組」替這一校選這個群組，按「送測試訊息」',
+        text: '在學校那一列的選單選剛驗證的群組，選了就生效，不用另外儲存。',
+        image: 'line-guide-assign',
+        imageAlt: '「各校通知群組」的明華校那一列：選單選了明華校行政群，右邊的送測試訊息被框起來',
+      },
+      {
+        lead: '在 LINE：群組收到測試訊息，就設定好了',
+        text: '群組出現「LINE 通知測試」卡片就代表通了。後台如果跳出「LINE 推播失敗」，先確認官方帳號還在那個群組裡。',
+        image: 'line-guide-test',
+        imageAlt: 'LINE 群組聊天室的示意圖：官方帳號送來一張 LINE 通知測試卡片，寫著之後這校的參觀案件通知會送到這個群組',
+        caption: 'LINE 畫面示意',
+      },
+      {
+        lead: '之後：預約一有動靜，群組就收到卡片',
+        text: '卡片上只有校區、參觀時段與家長稱呼，電話與孩子資料要按「開啟案件」登入後台才看得到。參觀當天家長來了，直接按卡片上的「已到場」；沒來就在場次開始後按「未到場」，都會再問一次才寫入。在群組輸入「指令」，可以看還能查什麼。',
+        image: 'line-guide-card',
+        imageAlt: 'LINE 群組聊天室的示意圖：一張新的參觀預約卡片，列出校區、參觀時段、家長，下面有開啟案件、已到場、未到場三顆按鈕',
+        caption: 'LINE 畫面示意',
+      },
     ],
     roles: [SA],
     to: { path: '/line-notifications', label: 'LINE 通知' },
-    keywords: ['綁定', '推播'],
+    keywords: ['綁定', '設定步驟', '加入群組', '園方', '收不到'],
+  },
+  {
+    id: 'line-hq-group',
+    section: 'system',
+    title: 'LINE 總部群組：一個群組收全部校區的通知',
+    steps: [
+      '已驗證的群組打開「設為總部群組」，五校的參觀通知都會送到這裡，不用在「各校通知群組」選它。',
+      '總部群組另外多三個開關，預設不開：「官網統計異常」「每週一週報」「每月 1 日月報」。在群組輸入「週報」「月報」可以隨時再看一次。',
+    ],
+    roles: [SA],
+    to: { path: '/line-notifications', label: 'LINE 通知' },
+    keywords: ['推播', '全校', '報表'],
   },
   {
     id: 'system-status',
@@ -738,12 +817,34 @@ export function stepText(step: string | TipStep): string {
   return typeof step === 'string' ? step : step.text
 }
 
+/** 圖文教學那一步的小標；一般的步驟沒有。 */
+export function stepLead(step: string | TipStep): string | undefined {
+  return typeof step === 'string' ? undefined : step.lead
+}
+
+/** 一步裡畫面上看得到的字：小標（有的話）與說明。搜尋、反引號檢查都用這個，不漏掉小標。 */
+export function stepTexts(step: string | TipStep): string[] {
+  const lead = stepLead(step)
+  return lead ? [lead, stepText(step)] : [stepText(step)]
+}
+
+/** 有任何一步帶截圖，就是圖文教學：照每步一張圖的版型排。 */
+export function isGuide(tip: Tip): boolean {
+  return tip.steps.some(step => typeof step !== 'string' && Boolean(step.image))
+}
+
+/** 這一條用到的所有截圖檔名（整條一張的 image，加上圖文教學每一步的）。 */
+export function tipImages(tip: Tip): { image: string; alt?: string }[] {
+  const steps = tip.steps.flatMap(step => (typeof step !== 'string' && step.image ? [{ image: step.image, alt: step.imageAlt }] : []))
+  return tip.image ? [{ image: tip.image, alt: tip.imageAlt }, ...steps] : steps
+}
+
 /** 有寫按鍵（反引號）的條目，搜「快捷鍵」「鍵盤」也要找得到：側欄搜尋就是用「快捷鍵」把人帶來這一頁的。 */
 export const KEY_TIP_KEYWORDS = ['快捷鍵', '鍵盤', '按鍵', '熱鍵']
 
 /** 一條小技巧裡搜得到的字（還沒正規化）：標題、步驟、keywords；按鍵 ⌘K 與 Ctrl＋K 兩種寫法都收。 */
 export function tipSearchParts(tip: Tip): string[] {
-  const texts = [tip.title, ...tip.steps.map(stepText)]
+  const texts = [tip.title, ...tip.steps.flatMap(stepTexts)]
   const plain = (text: string) => [true, false].map(apple => splitKeys(text, apple).map(part => part.value).join('')).join(' ')
   return [...texts.map(plain), ...(tip.keywords ?? []), ...(texts.some(text => text.includes('`')) ? KEY_TIP_KEYWORDS : [])]
 }
