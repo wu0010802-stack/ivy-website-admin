@@ -151,6 +151,7 @@ describe('入口', () => {
     expect(tipSectionForPath('/users')).toBe('account')
     expect(tipSectionForPath('/meta-leads')).toBe('visits')
     expect(tipSectionForPath('/notifications')).toBe('visits')
+    expect(tipSectionForPath('/contact-phrases')).toBe('visits')
     expect(tipSectionForPath('/analytics')).toBe('system')
     expect(tipSectionForPath('/line-notifications')).toBe('system')
     expect(tipSectionForPath('/')).toBeNull()

@@ -100,7 +100,8 @@ const groups = computed(() => {
     // nav.ts 標了 flat 的分組（官網內容最下面的素材庫、發布紀錄）也一樣。
     // 看 nav.ts 原本的項目數，不看過濾後的：角色剛好只剩一項的分組仍保留標題；搜尋時也照常顯示分組名。
     const flat = !q && (Boolean(group.flat) || (group.items.length === 1 && !group.section))
-    if (!q) return { ...group, items: allowed, score: 0, flat }
+    // 標了 searchOnly 的（聯絡片語）入口在別頁，側欄平常不列，搜尋時才出現。
+    if (!q) return { ...group, items: allowed.filter(item => !item.searchOnly), score: 0, flat }
     // 功能名與關鍵字先比：搜「素材」要直接給素材庫，不是把「素材與發布」整組攤開；
     // 搜「預約」要帶出參觀案件、參觀場次，不只名稱裡有「預約」的兩項。
     const hits = allowed.filter(item => scores.has(item)).map(item => ({ item, score: scores.get(item)! }))

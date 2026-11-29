@@ -35,7 +35,7 @@ async function mountAs(component: unknown, user: UserOut, path = '/') {
   } as never)
   wrappers.push(wrapper)
   await flushPromises()
-  return { wrapper, auth }
+  return { wrapper, auth, router }
 }
 
 const buttonTexts = (wrapper: VueWrapper) => wrapper.findAll('button').map(button => button.text())
@@ -126,6 +126,22 @@ describe('參觀案件列表', () => {
     wrapper.unmount(); wrappers.length = 0
     const plain = await mountAs(VisitRequestsView, campusAdmin(), '/visit-requests')
     expect(buttonTexts(plain.wrapper)).not.toContain('匯出 CSV')
+  })
+
+  // 2026-11-29 聯絡片語從側欄「系統」搬到這裡：只有能維護片語的人（總管理者）看得到。
+  it('總管理者右上角有「聯絡片語」，點了到片語管理頁；校區管理者與櫃台沒有', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue([])
+    const { wrapper, router } = await mountAs(VisitRequestsView, testUser('super_admin'), '/visit-requests')
+    const phrases = wrapper.findAll('.page-header__actions button').find(button => button.text() === '聯絡片語')
+    expect(phrases).toBeTruthy()
+    await phrases!.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/contact-phrases')
+    for (const user of [campusAdmin(), desk()]) {
+      wrapper.unmount(); wrappers.length = 0
+      const other = await mountAs(VisitRequestsView, user, '/visit-requests')
+      expect(buttonTexts(other.wrapper)).not.toContain('聯絡片語')
+    }
   })
 })
 

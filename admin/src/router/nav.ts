@@ -37,6 +37,10 @@ export interface NavItem {
   /** 部署開關：後端 /auth/me 的 features 為關閉時，側欄與側欄搜尋不列出這項。
    * 只管「列不列出」，路由守衛不擋——直接開網址仍到該頁（招生頁顯示「尚未啟用」）。 */
   feature?: 'admissions'
+  /** 不列在側欄，只在側欄搜尋時出現（入口在別頁）。仍算這個分組：路由標題與權限、麵包屑、
+   * 換頁時展開分組都照常。跟 SEARCH_ONLY_GROUPS 的差別是那邊的分組自己有名字，放在這裡的
+   * 搜「預約」這類分組名時不會多出一個同名的分組。 */
+  searchOnly?: boolean
   /** 側欄搜尋另外比對的說法：員工找功能用的是自己的話（「照片」「名額」「密碼」），
    * 不一定是功能名。不要放「素材」「分校頁」「使用者」：搜這幾個字時功能名與分組名
    * 已經給了對的結果，再加會把別組的項目也帶出來。 */
@@ -75,6 +79,9 @@ export const NAV_GROUPS: NavGroup[] = [
       { name: 'meta-leads', path: '/meta-leads', title: '廣告名單', icon: 'ChatDotSquare', capability: VISITS, keywords: ['Meta', 'Facebook', 'Instagram', '名單型廣告', '即時表單', '潛在顧客'] },
       { name: 'booking', path: '/booking', title: '各校預約方式', icon: 'Switch', capability: 'booking.manage', keywords: ['暫停預約', '開放預約', '外部表單'] },
       { name: 'notifications', path: '/notifications', title: '站內通知', icon: 'Bell', capability: VISITS, keywords: ['改期', '提醒', '核准'] },
+      // 全站一份、總管理者維護（contact_phrases.manage）；接待與招生只在聯絡紀錄輸入框上方用，不開頁面。
+      // 2026-11-29 從「系統」搬來、不佔側欄：改過一次就很少再動，入口是參觀案件頁右上角那顆，搜「片語」也找得到。
+      { name: 'contact-phrases', path: '/contact-phrases', title: '聯絡片語', icon: 'ChatLineSquare', capability: 'contact_phrases.manage', searchOnly: true, keywords: ['範本', '片語', '聯絡', '常用語'] },
     ],
   },
   // 共用內容（campus_key 為 NULL）後端只允許總管理者與有「全站共用內容」授權的人編輯
@@ -164,8 +171,6 @@ export const NAV_GROUPS: NavGroup[] = [
       // 舊名留在關鍵字，習慣搜「全站設定」的人還找得到。
       { name: 'policies', path: '/policies', title: '個資與搜尋設定', icon: 'Setting', capability: 'retention.manage', keywords: ['全站設定', '個資', '保存期限', '清理'] },
       { name: 'line-notifications', path: '/line-notifications', title: 'LINE 通知', icon: 'ChatDotRound', capability: 'notifications.manage', keywords: ['群組', '推播'] },
-      // 全站一份、總管理者維護（contact_phrases.manage）；接待與招生只在聯絡紀錄輸入框上方用，不開頁面。
-      { name: 'contact-phrases', path: '/contact-phrases', title: '聯絡片語', icon: 'ChatLineSquare', capability: 'contact_phrases.manage', keywords: ['範本', '片語', '聯絡', '常用語'] },
     ],
   },
 ]
@@ -278,7 +283,7 @@ export function safeRedirectPath(value: unknown): string | null {
 export function landingPath(user: NavUser): string {
   for (const group of NAV_GROUPS) {
     for (const item of group.items) {
-      if (canSeeNavItem(item, user)) return item.path
+      if (!item.searchOnly && canSeeNavItem(item, user)) return item.path
     }
   }
   return '/'
