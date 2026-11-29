@@ -220,6 +220,13 @@ class Settings(BaseSettings):
     meta_leads_sync_seconds: int = Field(default=60, ge=60, le=3600)
     # 沒轉成案件的名單（新的、略過的）收到幾天後刪除。
     meta_leads_retention_days: int = Field(default=90, ge=30, le=365)
+    # Meta 廣告活動的花費與成效（docs/specs/2026-11-29-meta-ad-campaigns-design.md）。粉專權杖讀不到廣告花費，
+    # 所以另外一把：用戶（或系統用戶）權杖，要有 ads_read，而且看得到下面的廣告帳號。不沿用 facebook_access_token，
+    # 這把到期（用戶權杖 60 天）也不影響粉專貼文與名單。帳號清單是逗號分隔的廣告帳號 ID（純數字，前面帶 act_ 也收）。
+    # 兩個都設才啟用；只設一個當成沒設、不擋啟動（變數分次設的時候別人的部署不會掛掉）。
+    meta_ads_access_token: str | None = Field(default=None, repr=False)
+    meta_ad_accounts: str | None = None
+    meta_ads_sync_seconds: int = Field(default=3600, ge=600, le=86400)
     # Google Search Console（2026-11-12，docs/specs/2026-11-12-external-integrations-design.md §3）：
     # 服務帳戶金鑰整份 JSON ＋ 資源（sc-domain:網域 或 https://網址前置）。兩個都設才啟用、只設一個拒絕啟動。
     # JSON 在啟動時驗證；任何錯誤訊息都不帶內容。
@@ -440,7 +447,7 @@ class Settings(BaseSettings):
         "facebook_yihua_access_token", "facebook_minghua_access_token", "facebook_chongde_access_token",
         "facebook_international_access_token", "facebook_renwu_access_token",
         "google_sc_service_account_json", "google_sc_property", "crux_api_key", "ga4_property_id",
-        "ga4_measurement_id", "ga4_api_secret", "meta_pixel_id", "meta_capi_token",
+        "ga4_measurement_id", "ga4_api_secret", "meta_pixel_id", "meta_capi_token", "meta_ads_access_token",
         "openai_pixel_id", "openai_capi_key", "line_tag_id", "line_capi_token",
         "line_liff_id", "line_liff_channel_id",
         "google_api_client_id", "google_api_client_secret", "gbp_refresh_token", "gbp_locations",
@@ -562,6 +569,23 @@ class Settings(BaseSettings):
                 raise ValueError(f"{name} 的 {key} 出現兩次")
             pairs[key] = page_id
         return ",".join(f"{k}={v}" for k, v in pairs.items()) or None
+
+    @field_validator("meta_ad_accounts")
+    @classmethod
+    def _parse_meta_ad_accounts(cls, value: str | None) -> str | None:
+        """正規化成「id,id」：廣告帳號 ID 全數字（前面的 act_ 拿掉），重複的只留一個。"""
+        if value is None or not value.strip():
+            return None
+        accounts: list[str] = []
+        for raw in value.split(","):
+            raw = raw.strip().removeprefix("act_")
+            if not raw:
+                continue
+            if re.fullmatch(r"\d{5,32}", raw) is None:
+                raise ValueError("WEBSITE_META_AD_ACCOUNTS 格式是廣告帳號 ID 逗號分隔，例 1234567890123456")
+            if raw not in accounts:
+                accounts.append(raw)
+        return ",".join(accounts) or None
 
     @field_validator("s3_bucket", "s3_endpoint_url", "s3_region", "s3_access_key_id", "s3_secret_access_key")
     @classmethod
@@ -753,6 +777,16 @@ class Settings(BaseSettings):
     def meta_leads_sync_enabled(self) -> bool:
         """開關開著而且 Facebook 同步也啟用（model_validator 保證兩者同時成立）。"""
         return self.meta_leads_enabled and self.facebook_enabled
+
+    @property
+    def meta_ad_account_ids(self) -> list[str]:
+        """要抓花費的廣告帳號 ID（格式已在 _parse_meta_ad_accounts 驗過）。"""
+        return self.meta_ad_accounts.split(",") if self.meta_ad_accounts else []
+
+    @property
+    def meta_ads_enabled(self) -> bool:
+        """權杖與廣告帳號都設了才抓 Meta 廣告花費。"""
+        return bool(self.meta_ads_access_token and self.meta_ad_accounts)
 
     @property
     def facebook_page_ids(self) -> dict[str, str]:

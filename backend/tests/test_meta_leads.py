@@ -173,6 +173,21 @@ def test_contact_fields_split_name_phone_and_answers():
     assert contact_fields(()) == (None, None, [])
 
 
+def test_contact_fields_recognize_chinese_form_field_names():
+    # 中文表單回的內建欄位名稱是中文，而且每筆順序不同（正式站 2026-11-28 實際收到的樣子）。
+    name, phone, answers = contact_fields((
+        ("孩子目前幾歲？", "未滿2歲"), ("電話號碼", "+886912345678"),
+        ("12/19（六）希望參觀的時段？", "11:00–12:00"), ("全名", "楊小姐"),
+    ))
+    assert (name, phone) == ("楊小姐", "0912345678")
+    assert answers == [
+        {"question": "孩子目前幾歲？", "answer": "未滿2歲"},
+        {"question": "12/19（六）希望參觀的時段？", "answer": "11:00–12:00"},
+    ]
+    # 自訂題目只是剛好有「電話」兩個字：不當成家長電話。
+    assert contact_fields((("方便接電話的時段", "下午"),))[:2] == (None, None)
+
+
 # ── 拉取 ──────────────────────────────────────────────
 
 
@@ -348,6 +363,25 @@ async def test_list_pending_dismiss_restore_and_scope(app, meta, admin_client, m
     assert {"meta_lead.dismiss", "meta_lead.restore"} <= set(actions)
 
 
+async def test_list_splits_contact_out_of_answers_for_leads_stored_before_the_fix(app, meta, admin_client, db_session):
+    # 認得中文欄位名稱以前收進來的名單：姓名電話留在作答、兩個欄位是空的。讀的時候拆出來，資料庫不動。
+    stored = [
+        {"question": "孩子目前幾歲？", "answer": "3歲"}, {"question": "電話號碼", "answer": "+886912345678"},
+        {"question": "全名", "answer": "林媽媽"},
+    ]
+    db_session.add(MetaLead(
+        id=uuid.uuid4(), campus_key="yihua", lead_id="9000000000000099", form_id=FORM_ID, form_name=FORM_NAME,
+        platform="ig", is_organic=False, created_at=datetime.now(timezone.utc), fetched_at=datetime.now(timezone.utc),
+        parent_name=None, phone=None, answers=stored,
+    ))
+    await db_session.commit()
+    lead = (await admin_client.get(API, params={"campus_key": "yihua"})).json()["leads"][0]
+    assert (lead["parent_name"], lead["phone"]) == ("林媽媽", "0912345678")
+    assert lead["answers"] == [{"question": "孩子目前幾歲？", "answer": "3歲"}]
+    row = (await _leads(db_session))[0]
+    assert (row.parent_name, row.phone, row.answers) == (None, None, stored)
+
+
 async def test_sync_endpoint_requires_configuration(app, admin_client, db_session):
     response = await admin_client.post(f"{API}/sync", json={"campus_key": "yihua"})
     assert response.status_code == 409 and response.json()["detail"]["code"] == "META_LEADS_NOT_CONFIGURED"
@@ -394,6 +428,11 @@ async def test_convert_lead_to_case_with_meta_attribution(app, meta, admin_clien
     await db_session.refresh(lead)
     assert (lead.status, lead.visit_request_id) == ("converted", case.id)
     assert (lead.parent_name, lead.phone, lead.answers) == (None, None, None)
+
+    # 「已轉案件」分頁：名單的個資已清，是哪一位從案件讀；案件匿名化後不回。
+    converted = (await admin_client.get(API, params={"campus_key": "yihua", "status": "converted"})).json()["leads"]
+    assert [(row["parent_name"], row["visit_parent_name"]) for row in converted] == [(None, case.parent_name)]
+    assert (await admin_client.get(API, params={"campus_key": "yihua"})).json()["leads"][0]["visit_parent_name"] is None
 
     # 同一張補登表單重送（網路逾時重按）：回原案件，不重建。
     replay = await admin_client.post(VISITS, json=_manual(str(lead.id), slot_id), headers={"Idempotency-Key": "lead-1"})

@@ -14,6 +14,25 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
 - 後台：<https://www.ivykidschool.com/admin/>
 - Railway 網址：<https://web-production-04caa.up.railway.app/>（部署 smoke 與過渡期使用，robots 全擋；轉址與收尾見 `docs/website-admin/migration-checklist.md`「切換後待辦」）
 
+## 2026-11-29 Meta 廣告活動的花費與成效（`feature/meta-campaigns-20261129`；**未合併、未部署；兩個變數已設**）
+
+規格 `docs/specs/2026-11-29-meta-ad-campaigns-design.md`。內容見根目錄 README 同日段落。
+
+- **migration `b9e4c7a2d615`**（parent `a4d7e1c9b352`）只新增 `meta_ad_accounts`、`meta_ad_campaigns`、`meta_ad_campaign_days` 三張空表，不改、不刪既有資料，不需要事先備份；舊版程式不讀不寫這三張表，可直接回退。合併前 fetch main，別的分支若也加了 migration 要改 `down_revision`。
+- **Railway api 的兩個變數**（兩個都設才啟用；只設一個當成沒設，不會擋啟動）。**2026-11-29 22:15 兩個都已設**，用 `--skip-deploys`，沒有觸發部署（線上那一版不讀這兩個變數，合併部署後才生效）；權杖由業主複製、剪貼簿監看程式驗證後直接存進 Railway，沒有經過對話或落地成檔案：
+  - `WEBSITE_META_ADS_ACCESS_TOKEN`：用戶權杖，要有 `ads_read`。**不是** `WEBSITE_FACEBOOK_ACCESS_TOKEN` 那把粉專權杖（粉專權杖讀不到廣告花費），那把不要動。
+  - `WEBSITE_META_AD_ACCOUNTS=1613677133235486`（義華的廣告帳號；多個用逗號分隔）。
+  - 選填 `WEBSITE_META_ADS_SYNC_SECONDS`（預設 3600）。
+- **產生權杖（本人登入做，約 90 天要重做一次）**：
+  1. <https://developers.facebook.com/tools/explorer/> → 「Meta 應用程式」選「常春藤義華校」、「用戶或粉絲專頁」選「用戶權杖」。
+  2. 權限加上 `ads_read`（App 的使用案例已含這個權限，不用改 App）→「Generate Access Token」→ 跳出的視窗按繼續。
+  3. 權杖欄旁的 ⓘ →「在存取權杖工具中開啟」→「延長存取權杖」→ 複製下面新出現的那一串（這才是長效的；Explorer 上那串一兩個小時就過期）。也可以直接開存取權杖偵錯工具 <https://developers.facebook.com/tools/debug/accesstoken/>，貼上 Explorer 那串、按「偵錯」、最下面「延長存取權杖」。
+  4. `railway variable set WEBSITE_META_ADS_ACCESS_TOKEN --stdin --service api --environment production`（從標準輸入給值，不要寫在命令列）。交接權杖用剪貼簿監看的做法，不要貼進對話。
+- **授權到期**：延長過的用戶權杖本身不會到期（`expires_at: 0`），但「資料存取」從授權當天起 90 天到期，**義華這把是 2027-02-27**。畫面在到期前 14 天提醒（廣告成效 → Meta 活動）；到期後同步失敗，寫「讀取廣告帳號（HTTP 400、code 190）」，已抓到的數字留著。重做上面四步換新的就好（改變數會觸發重新部署）。
+- **要永久的權杖**：把廣告帳號加進「常春藤義華校」商家資產管理組合（設定 → 帳號 → 廣告帳號 → 新增），再建系統用戶、指派廣告帳號與 App、產生權杖。**廣告帳號加進去之後不能移出**，要業主自己決定。
+- **其他四校**：在該校廣告帳號的設定裡把同一個 Facebook 帳號加成分析師，再把帳號 ID 加進 `WEBSITE_META_AD_ACCOUNTS`。
+- **驗收**：後台「招生統計 → 廣告成效」出現「Meta 活動」，標題右邊寫「每小時更新・上次 …」；按「立即更新」數字會變。看狀態的 SQL：`select account_id, currency, last_success_at, last_error, token_expires_at from meta_ad_accounts;`。
+- **關閉**：刪掉兩個變數任一個（用 CLI 刪變數要另外重新部署）。已抓到的資料留在三張表裡，Meta 花費回到每月手填。
 ## 2026-11-29 後台拿掉過時與多餘的小字說明（PR #160，main `03d7f11f`；已部署）
 
 內容見根目錄 README 同日段落；規則寫在 DESIGN.md 最上面「後台小字說明：只寫現況、不重複」。

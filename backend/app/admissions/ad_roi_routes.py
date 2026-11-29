@@ -34,6 +34,7 @@ from app.campuses.models import CAMPUS_KEYS
 from app.common.timezones import now_utc, today_local
 from app.insights.ga4_ads import Ga4Ads
 from app.insights.http import GoogleApiError
+from app.meta_ads import service as meta_ads_service
 from app.operations import audit_service
 
 logger = logging.getLogger("app.admissions.ad_roi")
@@ -234,9 +235,11 @@ async def get_ad_roi(
         )
     ).scalars().all()
     spend = [ad_roi.SpendRow(entry.month.strftime("%Y-%m"), entry.platform, entry.amount) for entry in entries]
+    settings = request.app.state.settings
+    meta_spend = await meta_ads_service.spend_state(db, settings, months)
+    meta = ad_roi.MetaState(configured=meta_spend.configured, synced=meta_spend.synced, months=meta_spend.months)
     await db.rollback()
 
-    settings = request.app.state.settings
     google = ad_roi.GoogleState(configured=False)
     if settings.ga4_ads_enabled:
         first = date(int(months[0][:4]), int(months[0][5:]), 1)
@@ -249,7 +252,7 @@ async def get_ad_roi(
         except GoogleApiError as exc:
             logger.warning("GA4 廣告花費查詢失敗：%s", exc)
             google = ad_roi.GoogleState(configured=True, error=str(exc))
-    result = ad_roi.compute_ad_roi(months, buckets, spend, google)
+    result = ad_roi.compute_ad_roi(months, buckets, spend, google, meta)
     return AdRoiOut.model_validate({"as_of": now, "touch": touch, **result})
 
 
