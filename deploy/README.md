@@ -14,6 +14,19 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
 - 後台：<https://www.ivykidschool.com/admin/>
 - Railway 網址：<https://web-production-04caa.up.railway.app/>（部署 smoke 與過渡期使用，robots 全擋；轉址與收尾見 `docs/website-admin/migration-checklist.md`「切換後待辦」）
 
+## 2026-11-29 後台使用小技巧加圖文教學：讓學校的 LINE 群組收到參觀通知（PR #161，main `b0ff4ce4`；已部署）
+
+內容見根目錄 README 同日段落；版型與示意圖的規則在 `DESIGN.md`「後台：使用小技巧頁」。
+
+使用者 11-29 看完本機預覽、追加「把這個 LINE 的文字高亮」後說「部署」。[PR #161](https://github.com/wu0010802-stack/ivy-website-admin/pull/161) 以 merge commit 合併為 `b0ff4ce4`（台北 11-30 00:33）；[main CI/CD 46284710875](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/46284710875) 全部成功（web、admin、後端三組、E2E、Deploy，台北 01:15 跑完）。只動後台與截圖腳本：沒有 migration、沒動後端與 API，不需要備份；沒有改任何 Railway 變數。部署後直接生效，不用設定。
+
+- **合併前**：當晚五個 PR 排隊上線（#159、#160、#162、#163、#161），和其他 session 約好順序，#161 排在 #162 後面。併了兩次 main（先 #159＋#160，README 頂部衝突一次；再 #162，沒有衝突），每次併完本機重跑 admin typecheck 與相關單元測試（274 passed；59＋36 passed）。最後一輪 pull_request 組（run 46280773860）與重跑的 push 組（run 46280768737，原本被並行規則取消）都全綠才合併。合併前 #163 先進了 main：本機試併沒有衝突，typecheck 與 134 個相關測試通過，沒有再推一輪 CI；main 的 run 是在 #163 的部署跑完後才開始的。
+- **正式站唯讀檢查**（只發 GET、不登入、不送表單）：
+  - `https://www.ivykidschool.com/release.json` 的 base_commit 是 `b0ff4ce4ce55f7e5f15b390b6434707eef7a6da4`、snapshot `5d581c827741…`；`/api/website/v1/health`、首頁、`https://admin.ivykidschool.com/admin/login` 都回 200。
+  - 後台已上線的 `TipsView` 檔案裡找得到「圖文教學」「讓學校的 LINE 群組收到參觀通知」「LINE 畫面示意」`tip__guide-step`、`is-highlight`、`line-hq-group`；`LineNotificationsView` 找得到「看圖文教學」與 `tip-line-group-setup`。
+  - 八張教學圖（`line-guide-invite／refresh／code／paste／switches／assign／test／card`）都回 200、`image/webp`。
+- **沒驗證**：登入後的實際畫面與點擊（要本人帳號）；LINE 那四張是示意圖，沒有和真的 LINE 畫面對照；iOS 實機。
+
 ## 2026-11-29 後台「成效統計」只給總管理者（PR #163，main `55f16e9a`；已部署）
 
 - 新 capability `analytics.site`（只給 super_admin）。成效統計頁七支 API（`/admin/analytics/traffic`、`engagement`、`monthly`、`health`、`not-found`、`crawlers`、`contact-hours`）其他角色改回 403；側欄入口與路由守衛跟著它。`/auth/me` 的 `effective_capabilities` 總管理者多這一項。
