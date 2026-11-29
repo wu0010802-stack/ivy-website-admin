@@ -14,12 +14,23 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
 - 後台：<https://www.ivykidschool.com/admin/>
 - Railway 網址：<https://web-production-04caa.up.railway.app/>（部署 smoke 與過渡期使用，robots 全擋；轉址與收尾見 `docs/website-admin/migration-checklist.md`「切換後待辦」）
 
-## 2026-11-29 Meta 廣告活動的花費與成效（`feature/meta-campaigns-20261129`；**未合併、未部署；兩個變數已設**）
+## 2026-11-29 廣告名單改版、廣告成效加 Meta 活動的花費與成效（PR #162，main `8898d223`；已部署）
 
-規格 `docs/specs/2026-11-29-meta-ad-campaigns-design.md`。內容見根目錄 README 同日段落。
+規格 `docs/specs/2026-11-29-meta-ad-campaigns-design.md`（Meta 活動）與 `docs/specs/2026-11-26-meta-lead-inbox-design.md` §6.1（廣告名單）。內容見根目錄 README 同日兩段。
 
-- **migration `b9e4c7a2d615`**（parent `a4d7e1c9b352`）只新增 `meta_ad_accounts`、`meta_ad_campaigns`、`meta_ad_campaign_days` 三張空表，不改、不刪既有資料，不需要事先備份；舊版程式不讀不寫這三張表，可直接回退。合併前 fetch main，別的分支若也加了 migration 要改 `down_revision`。
-- **Railway api 的兩個變數**（兩個都設才啟用；只設一個當成沒設，不會擋啟動）。**2026-11-29 22:15 兩個都已設**，用 `--skip-deploys`，沒有觸發部署（線上那一版不讀這兩個變數，合併部署後才生效）；權杖由業主複製、剪貼簿監看程式驗證後直接存進 Railway，沒有經過對話或落地成檔案：
+業主 11-29 說「部署」，兩個功能合在一個 PR。[PR #162](https://github.com/wu0010802-stack/ivy-website-admin/pull/162) 以 merge commit 合併為 `8898d223`（台北 11-29 23:50）；[main CI/CD 46280632562](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/46280632562) 全部成功（web、admin、後端三組、E2E、Deploy；Deploy 於台北 11-30 00:01 完成）。沒有事先備份（migration 只新增三張空表）。
+
+- **合併前**：同一晚另有 #159、#160 排在前面（各 session 約好誰先綠誰先合、每次等前一個的 Deploy 跑完）。#162 併了三次 main：#159（README 頂部）、#160 與 #159 的部署紀錄（DESIGN.md、deploy/README.md 頂部）、#160 的部署紀錄（README.md、deploy/README.md 頂部），都只是日期段落的文字衝突、兩邊都留；每次都重跑受影響的後台測試，最後一次（`43f00a9d`）等 PR 組 CI 全綠（含後端三組與 E2E）才合併。最後那次是純文件的合併，推送組 CI 沒被觸發，所以不用重跑被取消的那一組。
+- **正式站唯讀檢查**（只發 GET、不登入、不送表單）：
+  - `https://www.ivykidschool.com/release.json` 的 base_commit 是 `8898d223c8ec627d…`、snapshot `b3cd41eb2af0840c`；`/api/website/v1/health`、首頁、`https://admin.ivykidschool.com/admin/login` 都回 200。
+  - 後台網域上 `GET /api/website/v1/admin/admissions/meta-campaigns` 未登入回 401（不存在的路徑回 404），新路由已掛上。
+  - 後台已上線的檔案裡找得到新畫面的字：`MetaLeadsView`「自動同步・上次」「新名單都處理完了」，`AdmissionsStatsView`「Meta 活動」「每小時更新」「連結點擊」「已改成自動抓」。
+  - api 啟動紀錄：`Running upgrade a4d7e1c9b352 -> b9e4c7a2d615`、`Database schema ready: b9e4c7a2d615`、`Application startup complete`。部署後的紀錄裡沒有「Meta 廣告 … 花費讀取失敗」的警告，也沒有長得像權杖的字串。
+- **沒驗證**：登入後的實際畫面（當時瀏覽器外掛沒連上，要本人看）；第一次同步有沒有把活動寫進資料庫只由「沒有失敗警告」推定，沒有查正式庫（`select account_id, last_success_at, last_error, token_data_access_expires_at from meta_ad_accounts;`）。
+- **順帶看到、與這次無關**：api 啟動時門牌資料同步（`geo/sync.py` 的 `sync_doorplates`）連外逾時，記了一段 `httpcore.ConnectTimeout` 的 traceback；那個迴圈自己會重試。
+
+- **migration `b9e4c7a2d615`**（parent `a4d7e1c9b352`）只新增 `meta_ad_accounts`、`meta_ad_campaigns`、`meta_ad_campaign_days` 三張空表，不改、不刪既有資料，不需要事先備份；舊版程式不讀不寫這三張表，可直接回退。
+- **Railway api 的兩個變數**（兩個都設才啟用；只設一個當成沒設，不會擋啟動）。**2026-11-29 22:15 兩個都已設**，用 `--skip-deploys`，沒有觸發部署（當時線上那一版不讀這兩個變數，23:58 這次部署起生效）；權杖由業主複製、剪貼簿監看程式驗證後直接存進 Railway，沒有經過對話或落地成檔案：
   - `WEBSITE_META_ADS_ACCESS_TOKEN`：用戶權杖，要有 `ads_read`。**不是** `WEBSITE_FACEBOOK_ACCESS_TOKEN` 那把粉專權杖（粉專權杖讀不到廣告花費），那把不要動。
   - `WEBSITE_META_AD_ACCOUNTS=1613677133235486`（義華的廣告帳號；多個用逗號分隔）。
   - 選填 `WEBSITE_META_ADS_SYNC_SECONDS`（預設 3600）。
