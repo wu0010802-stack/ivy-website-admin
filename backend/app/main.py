@@ -40,6 +40,7 @@ from app.booking.schedule_routes import router as booking_schedule_router
 from app.campuses.routes import router as campuses_router
 from app.contact_phrases.routes import router as contact_phrases_router
 from app.facebook.routes import router as facebook_router
+from app.meta_ads.routes import router as meta_ads_router
 from app.meta_leads.routes import router as meta_leads_router
 from app.insights.crux import CruxHistory
 from app.insights.ga4_ads import Ga4Ads
@@ -67,6 +68,7 @@ from app.workers.geo_loop import GeoSyncLoop
 from app.workers.google_loop import GoogleSyncLoop
 from app.workers.maintenance import MaintenanceLoop
 from app.workers.media_loop import MediaJobLoop
+from app.workers.meta_ads_loop import MetaAdsSyncLoop
 from app.workers.meta_leads_loop import MetaLeadSyncLoop
 
 logger = logging.getLogger("app")
@@ -221,6 +223,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.session_factory, settings, interval_seconds=settings.meta_leads_sync_seconds
             )
             app.state.meta_leads_sync.start()
+        # Meta 廣告活動的花費（app/workers/meta_ads_loop.py）；權杖與廣告帳號都設了、招生功能開著才跑。
+        if settings.meta_ads_enabled and settings.admissions_enabled:
+            app.state.meta_ads_sync = MetaAdsSyncLoop(
+                app.state.session_factory, settings, interval_seconds=settings.meta_ads_sync_seconds
+            )
+            app.state.meta_ads_sync.start()
         # Google 商家檔案與 Keyword Planner（app/workers/google_loop.py）；任一個設定好才跑。
         if settings.gbp_enabled or settings.google_ads_enabled:
             app.state.google_sync = GoogleSyncLoop(
@@ -235,7 +243,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             stops = [
                 loop.stop()
                 for loop in (
-                    app.state.geo_sync, app.state.facebook_sync, app.state.meta_leads_sync,
+                    app.state.geo_sync, app.state.facebook_sync, app.state.meta_leads_sync, app.state.meta_ads_sync,
                     app.state.google_sync, app.state.media_jobs,
                 )
                 if loop is not None
@@ -265,6 +273,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.geo_sync = None
     app.state.facebook_sync = None
     app.state.meta_leads_sync = None
+    app.state.meta_ads_sync = None
     app.state.google_sync = None
     app.state.facebook_transport = None
     # Search Console 與 CrUX（app/insights）：權杖與結果快取各自在這兩個物件裡，測試注入 google_transport。
@@ -346,6 +355,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(admissions_router)
         app.include_router(admissions_import_router)
         app.include_router(admissions_ad_roi_router)
+        app.include_router(meta_ads_router)
         app.include_router(admissions_roster_router)
     if settings.ivy_sync_enabled:
         # 園務系統拉招生資料的唯讀端點（2026-11-20）：沒設任何校區的金鑰雜湊就不掛路由（404）。

@@ -3,7 +3,9 @@
 - compute_ad_roi 是純函式（不碰資料庫與網路），規則都在這裡，單元測試直接餵資料。
 - query_buckets 只負責把案件依（平台、校區、結果、是否預繳、是否考慮中）分組計數；歸屬規則同
   operations/booking_outcomes_service.attribution_outcomes（最後點擊沒有但有第一次點擊 → direct）。
-- 花費：google 取 GA4（Task 3），手填平台取 ad_spend_entries；offline 只有花費，不算成本。"""
+- 花費：google 取 GA4（Task 3），手填平台取 ad_spend_entries；offline 只有花費，不算成本。
+- meta（2026-11-29 docs/specs/2026-11-29-meta-ad-campaigns-design.md §6）：正式站設了 Meta 廣告帳號就改用自動抓的
+  每日花費加總，手填的 meta 金額不再計入（同一筆花費不算兩次）；廣告名單轉成的案件也算進 meta 的預約。"""
 
 from __future__ import annotations
 
@@ -13,7 +15,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from typing import Literal
 
-from sqlalchemy import and_, case, exists, func, literal, select
+from sqlalchemy import and_, case, exists, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.admissions.models import MANUAL_SPEND_PLATFORMS, RecruitmentVisit
@@ -22,6 +24,7 @@ from app.booking.models import VisitRequest, VisitRequestSource
 from app.campuses.models import CAMPUS_KEYS
 from app.common.timezones import OPERATING_TZ
 from app.insights.ga4_ads import Ga4AdsReport
+from app.meta_leads.models import MetaLead
 from app.operations.booking_outcomes_service import _deposited, _outcome
 
 ROW_KEYS = ("google", "openai", "meta", "line", "other", "unknown", "offline", "organic", "unrecorded")
@@ -83,6 +86,16 @@ class GoogleState:
     report: Ga4AdsReport | None = None
 
 
+@dataclass(frozen=True)
+class MetaState:
+    """Meta 花費自動抓的狀態：configured＝正式站設了權杖與廣告帳號；synced＝至少成功抓過一次。
+    months 是月份（YYYY-MM）→ (花費, 連結點擊)。沒設定時 meta 照舊走手填。"""
+
+    configured: bool = False
+    synced: bool = False
+    months: dict[str, tuple[int, int]] | None = None
+
+
 def _ratio(spend: int | None, denominator: int) -> int | None:
     """成本＝花費 ÷ 分母四捨五入；沒花費或分母 0 回 None（§7.3）。"""
     if spend is None or denominator <= 0:
@@ -113,8 +126,12 @@ def _google_section(state: GoogleState) -> dict:
     return out
 
 
-def compute_ad_roi(months: list[str], buckets: list[CaseBucket], spend: list[SpendRow], google: GoogleState) -> dict:
+def compute_ad_roi(
+    months: list[str], buckets: list[CaseBucket], spend: list[SpendRow], google: GoogleState,
+    meta: MetaState | None = None,
+) -> dict:
     """純函式：回傳形狀＝AdRoiOut 去掉 as_of、touch（§7.2–7.4）。"""
+    meta = meta or MetaState()
     google_out = _google_section(google)
     google_ok = google.configured and google.error is None and google.report is not None
     counts = {key: {"cases": 0, "completed": 0, "no_show": 0, "deposited": 0} for key in ROW_KEYS}
@@ -173,6 +190,15 @@ def compute_ad_roi(months: list[str], buckets: list[CaseBucket], spend: list[Spe
                 state = "ok"
                 amount = sum(row.cost for row in google.report.rows)
                 clicks = sum(row.clicks for row in google.report.rows)
+        elif key == "meta" and meta.configured:
+            # 自動抓的每日花費加總；還沒成功抓過就當讀取失敗，不退回手填的數字。
+            if meta.synced:
+                state = "ok"
+                in_range = [value for month, value in (meta.months or {}).items() if month in month_set]
+                amount = sum(value[0] for value in in_range)
+                clicks = sum(value[1] for value in in_range)
+            else:
+                state = "error"
         elif key in MANUAL_SPEND_PLATFORMS:
             months_filled = filled.get(key, {})
             state = "ok" if months_filled else "unset"
@@ -186,7 +212,7 @@ def compute_ad_roi(months: list[str], buckets: list[CaseBucket], spend: list[Spe
                 }
                 partial = missing > 0 and key in _MANUAL_ROWS  # offline 不算成本
         has_record = key in filled
-        if key == "google" or key == "organic":
+        if key == "google" or key == "organic" or (key == "meta" and meta.configured):
             listed = True
         elif key in _MANUAL_ROWS:
             listed = has_record or c["cases"] > 0 or assists[key]["assist_cases"] > 0
@@ -235,7 +261,8 @@ def month_bounds_utc(months: list[str]) -> tuple[datetime, datetime]:
 async def query_buckets(
     db: AsyncSession, campus_keys: list[str], months: list[str], touch: Literal["last", "first"], now: datetime
 ) -> list[CaseBucket]:
-    """官網案件依歸屬平台分組計數（§7.1）。後台補登與已排除的案件不算。"""
+    """官網案件依歸屬平台分組計數（§7.1）。後台補登與已排除的案件不算；例外是廣告名單轉成的案件
+    （2026-11-29）：它是補登的，但確實是 Meta 廣告帶來的，來源欄位在轉案件時已寫成 ads／meta。"""
     if touch == "first":
         source, platform_raw = VisitRequest.first_touch_source, VisitRequest.first_touch_ad_platform
     else:
@@ -259,6 +286,7 @@ async def query_buckets(
     started, ended = month_bounds_utc(months)
     withdrawn = exists().where(RecruitmentVisit.visit_request_id == VisitRequest.id, RecruitmentVisit.withdrawn_at.is_not(None))
     outcome, deposited = _outcome(now), _deposited()
+    from_meta_lead = exists().where(MetaLead.visit_request_id == VisitRequest.id)
     per_case = (
         select(
             platform.label("platform"),
@@ -270,7 +298,7 @@ async def query_buckets(
             other_platform.label("other_platform"),
         )
         .where(
-            VisitRequest.source == VisitRequestSource.WEB.value,
+            or_(VisitRequest.source == VisitRequestSource.WEB.value, from_meta_lead),
             VisitRequest.campus_key.in_(campus_keys),
             VisitRequest.created_at >= started,
             VisitRequest.created_at < ended,

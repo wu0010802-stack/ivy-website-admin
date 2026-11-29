@@ -30,6 +30,8 @@ class MetaLeadOut(BaseModel):
     answers: list[MetaLeadAnswerOut]
     status: LeadStatus
     visit_request_id: uuid.UUID | None
+    # 已轉案件才有：案件上的家長姓名（名單自己的個資已清掉）。案件匿名化後是 null。
+    visit_parent_name: str | None = None
     handled_at: datetime | None
 
 

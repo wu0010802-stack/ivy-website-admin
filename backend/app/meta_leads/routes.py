@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.deps import get_current_user, get_db_session
 from app.auth.models import User
 from app.auth.permissions import campus_scope, require_scope
+from app.booking.models import VisitRequest
 from app.meta_leads import service
 from app.meta_leads.models import MetaLead, MetaLeadSync
 from app.meta_leads.schemas import (
@@ -42,11 +43,11 @@ def _status_conflict() -> HTTPException:
     return _error(status.HTTP_409_CONFLICT, "META_LEAD_STATUS", "這筆名單已經處理過了，請重新整理")
 
 
-def _lead_out(lead: MetaLead) -> MetaLeadOut:
+def _lead_out(lead: MetaLead, visit_parent_name: str | None = None) -> MetaLeadOut:
+    parent_name, phone, rest = service.lead_contact(lead)
     answers = [
         MetaLeadAnswerOut(question=str(item.get("question", "")), answer=str(item.get("answer", "")))
-        for item in (lead.answers or [])
-        if isinstance(item, dict)
+        for item in rest
     ]
     return MetaLeadOut(
         id=lead.id,
@@ -55,13 +56,29 @@ def _lead_out(lead: MetaLead) -> MetaLeadOut:
         platform=lead.platform,
         is_organic=lead.is_organic,
         created_at=lead.created_at,
-        parent_name=lead.parent_name,
-        phone=lead.phone,
+        parent_name=parent_name,
+        phone=phone,
         answers=answers,
         status=lead.status,  # type: ignore[arg-type]
         visit_request_id=lead.visit_request_id,
+        visit_parent_name=visit_parent_name,
         handled_at=lead.handled_at,
     )
+
+
+async def _visit_parent_names(db: AsyncSession, campus_key: str, leads: list[MetaLead]) -> dict[uuid.UUID, str]:
+    """已轉案件的名單要寫出是哪一位：名單自己的個資已清掉，姓名從案件讀（同一校、沒匿名化的才回）。"""
+    ids = [lead.visit_request_id for lead in leads if lead.visit_request_id is not None]
+    if not ids:
+        return {}
+    rows = await db.execute(
+        select(VisitRequest.id, VisitRequest.parent_name).where(
+            VisitRequest.id.in_(ids),
+            VisitRequest.campus_key == campus_key,
+            VisitRequest.anonymized_at.is_(None),
+        )
+    )
+    return {row.id: row.parent_name for row in rows}
 
 
 def _transport(request: Request):
@@ -81,13 +98,14 @@ async def _list_out(db: AsyncSession, request: Request, campus_key: str, status_
             select(MetaLead.status, func.count()).where(MetaLead.campus_key == campus_key).group_by(MetaLead.status)
         )).all()
     )
-    leads = await db.scalars(
+    leads = list(await db.scalars(
         select(MetaLead)
         .where(MetaLead.campus_key == campus_key, MetaLead.status == status_filter)
         # 新名單舊的在前（先來的先聯絡）；處理過的新的在前。
         .order_by(MetaLead.created_at.asc() if status_filter == "new" else MetaLead.created_at.desc())
         .limit(LIST_LIMIT)
-    )
+    ))
+    names = await _visit_parent_names(db, campus_key, leads)
     return MetaLeadListOut(
         configured=_configured(request, campus_key),
         sync_seconds=request.app.state.settings.meta_leads_sync_seconds,
@@ -98,7 +116,7 @@ async def _list_out(db: AsyncSession, request: Request, campus_key: str, status_
             last_count=sync_row.last_count,
         ) if sync_row else None,
         counts=MetaLeadCounts(**counts),
-        leads=[_lead_out(lead) for lead in leads],
+        leads=[_lead_out(lead, names.get(lead.visit_request_id)) for lead in leads],
     )
 
 
