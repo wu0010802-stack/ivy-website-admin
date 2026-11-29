@@ -10,7 +10,7 @@ import type { ContactPhrasesOut } from '../api/types'
 import { hasUnsavedChanges } from '../composables/useUnsavedChanges'
 import { invalidateContactPhrases } from '../composables/useContactPhrases'
 import { authGuard, routes } from '../router'
-import { canListNavItem, canOpenPath, navItem, NAV_GROUPS } from '../router/nav'
+import { canListNavItem, canOpenPath, landingPath, navItem, NAV_GROUPS } from '../router/nav'
 import { useAuthStore } from '../stores/auth'
 import { campusAdmin, cleanup, mountWith, reception } from './admissionsTestKit'
 import { testUser } from './fixtures'
@@ -246,16 +246,21 @@ describe('儲存', () => {
 })
 
 describe('權限與側欄', () => {
-  it('側欄「系統」分組有「聯絡片語」，路徑 /contact-phrases，搜尋得到範本、片語、聯絡', () => {
-    const system = NAV_GROUPS.find((group) => group.key === 'system')!
-    const item = system.items.find((i) => i.name === 'contact-phrases')!
+  // 2026-11-29 從側欄「系統」拿掉，入口改在參觀案件頁右上角（permissionsUx.test.ts）。
+  it('歸在「參觀預約」、標成只在搜尋出現（側欄不列），路徑 /contact-phrases，搜尋得到範本、片語、聯絡', () => {
+    const visits = NAV_GROUPS.find((group) => group.key === 'visits')!
+    const item = visits.items.find((i) => i.name === 'contact-phrases')!
+    expect(item.searchOnly).toBe(true)
+    expect(NAV_GROUPS.find((group) => group.key === 'system')!.items.some((i) => i.name === 'contact-phrases')).toBe(false)
+    // 只在搜尋出現的頁面不當登入後第一頁（總管理者仍是營運總覽）。
+    expect(landingPath(testUser('super_admin', { effective_capabilities: ['contact_phrases.manage'] }))).not.toBe('/contact-phrases')
     expect(item.title).toBe('聯絡片語')
     expect(item.path).toBe('/contact-phrases')
     expect(item.keywords).toEqual(expect.arrayContaining(['範本', '片語', '聯絡']))
     expect(item.icon).toBeTruthy()
   })
 
-  it('只有總管理者看得到側欄項目與總覽連結；其他角色（含接待人員）看不到', () => {
+  it('只有總管理者搜尋得到、進得去；其他角色（含接待人員）不行', () => {
     const item = navItem('contact-phrases')!
     const listed = (role: Parameters<typeof testUser>[0]) => canListNavItem(item, testUser(role), null)
     expect(listed('super_admin')).toBe(true)
