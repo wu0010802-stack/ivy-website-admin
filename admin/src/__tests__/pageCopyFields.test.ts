@@ -475,7 +475,9 @@ describe('2026-09-28 內容編輯頁 UX（E）', () => {
       expect(item('Instagram 網址').text()).toContain('網址要以 https:// 或 http:// 開頭')
       expect(item('LINE 官方帳號網址').text()).not.toContain('網址要以')
       expect(wrapper.text()).not.toContain('待補')
-      expect(item('LINE 官方帳號網址').text()).toContain('待園方提供')
+      // 官網 2026-10-29／11-04 起缺的社群直接不出現，後台不再說會寫「待園方提供」「待提供」。
+    expect(wrapper.text()).not.toContain('待園方提供')
+    expect(wrapper.text()).not.toContain('待提供')
       // Facebook 備註官網不顯示，2026-09-29 起後台不列（值照原樣存回，見 adminUx.test.ts 的 2026-09-29 業主裁定）。
       expect(wrapper.findAll('.el-form-item__label').map((label) => label.text())).not.toContain('Facebook 備註')
       expect(wrapper.get('input[placeholder="https://www.facebook.com/…"]').attributes('inputmode')).toBe('url')
