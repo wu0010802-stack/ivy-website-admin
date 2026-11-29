@@ -249,7 +249,8 @@ describe('2026-10-13 桌機側欄收合成圖示欄', () => {
     return wrapper
   }
 
-  const superAdminItems = NAV_GROUPS.flatMap(group => group.items)
+  // 標了 searchOnly 的（聯絡片語）平常不列在側欄。
+  const superAdminItems = NAV_GROUPS.flatMap(group => group.items).filter(item => !item.searchOnly)
 
   describe('側欄收合鈕', () => {
     it('桌機展開時在品牌列右邊，按了要求收起', async () => {
