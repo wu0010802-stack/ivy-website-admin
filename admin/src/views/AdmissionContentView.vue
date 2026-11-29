@@ -183,7 +183,7 @@ onMounted(editor.load)
         </div>
       </div>
       <el-button size="small" :icon="Plus" :disabled="form.uniform_week.length >= MAX_DAYS" @click="form.uniform_week.push({ day: '', wear: '' })">新增一天</el-button>
-      <p class="hint">穿「運動服」的日子官網用淺綠底、「便服」用黃底標示。整週都刪掉的話，官網不顯示這張卡。</p>
+      <p class="hint">整週都刪掉的話，官網不顯示這張卡。</p>
 
       <div class="field-row" style="margin-top: 16px">
         <el-form-item label="接送安全（一行一段）">

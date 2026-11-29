@@ -33,6 +33,18 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
 - **其他四校**：在該校廣告帳號的設定裡把同一個 Facebook 帳號加成分析師，再把帳號 ID 加進 `WEBSITE_META_AD_ACCOUNTS`。
 - **驗收**：後台「招生統計 → 廣告成效」出現「Meta 活動」，標題右邊寫「每小時更新・上次 …」；按「立即更新」數字會變。看狀態的 SQL：`select account_id, currency, last_success_at, last_error, token_expires_at from meta_ad_accounts;`。
 - **關閉**：刪掉兩個變數任一個（用 CLI 刪變數要另外重新部署）。已抓到的資料留在三張表裡，Meta 花費回到每月手填。
+## 2026-11-29 後台「聯絡片語」移出側欄，入口改到參觀案件頁右上角（PR #159，main `7eea03e0`；已部署）
+
+內容見根目錄 README 同日段落。純後台前端的改動，沒有 migration、沒有改 API 或型別契約、沒有改 Railway 變數。
+
+使用者說「部署」後，[PR #159](https://github.com/wu0010802-stack/ivy-website-admin/pull/159) 以 merge commit 合併為 `7eea03e0`（台北 11-29 22:49）；[main CI/CD 46274952087](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/46274952087) 全部成功（web、admin、後端三組、E2E、Deploy）。
+
+- **合併前**：PR 組 CI 全綠；推送組被並行規則取消，`gh run rerun 46271717897` 重跑後全綠才合併。同時段另一個 session 的 #162（廣告名單改版＋Meta 活動）也要合，雙方約好 #159 先合、#162 併 main 後再合；#160（後台小字）在 #159 之後合併（`03d7f11f`）。
+- **正式站唯讀檢查**（只發 GET；後台畫面只用已登入的 Chrome 開頁、沒有點任何會改資料的按鈕）：
+  - `https://www.ivykidschool.com/release.json` 的 base_commit 是 `7eea03e0e2560808ad72cbdb29a893b6674ab2bc`、snapshot `7c6ce4f9efd1…`（#160 部署前）；`/api/website/v1/health`、`https://admin.ivykidschool.com/admin/login`、`/admin/visit-requests`、`/admin/contact-phrases` 都回 200。
+  - 後台已上線的入口檔裡，聯絡片語的側欄設定帶 `searchOnly`，小技巧分類對照有 `/contact-phrases → visits`；`VisitRequestsView` 那支檔案有「聯絡片語」按鈕和 `contact_phrases.manage` 判斷。
+  - 用校區管理者（義華）帳號開參觀案件頁：右上角只有「補登案件」，側欄「參觀預約」沒有聯絡片語。這個帳號本來就沒有片語權限，結果符合預期。
+- **沒驗證**：總管理者登入後的實際畫面（右上角三顆按鈕、側欄「系統」少一項、搜「片語」找得到）只在本機用假 API 看過，正式站沒看。
 
 ## 2026-11-28 再接六個 LINE API（PR #158，main `7fce6ccf`；已部署）
 

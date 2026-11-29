@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 分校停用／重新啟用（規格 3.2）。只有總管理者看得到。停用＝整校從官網下架：
-// 分校網址顯示找不到頁面，首頁五校區塊、選單與頁尾都不再列出這一校，家長也
+// 首頁五校區塊、選單與頁尾都不再列出這一校（分校頁 2026-10-03 已拿掉），家長也
 // 不能再送出預約（後端 content/service.py 排除停用校區的內容）。歷史案件、
 // 素材與紀錄都保留，進行中的案件不會被取消。
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
@@ -180,7 +180,7 @@ async function update(key: string, active: boolean, reason: string | null) {
       <div class="campus-status__text">
         <strong>{{ campus.active ? '分校啟用中' : '分校已停用' }}</strong>
         <p v-if="!campus.active" class="hint">
-          {{ campus.deactivated_at ? `${formatDateTime(campus.deactivated_at)} 停用` : '已停用' }}{{ campus.deactivated_reason ? `・${campus.deactivated_reason}` : '' }}。這一校已從官網下架：分校網址顯示找不到頁面，首頁五校區塊、選單與頁尾都不列出，家長不能預約。下面的預約設定會在重新啟用後生效。
+          {{ campus.deactivated_at ? `${formatDateTime(campus.deactivated_at)} 停用` : '已停用' }}{{ campus.deactivated_reason ? `・${campus.deactivated_reason}` : '' }}。這一校已從官網下架：首頁五校區塊、選單與頁尾都不列出，家長不能預約。下面的預約設定會在重新啟用後生效。
         </p>
         <p v-else class="hint">停用後這一校會從官網下架：首頁五校區塊、選單與頁尾都不再顯示，家長也不能再預約。已收到的案件與內容都會保留，重新啟用後恢復。</p>
       </div>

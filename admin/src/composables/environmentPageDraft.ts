@@ -7,8 +7,8 @@ import type { EnvironmentPagePayload } from '../api/types'
 
 export const ENVIRONMENT_CHAPTER_HINTS = [
   '第一章，也是首屏目次與章前的小標',
-  '第二章',
-  '第三章',
+  '',
+  '',
   '第四章（校園探索還沒有場景時整章不出現）',
 ] as const
 

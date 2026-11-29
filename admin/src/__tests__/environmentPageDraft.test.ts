@@ -64,7 +64,7 @@ describe('環境頁的內建內容（初稿）', () => {
     expect(draft.spaces[0]!.title).not.toBe('改過')
   })
 
-  it('餐點時間是 HH:MM 且由早到晚（官網太陽弧的位置照序號固定）', () => {
+  it('餐點時間是 HH:MM 且由早到晚（官網五個盤子的圖示照序號固定）', () => {
     const times = environmentPageDraft().meals.map((meal) => meal.time)
     expect(times.every((time) => mealTimeError(time) === '')).toBe(true)
     expect([...times].sort()).toEqual(times)

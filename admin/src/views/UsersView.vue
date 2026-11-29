@@ -699,7 +699,7 @@ onMounted(loadUsers)
             </div>
             <p v-if="createErrors.password" id="new-user-password-error" class="field-error">{{ createErrors.password }}</p>
             <span v-else class="field-help" :class="{ 'is-ok': passwordOk(form.password) }">
-              {{ passwordHint(form.password) }}建立後會顯示密碼與複製鈕，方便抄給對方。
+              {{ passwordHint(form.password) }}
             </span>
           </el-form-item>
           <el-form-item label="角色">

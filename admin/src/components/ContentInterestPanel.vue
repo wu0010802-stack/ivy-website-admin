@@ -325,7 +325,7 @@ function exportCampusPrefs() {
         <section class="panel" aria-labelledby="interest-overview-title">
           <div class="panel__head"><h2 id="interest-overview-title">造訪概況</h2></div>
           <div class="panel__body interest__body">
-            <p v-if="!totals.sessions" class="hint" data-test="interest-empty">這段期間還沒有紀錄。這項統計 2026/11/11 上線，上線後的瀏覽才會計入。</p>
+            <p v-if="!totals.sessions" class="hint" data-test="interest-empty">這段期間還沒有紀錄。</p>
             <div v-else class="stat-list interest__stats">
               <div class="stat">
                 <span class="stat__label">造訪次數</span>
@@ -767,7 +767,6 @@ function exportCampusPrefs() {
                 <AnalyticsExplainer>
                   <p>以造訪為單位：進過預約頁的造訪裡，有多少走到每一步。只記「走到了」，不記填了什麼。</p>
                   <p>預約方式是 LINE 或電話的校區沒有表單，那些造訪會停在「選好校區」。「預約成功」由瀏覽器回報，正式預約數看「招生統計 → 參觀預約」。</p>
-                  <p>這項統計 2026/11/11 第二輪上線後才開始記；在那之前的造訪只會算到「選好校區」。</p>
                 </AnalyticsExplainer>
               </div>
             </section>
