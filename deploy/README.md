@@ -14,6 +14,29 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
 - 後台：<https://www.ivykidschool.com/admin/>
 - Railway 網址：<https://web-production-04caa.up.railway.app/>（部署 smoke 與過渡期使用，robots 全擋；轉址與收尾見 `docs/website-admin/migration-checklist.md`「切換後待辦」）
 
+## 2026-11-29 後台拿掉過時與多餘的小字說明（PR #160，main `03d7f11f`；已部署）
+
+內容見根目錄 README 同日段落；規則寫在 DESIGN.md 最上面「後台小字說明：只寫現況、不重複」。
+
+使用者看完盤點結果說「部署」。[PR #160](https://github.com/wu0010802-stack/ivy-website-admin/pull/160) 以 merge commit 合併為 `03d7f11f`（台北 11-29 23:11）；[main CI/CD 46276898408](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/46276898408) 全部成功（web、admin、後端三組、E2E、Deploy）。只改後台文字與 3 條測試斷言，沒有 migration、沒動 API。
+
+- **合併前**：同日還有 #159（聯絡片語）、#162（廣告名單＋Meta 活動）要上線，和對方 session 約好順序 #159 → #160 → #162，每次合併前等 main 上一個 run（含 Deploy）跑完。#159 和本 PR 都在 README 頂部插段落、試算會衝突，所以 README 段落先從 PR 拿掉，改隨這份紀錄提交；PR 的 push 那組被並行規則取消過一次，重推後兩組都綠、CLEAN 才合併。
+- **正式站唯讀檢查**（只發 GET、不登入）：`https://www.ivykidschool.com/release.json` 的 base_commit 是 `03d7f11f08e4c3ebf71b5036f27cd2e65b5476a3`；`/api/website/v1/health`、`https://admin.ivykidschool.com/admin/login` 都回 200。後台 128 個 JS chunk 全部抓下來比對：新字（「留空的平台官網不會顯示」「官網會改列各校的粉絲專頁」「品牌名稱固定，不在這裡修改」「盤子下的名稱放不下」等）都在；舊字（「待園方提供」「待提供」「淺綠底」「剛好兩個場景」「2026/11/11 上線」「立體書左頁」「曬衣繩」「太陽弧」「分校網址顯示找不到」「家長想再約別的時間」等 15 句）0 次。
+- **沒驗證**：登入後的實際畫面（要本人帳號）。
+
+## 2026-11-29 後台「聯絡片語」移出側欄，入口改到參觀案件頁右上角（PR #159，main `7eea03e0`；已部署）
+
+內容見根目錄 README 同日段落。純後台前端的改動，沒有 migration、沒有改 API 或型別契約、沒有改 Railway 變數。
+
+使用者說「部署」後，[PR #159](https://github.com/wu0010802-stack/ivy-website-admin/pull/159) 以 merge commit 合併為 `7eea03e0`（台北 11-29 22:49）；[main CI/CD 46274952087](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/46274952087) 全部成功（web、admin、後端三組、E2E、Deploy）。
+
+- **合併前**：PR 組 CI 全綠；推送組被並行規則取消，`gh run rerun 46271717897` 重跑後全綠才合併。同時段另一個 session 的 #162（廣告名單改版＋Meta 活動）也要合，雙方約好 #159 先合、#162 併 main 後再合；#160（後台小字）在 #159 之後合併（`03d7f11f`）。
+- **正式站唯讀檢查**（只發 GET；後台畫面只用已登入的 Chrome 開頁、沒有點任何會改資料的按鈕）：
+  - `https://www.ivykidschool.com/release.json` 的 base_commit 是 `7eea03e0e2560808ad72cbdb29a893b6674ab2bc`、snapshot `7c6ce4f9efd1…`（#160 部署前）；`/api/website/v1/health`、`https://admin.ivykidschool.com/admin/login`、`/admin/visit-requests`、`/admin/contact-phrases` 都回 200。
+  - 後台已上線的入口檔裡，聯絡片語的側欄設定帶 `searchOnly`，小技巧分類對照有 `/contact-phrases → visits`；`VisitRequestsView` 那支檔案有「聯絡片語」按鈕和 `contact_phrases.manage` 判斷。
+  - 用校區管理者（義華）帳號開參觀案件頁：右上角只有「補登案件」，側欄「參觀預約」沒有聯絡片語。這個帳號本來就沒有片語權限，結果符合預期。
+- **沒驗證**：總管理者登入後的實際畫面（右上角三顆按鈕、側欄「系統」少一項、搜「片語」找得到）只在本機用假 API 看過，正式站沒看。
+
 ## 2026-11-28 再接六個 LINE API（PR #158，main `7fce6ccf`；已部署）
 
 規格 `docs/specs/2026-11-28-line-apis-design.md`（附錄 B 列了要真的 LINE 帳號才能驗的事）。內容見根目錄 README 同日段落。

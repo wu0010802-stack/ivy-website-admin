@@ -265,7 +265,7 @@ describe('頁面點進去才下載（shell-9／cc-8）', () => {
     const wrapper = mount(AdminSidebar, { global: { plugins: [pinia, router, ElementPlus] } })
     wrappers.push(wrapper)
     const links = wrapper.findAll('.sidebar__link')
-    expect(links).toHaveLength(NAV_GROUPS.flatMap(group => group.items).length)
+    expect(links).toHaveLength(NAV_GROUPS.flatMap(group => group.items).filter(item => !item.searchOnly).length)
     expect(links.every(link => link.find('.el-icon svg').exists())).toBe(true)
   })
 })
@@ -614,6 +614,15 @@ describe('側欄搜尋比對員工自己的說法（v-shell-07／shell-8）', ()
     const reception = await sidebar('reception')
     expect(await reception.search('密碼')).toEqual(['我的帳號'])
     expect(await reception.search('預約')).toEqual(['參觀案件', '參觀場次'])
+  })
+
+  it('聯絡片語不在側欄（入口在參觀案件頁）；總管理者搜「片語」找得到，櫃台找不到', async () => {
+    const admin = await sidebar('super_admin')
+    expect(admin.wrapper.find('.sidebar__nav a[href="/contact-phrases"]').exists()).toBe(false)
+    expect(await admin.search('片語')).toEqual(['聯絡片語'])
+    expect(admin.wrapper.find('.sidebar__nav a[href="/contact-phrases"]').exists()).toBe(true)
+    const reception = await sidebar('reception')
+    expect(await reception.search('片語')).toEqual([])
   })
 
   it('按 Enter 前往第一筆結果，選字中的 Enter 不算', async () => {

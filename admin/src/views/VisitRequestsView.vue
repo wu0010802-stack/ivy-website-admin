@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter, type LocationQuery } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Download, Filter, Plus, Search } from '@element-plus/icons-vue'
+import { ChatLineSquare, Download, Filter, Plus, Search } from '@element-plus/icons-vue'
 import { api } from '../api/client'
 import { apiErrorMessage } from '../api/errors'
 import type { RecruitmentVisit, VisitRequestDetailOut } from '../api/types'
@@ -43,6 +43,8 @@ const { can } = usePermissions()
 // 補登要能處理案件（booking.handle，含櫃台）；匯出個資要總管理者另外授權。
 const canHandle = computed(() => can('booking.handle'))
 const canExport = computed(() => can('booking.export'))
+// 聯絡片語（2026-11-29 從側欄「系統」搬來）：總管理者維護、聯絡紀錄輸入框上方用的那組片語。
+const canManagePhrases = computed(() => can('contact_phrases.manage'))
 const manualOpen = ref(false)
 const openRequests = useOpenRequestsStore()
 
@@ -596,6 +598,8 @@ onMounted(() => {
     <PageHeader lead="每一筆參觀預約；需要時改場次、標記到場或取消。" more="家長在官網選好場次送出，就是預約成功，不用再確認。電話、LINE 或現場約的，用「補登案件」記下來。">
       <template #actions>
         <el-button v-if="canHandle" type="primary" :icon="Plus" @click="manualOpen = true">補登案件</el-button>
+        <!-- 排在匯出前面：匯出範圍那行小字靠右、要落在「匯出 CSV」正下方。 -->
+        <el-button v-if="canManagePhrases" :icon="ChatLineSquare" @click="router.push('/contact-phrases')">聯絡片語</el-button>
         <el-button v-if="canExport" :icon="Download" aria-describedby="export-scope" :loading="exporting" @click="exportCsv">匯出 CSV</el-button>
         <span v-if="canExport" id="export-scope" class="export-scope hint">{{ exportScope }}</span>
       </template>

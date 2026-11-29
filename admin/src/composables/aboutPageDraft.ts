@@ -6,7 +6,7 @@ import type { AboutPagePayload } from '../api/types'
 
 // 沿革五站（同後端 content/page_schemas.py 的 ABOUT_MILESTONE_KEYS 與官網沿革的五站）。
 export const ABOUT_MILESTONE_KEYS = ['yihua', 'minghua', 'chongde', 'international', 'renwu'] as const
-export const ABOUT_CHAPTER_HINTS = ['第一章', '第二章', '第三章', '第四章（沒有家長分享影片時整章不出現）'] as const
+export const ABOUT_CHAPTER_HINTS = ['', '', '', '沒有家長分享影片時整章不出現'] as const
 
 // 官網內建照片的代號（web/public/assets/<代號>.webp，同 AboutContent.vue）。
 export const ABOUT_BUILTIN_PHOTOS = { hero: 'about-hero', hope: 'about-together' } as const
