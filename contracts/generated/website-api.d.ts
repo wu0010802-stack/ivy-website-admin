@@ -10588,6 +10588,8 @@ export interface components {
              * @enum {string}
              */
             status: "new" | "converted" | "dismissed";
+            /** Visit Parent Name */
+            visit_parent_name?: string | null;
             /** Visit Request Id */
             visit_request_id: string | null;
         };

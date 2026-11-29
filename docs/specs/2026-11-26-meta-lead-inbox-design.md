@@ -62,6 +62,13 @@ token 需要的權限：原本的 `pages_show_list`、`pages_read_engagement`，
 - 沒轉的名單（新的、略過的）收到 `WEBSITE_META_LEADS_RETENTION_DAYS` 天後由 maintenance 每輪刪除（不看功能開關，關掉後照刪）；Meta 自己也只保留 90 天可下載。
 - 匿名化案件時 `ad_click_ids` 整欄清掉（既有行為），`meta_lead_id` 一起消失，還沒送的回傳記 skipped。
 
+## 6.1 2026-11-29 補充（`feature/meta-leads-ux-20261129`）
+
+- **內建欄位名稱跟著表單語系**：中文表單回的是「全名」「電話號碼」，不是 `full_name`、`phone_number`（正式站 11-28 的四筆都是）。`contact_fields` 兩種都認；只收實際看過的名稱，遇到別的寫法再補。
+- **修正前收進來的名單不改資料**：姓名電話還在 `answers` 裡、`parent_name`／`phone` 是空的；列表 API 回傳前用 `service.lead_contact` 再拆一次。
+- **已轉案件的列顯示案件上的家長姓名**（`MetaLeadOut.visit_parent_name`）：每次從案件讀（同一校、沒匿名化才回），名單這邊照 §6 不保存。
+- 畫面的版面規則在 `DESIGN.md`「後台：廣告名單是一個面板裡的行程式清單」。
+
 ## 7. 上線步驟（使用者在正式站做）
 
 1. 在 Meta 產生含 §3 權限的 token，更新 `WEBSITE_FACEBOOK_ACCESS_TOKEN`。
