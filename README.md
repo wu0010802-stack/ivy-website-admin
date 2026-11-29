@@ -1,3 +1,11 @@
+## 2026-11-29 後台「成效統計」只給總管理者
+
+使用者要求 `/admin/analytics` 只給總管理者。原本這頁是全站匿名彙總，所有登入的後台帳號都能看。
+
+- 後端權限表新增 `analytics.site`（只給 super_admin），成效統計頁的七支 API（`/admin/analytics/traffic`、`engagement`、`monthly`、`health`、`not-found`、`crawlers`、`contact-hours`）改用它，其他角色 403。
+- 側欄「成效統計」與路由守衛跟著 `analytics.site`；使用小技巧的角色說明、使用者頁的唯讀／總管理者角色說明一併改。
+- 招生統計頁的參觀預約統計（`funnel` 等四支，`admissions.stats`）與逐人授權不變。沒有 migration。
+
 ## 2026-11-29 後台「聯絡片語」移出側欄，入口改到參觀案件頁右上角
 
 使用者不想讓聯絡片語出現在側欄「系統」。我提了三個位置：片語列旁邊、參觀案件頁右上角、只留側欄搜尋，使用者選參觀案件頁右上角。

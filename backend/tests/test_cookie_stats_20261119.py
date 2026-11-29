@@ -170,8 +170,8 @@ async def test_campus_prefs_and_permission_masking(admin_client, minghua_client,
         {"campus_key": "yihua", "sessions": 1, "visit_sessions": 1, "booked_same": 1, "booked_other": 0},
         {"campus_key": "minghua", "sessions": 2, "visit_sessions": 0, "booked_same": 0, "booked_other": 1},
     ]
-    scoped = (await minghua_client.get(f"{SUMMARY}?days=7")).json()["campus_prefs"]
-    assert [(row["sessions"], row["booked_same"], row["booked_other"]) for row in scoped] == [(1, None, None), (2, None, None)]
+    # 成效統計 2026-11-29 起只給總管理者（analytics.site）。
+    assert (await minghua_client.get(f"{SUMMARY}?days=7")).status_code == 403
 
 
 # ── 網站來源：天數、組合、自填對照、記住預約 ───────────────────────────────────────

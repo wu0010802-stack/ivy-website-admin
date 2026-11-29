@@ -439,7 +439,8 @@ async def get_traffic(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ) -> dict:
-    # 全站匿名彙總（沒有個資、也不分權限範圍），登入的後台帳號都能看。
+    # 全站匿名彙總（沒有個資、也不分權限範圍）；成效統計頁 2026-11-29 起只給總管理者。
+    require_scope(current_user, "analytics.site")
     # 期間碰到成效統計的起算日就從起算日開始（since 會晚於「今天往前 days 天」）。
     summary = await traffic_service.get_traffic_summary(db, days, request.app.state.settings.analytics_stats_start)
     summary["as_of"] = now_utc()
@@ -696,7 +697,8 @@ async def get_engagement(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ) -> dict:
-    # 和瀏覽量一樣是全站匿名彙總（沒有個資、也不分權限範圍），登入的後台帳號都能看。
+    # 和瀏覽量一樣是全站匿名彙總，2026-11-29 起只給總管理者（analytics.site）。
+    require_scope(current_user, "analytics.site")
     # 只有「各校實際送出的預約數」比照招生統計：要有 admissions.stats，而且只給自己範圍內的校區。
     booking_campuses = frozenset(
         key for key in CAMPUS_KEYS if has_capability(current_user, "admissions.stats") and covers_campus(current_user, key)

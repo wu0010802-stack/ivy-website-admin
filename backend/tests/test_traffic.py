@@ -110,7 +110,9 @@ async def test_admin_summary_p75_and_ratings(admin_client, minghua_client, publi
         await public_client.post(URL, json=_vital("LCP", value))
     await public_client.post(URL, json=_vital("CLS", 0.3))
 
-    response = await minghua_client.get("/api/website/v1/admin/analytics/traffic?days=7")
+    # 成效統計 2026-11-29 起只給總管理者（analytics.site）。
+    assert (await minghua_client.get("/api/website/v1/admin/analytics/traffic?days=7")).status_code == 403
+    response = await admin_client.get("/api/website/v1/admin/analytics/traffic?days=7")
     assert response.status_code == 200
     body = response.json()
     assert body["total_views"] == 3

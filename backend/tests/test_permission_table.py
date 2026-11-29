@@ -48,6 +48,7 @@ def test_super_admin_only_capabilities():
         "content.release_restore",
         "contact_phrases.manage",
         "system.status",
+        "analytics.site",
         # admissions.stats 2026-11-27 起可逐人授權給分校管理者（tests/test_stats_grant.py）；
         # 全站數字與資料匯入拆出來，仍只有總管理者。
         "admissions.stats_site",
@@ -88,3 +89,14 @@ async def test_retention_requires_super_admin(minghua_client, path):
     assert response.status_code == 403
     # 不是「真跑未開放」那個 403：分校管理者連預覽都不該拿到。
     assert "dry_run_preview" not in response.text
+
+
+# 成效統計頁的七支 API：2026-11-29 業主裁定只給總管理者。分校管理者一律 403。
+_SITE_ANALYTICS = ["traffic", "engagement", "monthly", "health", "not-found", "crawlers", "contact-hours"]
+
+
+@pytest.mark.parametrize("name", _SITE_ANALYTICS)
+async def test_site_analytics_requires_super_admin(admin_client, minghua_client, name):
+    url = f"/api/website/v1/admin/analytics/{name}"
+    assert (await minghua_client.get(url)).status_code == 403
+    assert (await admin_client.get(url)).status_code == 200

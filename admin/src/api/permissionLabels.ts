@@ -59,6 +59,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       { key: 'retention.manage', label: '個資保存與清理' },
       { key: 'notifications.manage', label: '設定 LINE 群組通知' },
       { key: 'contact_phrases.manage', label: '維護聯絡片語' },
+      { key: 'analytics.site', label: '看成效統計' },
       { key: 'system.status', label: '看系統狀態' },
     ],
   },

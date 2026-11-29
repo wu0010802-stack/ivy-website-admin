@@ -109,7 +109,9 @@ async def test_admin_summary(admin_client, minghua_client, public_client):
     for body in visits:
         assert (await public_client.post(URL, json=body)).status_code == 204
 
-    response = await minghua_client.get(f"{ADMIN_URL}?days=7")
+    # 成效統計 2026-11-29 起只給總管理者（analytics.site）。
+    assert (await minghua_client.get(f"{ADMIN_URL}?days=7")).status_code == 403
+    response = await admin_client.get(f"{ADMIN_URL}?days=7")
     assert response.status_code == 200
     body = response.json()
     assert body["totals"] == {
@@ -225,12 +227,8 @@ async def test_booking_form_steps_classes_and_campuses(admin_client, minghua_cli
     assert campuses["minghua"]["bookings"] == 1
     assert list(campuses) == ["yihua", "minghua", "chongde", "international", "renwu"]
 
-    # 各校「實際送出的預約數」比照招生統計，要有 admissions.stats（只有總管理者）：校區帳號沒有這項授權，
-    # 連自己校的預約數也看不到（五校都是 None）；瀏覽類的匿名統計照樣看得到。
-    scoped = {row["campus_key"]: row for row in (await minghua_client.get(f"{ADMIN_URL}?days=7")).json()["campuses"]}
-    assert scoped["yihua"]["bookings"] is None and scoped["yihua"]["visit_sessions"] == 2
-    assert scoped["minghua"]["bookings"] is None
-    assert all(row["bookings"] is None for row in scoped.values())
+    # 成效統計 2026-11-29 起只給總管理者（analytics.site）。
+    assert (await minghua_client.get(f"{ADMIN_URL}?days=7")).status_code == 403
 
 
 @pytest.mark.asyncio
@@ -442,15 +440,15 @@ async def test_campus_destinations_follow_contacted_school_and_action_order(admi
     })
     await db_session.commit()
 
-    body = (await minghua_client.get(f"{ADMIN_URL}?days=7")).json()
+    # 成效統計 2026-11-29 起只給總管理者（analytics.site）。
+    assert (await minghua_client.get(f"{ADMIN_URL}?days=7")).status_code == 403
+    body = (await admin_client.get(f"{ADMIN_URL}?days=7")).json()
     report = body["campus_destinations"]
     assert report["tracked_visits"] == len(events) - 1
     assert report["first_day"] == today_local().isoformat()
     rows = {row["campus_key"]: row for row in report["rows"]}
     assert list(rows) == ["yihua", "minghua", "chongde", "international", "renwu"]
-    # 校區帳號沒有招生統計權限：「完成線上預約」比照各校實際預約數，一律 None（2026-11-19 審核修正）。
-    assert {row["booked"] for row in rows.values()} == {None}
-    full = {row["campus_key"]: row for row in (await admin_client.get(f"{ADMIN_URL}?days=7")).json()["campus_destinations"]["rows"]}
+    full = rows
     assert full["yihua"] == {"campus_key": "yihua", "available": 1, "empty": 1, "phone": 1, "line": 0,
                              "booked": 1, "contact_after_empty": 1}
     assert full["minghua"] == {"campus_key": "minghua", "available": 0, "empty": 2, "phone": 2, "line": 1,
