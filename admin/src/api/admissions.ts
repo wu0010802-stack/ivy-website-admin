@@ -4,7 +4,7 @@
 import { api } from './client'
 import { searchHeaders } from './searchHeader'
 import type {
-  AdConversionStatus, AdRoi, AdSpendEntry, AdSpendList, AdSpendPlatform, AdmissionsArea, AdmissionsCompare, AdmissionsJourney, AdmissionsOptions, AdmissionsStaff, AdmissionsStats, AreaBabycare, AreaChanges, AreaChildrenHistory, AreaCompare, AreaEnrolled, AreaKindergartenRecords, AreaKindergartens, AreaOpportunity, AreaPeerFees, AreaPresale, AreaTrends, ContactLog, ContactLogCreate,
+  AdConversionStatus, AdRoi, AdSpendEntry, AdSpendList, AdSpendPlatform, MetaCampaigns, AdmissionsArea, AdmissionsCompare, AdmissionsJourney, AdmissionsOptions, AdmissionsStaff, AdmissionsStats, AreaBabycare, AreaChanges, AreaChildrenHistory, AreaCompare, AreaEnrolled, AreaKindergartenRecords, AreaKindergartens, AreaOpportunity, AreaPeerFees, AreaPresale, AreaTrends, ContactLog, ContactLogCreate,
   ContactLogResult, EnrolledApplyResult, EnrolledClearResult, EnrolledImportPayload, EnrolledPreview, EnrolledPreviewRequest, EnrollmentHistoryPayload,
   FollowUpUpdate, FunnelBoard, HistoryApplyResult, HistoryPreview, HistoryPreviewRequest, ImportStatus, NoDepositRecords, Potential, RecruitmentEvent, RecruitmentVisit,
   RecruitmentVisitCreate, RecruitmentVisitUpdate, SeatRequest, SeatResult, TransitionRequest, VillageBoundaries,
@@ -308,6 +308,15 @@ export function getAdRoi(from: string, to: string, touch: 'last' | 'first'): Pro
 // 回傳廣告平台的狀態（2026-11-19，docs/specs/2026-11-19-cookie-stats-design.md §8）：近 N 天。
 export function getAdConversionStatus(days = 30): Promise<AdConversionStatus> {
   return api.get<AdConversionStatus>(`/admin/admissions/ad-conversions?${toQuery({ days })}`)
+}
+
+// Meta 廣告活動（2026-11-29）：每個行銷活動整檔的花費與成果；sync 是立即向 Meta 重抓一次。
+export function getMetaCampaigns(): Promise<MetaCampaigns> {
+  return api.get<MetaCampaigns>('/admin/admissions/meta-campaigns')
+}
+
+export function syncMetaCampaigns(): Promise<MetaCampaigns> {
+  return api.post<MetaCampaigns>('/admin/admissions/meta-campaigns/sync')
 }
 
 export function listAdSpend(from: string, to: string): Promise<AdSpendList> {

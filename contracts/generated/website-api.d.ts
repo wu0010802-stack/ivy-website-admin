@@ -625,6 +625,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/website/v1/admin/admissions/meta-campaigns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Meta Campaigns
+         * @description Meta 各行銷活動整檔的花費、曝光、名單，與後台自己的轉案件、到場、預繳。只讀，不寫稽核。
+         */
+        get: operations["list_meta_campaigns_api_website_v1_admin_admissions_meta_campaigns_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/website/v1/admin/admissions/meta-campaigns/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sync Meta Campaigns
+         * @description 立即向 Meta 重抓一次（不等每小時的自動同步）。失敗寫在回應的 accounts[].last_error，不回錯誤碼。
+         */
+        post: operations["sync_meta_campaigns_api_website_v1_admin_admissions_meta_campaigns_sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/website/v1/admin/admissions/no-deposit-records": {
         parameters: {
             query?: never;
@@ -10519,6 +10559,83 @@ export interface components {
             /** Width */
             width: number | null;
         };
+        /** MetaAdAccountOut */
+        MetaAdAccountOut: {
+            /** Account Id */
+            account_id: string;
+            /** Currency */
+            currency: string | null;
+            /** Last Attempt At */
+            last_attempt_at: string | null;
+            /** Last Error */
+            last_error: string | null;
+            /** Last Success At */
+            last_success_at: string | null;
+            /** Name */
+            name: string | null;
+            /** Token Data Access Expires At */
+            token_data_access_expires_at: string | null;
+            /** Token Expires At */
+            token_expires_at: string | null;
+        };
+        /**
+         * MetaCampaignOut
+         * @description 一個 Meta 行銷活動整檔的累計（不受月份區間影響）。
+         */
+        MetaCampaignOut: {
+            /** Account Id */
+            account_id: string;
+            /** Active */
+            active: boolean;
+            /** Campaign Id */
+            campaign_id: string;
+            /** Completed */
+            completed: number;
+            /** Converted */
+            converted: number;
+            /** Cost Per Completed */
+            cost_per_completed: number | null;
+            /** Cost Per Deposit */
+            cost_per_deposit: number | null;
+            /** Cost Per Lead */
+            cost_per_lead: number | null;
+            /** Deposited */
+            deposited: number;
+            /** Ended On */
+            ended_on: string | null;
+            /** Impressions */
+            impressions: number;
+            /** Leads */
+            leads: number;
+            /** Link Clicks */
+            link_clicks: number;
+            /** Name */
+            name: string;
+            /** Objective */
+            objective: string | null;
+            /** Scheduled End On */
+            scheduled_end_on: string | null;
+            /** Spend */
+            spend: number;
+            /** Started On */
+            started_on: string | null;
+            /** Status */
+            status: string | null;
+        };
+        /** MetaCampaignsOut */
+        MetaCampaignsOut: {
+            /** Accounts */
+            accounts: components["schemas"]["MetaAdAccountOut"][];
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Campaigns */
+            campaigns: components["schemas"]["MetaCampaignOut"][];
+            /** Configured */
+            configured: boolean;
+        };
         /** MetaLeadAnswerOut */
         MetaLeadAnswerOut: {
             /** Answer */
@@ -15295,6 +15412,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JourneyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_meta_campaigns_api_website_v1_admin_admissions_meta_campaigns_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ivy_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetaCampaignsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sync_meta_campaigns_api_website_v1_admin_admissions_meta_campaigns_sync_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ivy_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetaCampaignsOut"];
                 };
             };
             /** @description Validation Error */

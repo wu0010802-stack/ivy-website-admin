@@ -307,6 +307,8 @@ const AUDIT_METADATA_FORMATTERS: Record<string, AuditFormatter> = {
   sync_failed: (v) => (v ? '同步失敗' : null),
   // 立即同步廣告名單（meta_leads.sync）：這次新讀到幾筆名單（sync_failed 與上面同一個）。
   new_leads: (v) => `新增 ${countOf(v)} 筆廣告名單`,
+  // 立即更新 Meta 廣告花費（meta_ads.sync）：這次讀到幾個行銷活動（sync_failed 與上面同一個）。
+  meta_campaigns: (v) => `讀到 ${countOf(v)} 個廣告活動`,
   // 同一次同步裡 Instagram 那一段（WEBSITE_INSTAGRAM_ENABLED 開著才有這兩個鍵）。
   instagram_posts: (v) => `讀到 ${countOf(v)} 則 Instagram 貼文`,
   instagram_failed: (v) => (v ? 'Instagram 同步失敗' : null),
