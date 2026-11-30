@@ -14,6 +14,16 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
 - 後台：<https://www.ivykidschool.com/admin/>
 - Railway 網址：<https://web-production-04caa.up.railway.app/>（部署 smoke 與過渡期使用，robots 全擋；轉址與收尾見 `docs/website-admin/migration-checklist.md`「切換後待辦」）
 
+## 2026-11-30 入學頁尿布、過敏問答與新生準備叮嚀改寫（main `b5df175c`、`61457198`；已部署）
+
+內容見根目錄 README 同日段落。
+
+使用者說「部署」後直接推 main：`b5df175c`（[run 46352191328](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/46352191328)）；使用者接著要求拿掉「老師會轉告廚房」，`61457198`（[run 46352330112](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/46352330112)）排在後面。兩次 web、admin、後端三組、E2E、Deploy 全部成功。只改前台文案與測試 fixture：沒有 migration、沒動 API、沒改 Railway 變數，不需要備份。
+
+- **推之前**：web typecheck、`npm run test:website`（172 檔 2635 項）、後端 `test_admission_content.py`＋`test_media_slots.py`（37 項，用臨時測試庫，已刪）；第二次只跑入學問答相關 3 檔 89 項。
+- **正式站唯讀檢查**（只發 GET）：`release.json` base_commit `61457198d058…`；health、首頁、後台登入頁 200；/admission 新字句「想家的時候可以告訴老師」「幾套替換衣物」「請直接向校區確認」都有，「第二個媽咪」「老師會轉告廚房」「請先告訴我們」0 次。
+- **沒驗證**：手機與桌機畫面截圖（只改文字）；過敏與尿布的實際做法待園方確認。
+
 ## 2026-11-29 後台使用小技巧加圖文教學：讓學校的 LINE 群組收到參觀通知（PR #161，main `b0ff4ce4`；已部署）
 
 內容見根目錄 README 同日段落；版型與示意圖的規則在 `DESIGN.md`「後台：使用小技巧頁」。
