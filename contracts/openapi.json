@@ -4152,6 +4152,18 @@
             ],
             "title": "Kindergartens Synced At"
           },
+          "population_checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Population Checked At"
+          },
           "population_synced_at": {
             "anyOf": [
               {
@@ -6256,6 +6268,20 @@
             ],
             "title": "Children"
           },
+          "compare": {
+            "$ref": "#/components/schemas/AreaTrendsCompareOut"
+          },
+          "infants": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Infants"
+          },
           "kids_base": {
             "anyOf": [
               {
@@ -6369,6 +6395,8 @@
         "required": [
           "villages",
           "children",
+          "infants",
+          "compare",
           "kids_net",
           "kids_base",
           "births_12m",
@@ -6448,6 +6476,132 @@
           "marriages"
         ],
         "title": "AreaTrendsBirthPeriodOut",
+        "type": "object"
+      },
+      "AreaTrendsCompareOut": {
+        "description": "同比環比的素材（2026-12-07）。children＝2–5 歲、infants＝0–1 歲：month_ago 是上月、year_ago 是去年同月\n同一個年齡層的人數（「這一年淨增」比的是同一批孩子，這裡比的是同一個年齡層）；和這一年淨增一樣，\n算不出來（缺那個月的年齡、遷入遷出不足以判斷里界）是 null。五校並排（kids_only）全是 null。",
+        "properties": {
+          "births": {
+            "$ref": "#/components/schemas/AreaTrendsFlowCompareOut"
+          },
+          "children_month_ago": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Children Month Ago"
+          },
+          "children_year_ago": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Children Year Ago"
+          },
+          "infants_month_ago": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Infants Month Ago"
+          },
+          "infants_year_ago": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Infants Year Ago"
+          },
+          "marriages": {
+            "$ref": "#/components/schemas/AreaTrendsFlowCompareOut"
+          },
+          "migration": {
+            "$ref": "#/components/schemas/AreaTrendsFlowCompareOut"
+          }
+        },
+        "required": [
+          "children_month_ago",
+          "children_year_ago",
+          "infants_month_ago",
+          "infants_year_ago",
+          "births",
+          "marriages",
+          "migration"
+        ],
+        "title": "AreaTrendsCompareOut",
+        "type": "object"
+      },
+      "AreaTrendsFlowCompareOut": {
+        "description": "一種每月流量（出生、結婚、全年齡淨遷入）拿來比的數字（2026-12-07 同比環比）：prev_12m＝近 12 個月的前 12 個月\n（同比）；last_3m、prev_3m＝近 3 個月與再往前 3 個月（環比，單一里的單月數字太小不比單月）；year_ago_3m＝去年同 3 個月。\n那段期間的月份在表裡不齊、這一列在那段期間沒有資料是 null；prev_12m、year_ago_3m 在前一年里界調整過的列也是 null。",
+        "properties": {
+          "last_3m": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last 3M"
+          },
+          "prev_12m": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prev 12M"
+          },
+          "prev_3m": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prev 3M"
+          },
+          "year_ago_3m": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year Ago 3M"
+          }
+        },
+        "required": [
+          "prev_12m",
+          "last_3m",
+          "prev_3m",
+          "year_ago_3m"
+        ],
+        "title": "AreaTrendsFlowCompareOut",
         "type": "object"
       },
       "AreaTrendsIncomeSourceOut": {
@@ -6878,6 +7032,9 @@
             "title": "Codes",
             "type": "array"
           },
+          "compare": {
+            "$ref": "#/components/schemas/AreaTrendsCompareOut"
+          },
           "distance_m": {
             "title": "Distance M",
             "type": "integer"
@@ -6900,6 +7057,17 @@
               }
             ],
             "title": "Income Median"
+          },
+          "infants": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Infants"
           },
           "key": {
             "title": "Key",
@@ -7033,6 +7201,8 @@
           "merged",
           "distance_m",
           "children",
+          "infants",
+          "compare",
           "kids_net",
           "kids_base",
           "kids_level",

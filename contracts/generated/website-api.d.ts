@@ -5971,6 +5971,8 @@ export interface components {
             doorplates_synced_at: string | null;
             /** Kindergartens Synced At */
             kindergartens_synced_at: string | null;
+            /** Population Checked At */
+            population_checked_at?: string | null;
             /** Population Synced At */
             population_synced_at: string | null;
             /** Population Version */
@@ -6634,6 +6636,9 @@ export interface components {
             births_series: components["schemas"]["AreaTrendsBirthPeriodOut"][];
             /** Children */
             children: number | null;
+            compare: components["schemas"]["AreaTrendsCompareOut"];
+            /** Infants */
+            infants: number | null;
             /** Kids Base */
             kids_base: number | null;
             /** Kids Net */
@@ -6685,6 +6690,41 @@ export interface components {
             months: number;
             /** Starts */
             starts: string;
+        };
+        /**
+         * AreaTrendsCompareOut
+         * @description 同比環比的素材（2026-12-07）。children＝2–5 歲、infants＝0–1 歲：month_ago 是上月、year_ago 是去年同月
+         *     同一個年齡層的人數（「這一年淨增」比的是同一批孩子，這裡比的是同一個年齡層）；和這一年淨增一樣，
+         *     算不出來（缺那個月的年齡、遷入遷出不足以判斷里界）是 null。五校並排（kids_only）全是 null。
+         */
+        AreaTrendsCompareOut: {
+            births: components["schemas"]["AreaTrendsFlowCompareOut"];
+            /** Children Month Ago */
+            children_month_ago: number | null;
+            /** Children Year Ago */
+            children_year_ago: number | null;
+            /** Infants Month Ago */
+            infants_month_ago: number | null;
+            /** Infants Year Ago */
+            infants_year_ago: number | null;
+            marriages: components["schemas"]["AreaTrendsFlowCompareOut"];
+            migration: components["schemas"]["AreaTrendsFlowCompareOut"];
+        };
+        /**
+         * AreaTrendsFlowCompareOut
+         * @description 一種每月流量（出生、結婚、全年齡淨遷入）拿來比的數字（2026-12-07 同比環比）：prev_12m＝近 12 個月的前 12 個月
+         *     （同比）；last_3m、prev_3m＝近 3 個月與再往前 3 個月（環比，單一里的單月數字太小不比單月）；year_ago_3m＝去年同 3 個月。
+         *     那段期間的月份在表裡不齊、這一列在那段期間沒有資料是 null；prev_12m、year_ago_3m 在前一年里界調整過的列也是 null。
+         */
+        AreaTrendsFlowCompareOut: {
+            /** Last 3M */
+            last_3m: number | null;
+            /** Prev 12M */
+            prev_12m: number | null;
+            /** Prev 3M */
+            prev_3m: number | null;
+            /** Year Ago 3M */
+            year_ago_3m: number | null;
         };
         /**
          * AreaTrendsIncomeSourceOut
@@ -6836,6 +6876,7 @@ export interface components {
             children: number | null;
             /** Codes */
             codes: string[];
+            compare: components["schemas"]["AreaTrendsCompareOut"];
             /** Distance M */
             distance_m: number;
             /** District */
@@ -6844,6 +6885,8 @@ export interface components {
             income_boundary_changed: boolean;
             /** Income Median */
             income_median: number | null;
+            /** Infants */
+            infants: number | null;
             /** Key */
             key: string;
             /** Kids Base */

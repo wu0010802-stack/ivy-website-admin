@@ -59,6 +59,8 @@ const journey = defineModel<JourneyFilter>('journey', { default: () => ({ ...DEF
 const areaView = defineModel<AreaView>('areaView', { default: () => ({ ...DEFAULT_AREA_VIEW }) })
 
 // 「參觀預約」「預約全程」「招生潛力與市佔率」與「資料匯入」讀自己的 API、不用招生統計：這幾個子分頁都不等招生統計，上方的統計範圍與說明不顯示。
+// 區域分析頁首的資料期別（AreaTab 讀到區域分析後報上來；重讀時是空字串）。
+const areaPeriod = ref('')
 const ownDataSub = computed(() => sub.value === 'booking' || sub.value === 'journey' || sub.value === 'potential' || sub.value === 'imports' || sub.value === 'ads')
 
 // 導覽（2026-11-20）：上層四類、下層是該類的分頁（statsNav.ts），整塊黏在頁首下面；「資料匯入」在分類右邊另一顆。
@@ -456,7 +458,12 @@ function openWithdrawRecords(row: { code: string }) {
             {{ STATS_SUB_LABELS[key] }}
           </button>
         </div>
-        <p v-if="!ownDataSub && stats" class="hint stats-asof">
+        <!-- 區域分析（2026-12-07）：人口、出生、遷入遷出是戶政司的月資料，寫「資料時間＝打開頁面的時刻」會被讀成剛更新過；
+             改寫各里人口實際的月份（AreaTab 讀到後報上來）。 -->
+        <template v-if="sub === 'area'">
+          <p v-if="areaPeriod" class="hint stats-asof num">{{ areaPeriod }}</p>
+        </template>
+        <p v-else-if="!ownDataSub && stats" class="hint stats-asof">
           資料時間 <time class="num">{{ formatDateTime(stats.as_of) }}</time>
         </p>
       </div>
@@ -582,6 +589,7 @@ function openWithdrawRecords(row: { code: string }) {
           :csv-name="csvName"
           :empty-text="emptyText"
           @open-records="emit('open-records', $event)"
+          @period="areaPeriod = $event"
         />
       </div>
 

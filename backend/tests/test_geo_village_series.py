@@ -411,3 +411,28 @@ async def test_run_geo_sync_fills_births_migration_and_the_year_ago_ages(app, fe
     assert (result.population, result.births, result.migration, result.age_history) == ("updated", "updated", "updated", "updated")
     assert (result.births_version, result.migration_version, result.births_months, result.migration_months) == ("115-09", "115-09", 72, 25)
     assert set(await _months(app, GeoVillageAges)) == {"114-09", "115-09"}
+
+
+# ---- 新月份隨時會公布時一天看一次（2026-12-07）----
+
+
+async def test_a_month_that_can_already_be_out_is_looked_for_every_day(app, few_villages, monkeypatch):
+    """表裡最新的月份比上個月舊（新月份隨時會公布）：不等 30 天，隔天就再看一次來源；同一天不重看。
+    補到上個月後，回到 30 天一次。"""
+    monkeypatch.setattr(sync, "today_local", lambda *args: date(2026, 11, 3))  # 上個月是 115-10
+    available = {series_io.yyymm_of(label) for label in window("115-09", 25)}
+    transport, seen = _ris(series_months=available)
+    start = datetime.now(timezone.utc)
+    assert await _sync(app, transport, MIGRATION, now=start) == ("updated", 25)
+    seen.clear()
+    assert await _sync(app, transport, MIGRATION, now=start + timedelta(hours=3)) == ("skipped", 0)
+    assert seen == []
+    assert await _sync(app, transport, MIGRATION, now=start + timedelta(days=1)) == ("skipped", 0)
+    assert seen == [series_io.page_url(MIGRATION, "11510", 1), series_io.page_url(MIGRATION, "11509", 1)]
+
+    published, seen = _ris(series_months=available | {"11510"})
+    assert await _sync(app, published, MIGRATION, now=start + timedelta(days=2)) == ("updated", 1)
+    assert (await _status(app, "migration")).label == "115-10"
+    seen.clear()
+    assert await _sync(app, published, MIGRATION, now=start + timedelta(days=3)) == ("skipped", 0)
+    assert seen == []

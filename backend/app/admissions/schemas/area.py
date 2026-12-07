@@ -42,6 +42,8 @@ class AreaDataStatusOut(BaseModel):
     boundary_version: str
     population_version: str | None
     population_synced_at: datetime | None
+    # 上次確認過各里人口來源的時間（換版，或看過來源、月份沒變）；還沒匯入是 null（2026-12-07）。
+    population_checked_at: datetime | None = None
 
 
 class AreaCampusOut(BaseModel):

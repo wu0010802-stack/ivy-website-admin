@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import { flushPromises, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
 import { ElSelect } from 'element-plus'
 import StatsTab from '../components/admissions/StatsTab.vue'
@@ -13,7 +14,7 @@ vi.mock('../components/admissions/area/AreaTab.vue', async () => {
     default: defineComponent({
       name: 'AreaTab',
       props: ['campusKey', 'schoolYear', 'semester', 'csvName', 'emptyText', 'view'],
-      emits: ['open-records', 'update:view'],
+      emits: ['open-records', 'update:view', 'period'],
       setup: () => () => h('div', { class: 'area-tab-stub' }),
     }),
   }
@@ -1069,10 +1070,17 @@ describe('統計分頁：導覽（分類、分頁列、資料匯入）（2026-11
     mockGet({ '/admin/admissions/stats': stats(), '/admin/admissions/potential': potentialData(), '/admin/admissions/compare': { as_of: '2026-10-01T04:00:00Z', school_year: 115, semester: 1, seat_semester: 1, rows: [] }, '/admin/admissions/area/compare': areaCompare() })
     const { wrapper } = await mountWith(StatsTab, { props: props({ campusKeys: ['yihua', 'minghua'] }) })
     expect(wrapper.get('.stats-asof').text()).toMatch(/^資料時間\s+2026\/10\/01/)
-    for (const label of ['班別分析', '區域分析']) {
-      await openSubTab(wrapper, label)
-      expect(wrapper.find('.stats-asof').exists(), label).toBe(true)
-    }
+    await openSubTab(wrapper, '班別分析')
+    expect(wrapper.get('.stats-asof').text()).toMatch(/^資料時間\s+2026\/10\/01/)
+    // 區域分析（2026-12-07）：人口是戶政司的月資料，頁首不寫打開頁面的時間；AreaTab 報了資料期別才寫那一句。
+    await openSubTab(wrapper, '區域分析')
+    expect(wrapper.find('.stats-asof').exists()).toBe(false)
+    wrapper.findComponent({ name: 'AreaTab' }).vm.$emit('period', '各里人口 115 年 10 月・11 月的還沒公布（12/07 查過）')
+    await nextTick()
+    expect(wrapper.get('.stats-asof').text()).toBe('各里人口 115 年 10 月・11 月的還沒公布（12/07 查過）')
+    // 回到吃招生統計的分頁：照舊是資料時間。
+    await openSubTab(wrapper, '班別分析')
+    expect(wrapper.get('.stats-asof').text()).toMatch(/^資料時間\s+2026\/10\/01/)
     for (const label of ['預約成效', '預約全程', '招生潛力與市佔率', '資料匯入', '廣告成效']) {
       await openSubTab(wrapper, label)
       expect(wrapper.find('.stats-asof').exists(), label).toBe(false)
