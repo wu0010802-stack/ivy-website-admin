@@ -14,6 +14,16 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
 - 後台：<https://www.ivykidschool.com/admin/>
 - Railway 網址：<https://web-production-04caa.up.railway.app/>（部署 smoke 與過渡期使用，robots 全擋；轉址與收尾見 `docs/website-admin/migration-checklist.md`「切換後待辦」）
 
+## 2026-12-08 區域分析加比上月、去年同月、前一年，頁首改寫資料實際的月份（PR #168，main `79e365ba`；已部署）
+
+內容見根目錄 README 2026-12-07 段落。
+
+使用者說「部署」後開 PR #168。PR 的 CI（[run 47832788627](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/47832788627)）全綠，但同分支的 push run 被取消、PR 卡在 BLOCKED；`gh run rerun 47832741593` 重跑通過後合併成 `79e365ba`（[run 47933455568](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/47933455568)）：web、admin、後端三組、E2E、Deploy 全部成功。沒有 migration、沒改環境變數。
+
+- **推之前**：後端全套 6302 passed、1 skipped；後台 typecheck、build、vitest 224 檔 4081 passed；`npm run contract:check` 一致；本機後端＋後台 dev server 以 Playwright 看過 1440×900 與 390×844。
+- **正式站唯讀檢查**：`/release.json` 的 base_commit 是 `79e365ba3afa4fc491857b3967063b4f57c15a32`、snapshot `3ba899c4b54e…`；`/api/website/v1/health`、`https://admin.ivykidschool.com/admin/login` 回 200；後台程式檔 `assets/areaFormat-DLSDffiV.js` 裡有「的還沒公布」「上次查來源」「2–5 歲的人數」「比前一年」。
+- **沒驗證**：登入後的實際畫面；正式庫有沒有 115-09 的年齡資料（沒有的話「比上月」要等下一期進來）；每天查來源要等背景同步跑過才看得到 `population_checked_at` 更新。
+
 ## 2026-12-07 預約頁不寫剩餘場數／組數＋web 相依套件修補版（PR #166，main `1f16ea1c`；已部署）
 
 內容見根目錄 README 同日段落。
