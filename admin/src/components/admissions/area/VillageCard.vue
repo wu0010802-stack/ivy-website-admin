@@ -28,6 +28,9 @@ const nearby = computed(() => props.facts.nearby ?? [])
 // 地圖上本機構是金色點，卡片的點跟著用同一個色。
 const dotClass = (item: NearbyKindergarten): string => `village-card__dot--${item.isOwn ? 'own' : item.kind}`
 const toneClass = (tone: 'up' | 'down' | undefined): string => (tone ? `village-card__value--${tone}` : '')
+// 比較的小字（2026-12-07）：右欄很窄，一句放不下時只在「：」「・」後面換行，不斷在詞中間——每一段各包一塊。
+// 不用 lookbehind（Safari 16.4 以前不認得，整支程式會解析失敗）。
+const compareParts = (line: string): string[] => line.match(/[^：・]+[：・]?/g) ?? [line]
 
 function openRecords() {
   const area = props.facts.ours.openRecordsArea
@@ -64,6 +67,10 @@ function openRecords() {
           <dd>
             <span class="village-card__value num" :class="toneClass(row.tone)">{{ row.value }}</span>
             <span v-if="row.detail" class="village-card__detail num">{{ row.detail }}</span>
+            <!-- 同比環比（2026-12-07）：和上月、去年同月、前一年比的小字，一句一行。 -->
+            <span v-for="line in row.compare ?? []" :key="line" class="village-card__detail village-card__compare num">
+              <span v-for="(part, index) in compareParts(line)" :key="index" class="village-card__compare-part">{{ part }}</span>
+            </span>
           </dd>
         </div>
       </dl>
@@ -250,6 +257,12 @@ function openRecords() {
   overflow-wrap: anywhere;
   color: var(--ink-3);
   font-size: var(--text-xs);
+}
+
+/* 一段一塊：整塊放不下就整塊換到下一行；單獨一段比欄寬還長時才在塊內換行。 */
+.village-card__compare-part {
+  display: inline-block;
+  max-width: 100%;
 }
 
 .village-card__records {

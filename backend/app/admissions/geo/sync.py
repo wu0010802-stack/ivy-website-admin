@@ -11,6 +11,8 @@ geo_dataset_status.last_error（不含地址）並保留使用中的版本。
 兩種用法：
 - 背景（app/workers/geo_loop.py，每天一次）：門牌、各里人口超過 30 天沒確認過，幼兒園與托嬰超過 7 天
   （providers.PROVIDER_REFRESH_AFTER）才去看來源；門牌先找最新月份，月份和使用中的一樣就不下載。
+  戶政司的月資料（各里人口、出生、結婚、遷入遷出）使用中的月份比上個月舊時改成一天看一次（MONTHLY_RECHECK_AFTER，
+  2026-12-07）：新月份在次月公布，公布後隔天就換上，不必等滿 30 天。
 - 手動（`python -m app.cli geo-sync`）：可加 --force 立刻重抓；或用 --doorplates-file／
   --kindergartens-file／--babycare-file／--population-file／--births-file／--marriages-file／--migration-file／--income-file／
   --new-homes-file／--presale-file／--presale-parcels-file／--kindergarten-penalties-file／--kindergarten-evaluations-file／
@@ -122,6 +124,10 @@ logger = logging.getLogger("app.admissions.geo.sync")
 KCG_BASE = "https://data.kcg.gov.tw"
 KCG_SEARCH_URL = f"{KCG_BASE}/dataset?keyword={quote('門牌坐標資料')}"
 REFRESH_AFTER = timedelta(days=30)
+# 戶政司的月資料（各里人口、出生、結婚、遷入遷出）在次月公布。使用中的月份比上個月舊＝新月份隨時會出：這段期間
+# 一天看一次來源（2026-12-07；背景迴圈一天一輪，留 4 小時餘裕，免得差幾秒就要多等一天），已經是上個月的資料才照 30 天。
+# 每次只多問「最新月份有沒有資料」那一兩頁。
+MONTHLY_RECHECK_AFTER = timedelta(hours=20)
 # 全市約 76 萬個基礎門牌；下載到的檔案少於這個數字多半是平台給了殘缺檔，不換版。
 MIN_DOORPLATE_ROWS = 500_000
 USER_AGENT = "Mozilla/5.0 (compatible; ivy-website-geo-sync/1.0)"
@@ -594,6 +600,20 @@ def _due(status: GeoDatasetStatus | None, now: datetime, interval: timedelta = R
         return True
     last = status.checked_at or status.synced_at
     return last is None or now - last >= interval
+
+
+def _newer_month_expected(status: GeoDatasetStatus | None, now: datetime) -> bool:
+    """月資料使用中的月份（label「115-09」）比上個月（台北）舊：新的月份可能已經公布。"""
+    if status is None or status.active_version is None or status.label is None:
+        return False
+    if _LABEL.fullmatch(status.label) is None:
+        return False
+    return status.label < series_io.label_of(recent_months(1, now)[0])
+
+
+def _monthly_due(status: GeoDatasetStatus | None, now: datetime) -> bool:
+    """各里人口：30 天看一次；新月份可能已經公布時一天看一次（MONTHLY_RECHECK_AFTER）。"""
+    return _due(status, now) or (_newer_month_expected(status, now) and _due(status, now, MONTHLY_RECHECK_AFTER))
 
 
 def _provider_due(status: GeoDatasetStatus | None, now: datetime) -> bool:
@@ -1207,9 +1227,10 @@ async def sync_kindergarten_evaluations(
         return "failed", 0
 
 
-def recent_months(count: int = POPULATION_LOOKBACK_MONTHS) -> list[str]:
-    """今天（台北）的上一個月起往回 count 個月的民國年月「11509」，新到舊。這個月的資料要到下個月才公布。"""
-    today = today_local()
+def recent_months(count: int = POPULATION_LOOKBACK_MONTHS, now: datetime | None = None) -> list[str]:
+    """今天（台北；給了 now 就是那個時刻的日期）的上一個月起往回 count 個月的民國年月「11509」，新到舊。
+    這個月的資料要到下個月才公布。"""
+    today = today_local(now) if now is not None else today_local()
     year, month = today.year - 1911, today.month
     months = []
     for _ in range(count):
@@ -1364,7 +1385,7 @@ async def sync_population(
     只寫進年齡歷史、不動使用中的人口，結果是 "history"（2026-10-14 起不再當錯誤：一年前的月份要靠這條匯入）。
     人口的月份取自資料本身，舊檔不能讓五校共用的人口倒退；確定要退回就加 force。網路來源連 force 也不退。"""
     status = await _status(session_factory, "population")
-    if not files and (client is None or (not force and not _due(status, now))):
+    if not files and (client is None or (not force and not _monthly_due(status, now))):
         return "skipped", 0
     active = status.label if status is not None and status.active_version is not None else None
     try:
@@ -1473,12 +1494,14 @@ async def _copy_population_to_history(db: AsyncSession, month: str) -> None:
 def _series_due(status: GeoDatasetStatus | None, now: datetime, backfill_pending: bool = False) -> bool:
     """只看 checked_at（整輪回補做完才記）：回補到一半失敗時 synced_at 是新的、checked_at 沒動，
     下一輪（背景迴圈一天一次）就接著補，不必等 30 天。backfill_pending（表裡最舊月份比視窗起點晚 2 個月以上）
-    時不管 checked_at 一律到期：部署把保留月數從 25 拉到 72 後，確認時間才剛記過也要馬上續補。"""
+    時不管 checked_at 一律到期：部署把保留月數從 25 拉到 72 後，確認時間才剛記過也要馬上續補。
+    表裡最新的月份比上個月舊（新月份可能已經公布）時一天看一次（MONTHLY_RECHECK_AFTER，2026-12-07）。"""
     if backfill_pending:
         return True
     if status is None or status.checked_at is None:
         return True
-    return now - status.checked_at >= REFRESH_AFTER
+    since = now - status.checked_at
+    return since >= REFRESH_AFTER or (since >= MONTHLY_RECHECK_AFTER and _newer_month_expected(status, now))
 
 
 async def _backfill_pending(session_factory: async_sessionmaker[AsyncSession], series: series_io.Series) -> bool:

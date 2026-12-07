@@ -5,9 +5,9 @@ import type {
   EnrolledGrade, VillageBoundaries,
 } from '../../../api/types'
 import {
-  KIDS_LEVEL_LABELS, campusUnlocatedNote, expectedText, formatCount, formatDistance, homesCount, incomeText,
-  kidsNetText, kindLabel, opportunityUnavailable, pointCount, presaleCount, shortName, signalText, signedCount, villageKey,
-  villageSchoolsText, type RadiusKm,
+  KIDS_LEVEL_LABELS, campusUnlocatedNote, expectedText, flowCompareLines, formatCount, formatDistance, homesCount, incomeText,
+  kidsNetText, kindLabel, opportunityUnavailable, pointCount, presaleCount, shortName, signalText, signedCount, stockCompareLines,
+  villageKey, villageSchoolsText, type RadiusKm,
 } from './areaFormat'
 
 // 區域分析工作台右欄「里卡片」（2026-10-16 規格 §2.4）的資料組合：把頁面已經載入的里界、參觀、招生機會、
@@ -99,6 +99,8 @@ export interface FactRow {
   value: string
   detail?: string
   tone?: 'up' | 'down'
+  /** 同比環比（2026-12-07）：和上月、去年同月、前一年、前 3 個月比的小字，一句一行；沒得比就沒有這個欄位。 */
+  compare?: string[]
 }
 export interface NearbyKindergarten {
   name: string
@@ -136,6 +138,8 @@ export function outsideRadiusText(centroidDistanceM: number, radiusKm: RadiusKm)
 const factRow = (label: string, value: string, detail?: string, tone?: 'up' | 'down'): FactRow => ({
   label, value, ...(detail ? { detail } : {}), ...(tone ? { tone } : {}),
 })
+/** 這一列加上比較的小字；沒有任何一句就原樣回傳（不留空陣列）。 */
+const compared = (row: FactRow, lines: string[]): FactRow => (lines.length ? { ...row, compare: lines } : row)
 const toneOf = (value: number | null | undefined): 'up' | 'down' | undefined => (!value ? undefined : value > 0 ? 'up' : 'down')
 const countText = (value: number | null | undefined, unit: string): string =>
   value === null || value === undefined ? NO_VALUE : `${formatCount(value)} ${unit}`
@@ -190,18 +194,36 @@ function kidsRows({ code, sources, group, oppRows }: KidsContext): FactRow[] {
   const children = group?.children ?? (group?.merged ? null : (oppRows[0]?.children ?? null))
   const infants = oppRows.length ? oppRows.reduce((sum, row) => sum + row.infants, 0) : null
   const moves = group?.migration_net_12m ?? null
+  const compare = group?.compare
+  // 0–1 歲寫的是招生機會列的加總（合併組只含半徑內的組員），比較的數字是整組的：兩邊是同一批里（人數相同）才比。
+  const infantsComparable = compare !== undefined && infants !== null && infants === group?.infants
   const rows: FactRow[] = [
-    factRow('2–5 歲', countText(children, '位')),
-    factRow('0–1 歲', countText(infants, '位')),
+    compared(
+      factRow('2–5 歲', countText(children, '位')),
+      compare ? stockCompareLines(group?.children ?? null, compare.children_month_ago, compare.children_year_ago) : [],
+    ),
+    compared(
+      factRow('0–1 歲', countText(infants, '位')),
+      infantsComparable ? stockCompareLines(infants, compare.infants_month_ago, compare.infants_year_ago) : [],
+    ),
     factRow(
       '這一年淨增',
       group ? kidsNetText(group) : NO_VALUE,
       group && group.kids_net !== null && group.kids_level !== 'unknown' ? KIDS_LEVEL_LABELS[group.kids_level] : undefined,
       toneOf(group?.kids_net),
     ),
-    factRow('近 12 個月出生', countText(group?.births_12m, '位')),
-    factRow('近 12 個月結婚', countText(group?.marriages_12m, '對')),
-    factRow('近 12 個月淨遷入', moves === null ? NO_VALUE : `${signedCount(moves)} 人`, undefined, toneOf(moves)),
+    compared(
+      factRow('近 12 個月出生', countText(group?.births_12m, '位')),
+      compare ? flowCompareLines(group?.births_12m ?? null, compare.births, '位') : [],
+    ),
+    compared(
+      factRow('近 12 個月結婚', countText(group?.marriages_12m, '對')),
+      compare ? flowCompareLines(group?.marriages_12m ?? null, compare.marriages, '對') : [],
+    ),
+    compared(
+      factRow('近 12 個月淨遷入', moves === null ? NO_VALUE : `${signedCount(moves)} 人`, undefined, toneOf(moves)),
+      compare ? flowCompareLines(moves, compare.migration, '人', { signed: true }) : [],
+    ),
     homesRow(group, code),
     presaleRow(group, code),
     factRow('所得中位數', group ? incomeText(group) : NO_VALUE),

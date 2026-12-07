@@ -1555,3 +1555,20 @@ describe('附近同業收費（2026-10-15 規格 7.1）', () => {
     expect(wrapper.find('.peer-fees__summary').exists()).toBe(true)
   })
 })
+
+// ---- 頁首的資料期別（2026-12-07）----
+
+describe('往上報各里人口的資料期別', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('區域分析讀到後報一句（頁首拿它取代打開頁面的時間）；換校區重讀時先清掉', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-07T12:00:00Z'))
+    const area = areaStats()
+    area.data_status = { ...area.data_status, population_version: '115-10', population_checked_at: '2026-12-07T01:00:00Z' }
+    const { wrapper } = await mountTab({}, area)
+    expect(wrapper.emitted('period')?.at(-1)).toEqual(['各里人口 115 年 10 月・11 月的還沒公布（12/07 查過）'])
+    await wrapper.setProps({ campusKey: 'minghua' })
+    expect(wrapper.emitted('period')?.some(([text]) => text === '')).toBe(true)
+  })
+})
