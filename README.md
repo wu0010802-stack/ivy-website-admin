@@ -1,3 +1,11 @@
+## 2026-12-07 預約頁：月曆不寫「N 場」、場次列不寫「尚可預約 N 組」（尚未部署）
+
+使用者要求預約頁不用特別標出當天剩幾場，場次也不用寫「尚可預約 1 組」。
+
+- 月曆（`VisitDatePicker.vue`）：開放的日子只剩日期數字；讀螢幕從「N 場可預約」改唸「可預約」。能不能選仍看 `counts` 有沒有那一天。
+- 場次列：預約頁（`VisitForm.vue`）與改期頁（`pages/visit/manage.vue`，共用同一個月曆）都只寫時段與時間。額滿的場次本來就不列出來（`remaining > 0` 過濾），這次沒動。
+- 驗證：`web/tests/visit-hide-counts-20261207.spec.ts`；dev server 接假的場次 API，Playwright 看過 1440×900 與 390×844 的預約頁、改期頁。
+
 ## 2026-11-30 入學頁：尿布、過敏問答與新生準備叮嚀改寫（已部署 main `b5df175c`、`61457198`，紀錄見 `deploy/README.md`）
 
 使用者要改 /admission 三處用字，並要求直接用後台更新；這幾段不在後台（問答在 `web/app/utils/admission-faq.ts`，新生準備讀內建 fixture，正式站 `admission_content` 從沒發布），改走程式。
