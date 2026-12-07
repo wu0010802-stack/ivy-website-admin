@@ -5,6 +5,7 @@
 - 月曆（`VisitDatePicker.vue`）：開放的日子只剩日期數字；讀螢幕從「N 場可預約」改唸「可預約」。能不能選仍看 `counts` 有沒有那一天。
 - 場次列：預約頁（`VisitForm.vue`）與改期頁（`pages/visit/manage.vue`，共用同一個月曆）都只寫時段與時間。額滿的場次本來就不列出來（`remaining > 0` 過濾），這次沒動。
 - 驗證：`web/tests/visit-hide-counts-20261207.spec.ts`；dev server 接假的場次 API，Playwright 看過 1440×900 與 390×844 的預約頁、改期頁。
+- **相依套件（同一個 PR，為了過 npm audit 閘門）**：12/1–12/4 新公告讓 web 的閘門一次多 26 則不過（tar 21 則、cross-spawn 3 則、ws、terser，都沒撤回），跟這次改動無關，但任何 PR 都會紅。只動 web 的鎖檔：`cross-spawn` 7.0.6 → 7.1.2、`ws` 8.21.3 → 8.23.1、`terser` 5.51.2 → 5.51.4（都在上游要求的範圍內，`npm update --package-lock-only`）；`tar` 7.x 沒有修正版，`@mapbox/node-pre-gyp`（`@vercel/nft` 帶進來）只收 `^7.4.0`，照既有做法在 `web/package.json` 的 `overrides` 只對它指定 `tar ^8.0.2`（解到 8.1.4）。四個都只在 `nuxt dev`／建置時用，`.output` 裡沒有。放行清單沒動（仍是空的）；low 等級的 minimatch、node-forge 閘門不擋，沒動。升完 typecheck、`test:website`、`nuxt build`＋啟動後 `/`、`/visit/yihua`、`/visit/manage`、`/about` 200。
 
 ## 2026-11-30 入學頁：尿布、過敏問答與新生準備叮嚀改寫（已部署 main `b5df175c`、`61457198`，紀錄見 `deploy/README.md`）
 
