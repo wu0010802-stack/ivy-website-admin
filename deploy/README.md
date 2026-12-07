@@ -14,6 +14,16 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
 - 後台：<https://www.ivykidschool.com/admin/>
 - Railway 網址：<https://web-production-04caa.up.railway.app/>（部署 smoke 與過渡期使用，robots 全擋；轉址與收尾見 `docs/website-admin/migration-checklist.md`「切換後待辦」）
 
+## 2026-12-07 預約頁不寫剩餘場數／組數＋web 相依套件修補版（PR #166，main `1f16ea1c`；已部署）
+
+內容見根目錄 README 同日段落。
+
+使用者說「部署」後開 PR #166。第一次 CI（[run 47780665989](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/47780665989)）Frontend (web) 在 npm audit 閘門失敗：12/1–12/4 的新公告 26 則（tar 21 則、cross-spawn 3 則、ws、terser），`gh api /advisories/<GHSA>` 查過都沒撤回，跟畫面改動無關、任何 PR 都會紅。同一個 PR 補 `b2f4003a` 升修補版（放行清單沒動），[run 47783855828](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/47783855828) 全綠後合併成 `1f16ea1c`（[run 47786406152](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/47786406152)）：web、admin、後端三組、E2E、Deploy 全部成功。只改前台與 web 的鎖檔，沒有 migration、沒有改 API。
+
+- **推之前**：web typecheck、`npm run test:website`（173 檔 2640 項）、`python3 deploy/npm_audit_gate.py --project web` 通過；`nuxt build` 後啟動，`/`、`/visit/yihua`、`/visit/manage`、`/about` 200，`.output` 裡沒有 tar、ws、cross-spawn、terser；dev server 接假的場次 API，Playwright 看過 1440×900 與 390×844 的預約頁、改期頁。
+- **正式站唯讀檢查**（只發 GET、站外請求全擋、不送表單）：`https://www.ivykidschool.com/release.json` 的 base_commit 是 `1f16ea1c184c6ea26761bc8271baf109e7eea1f3`、snapshot `555b7fab30a0…`；`/api/website/v1/health`、首頁、`/visit/yihua`、`https://admin.ivykidschool.com/admin/login` 都回 200。Playwright 載入 `/visit/yihua`（1440×900、390×844）選 12/9：開放的日子只有數字，aria-label 是「2026/12/9（週三），可預約」，場次列只有「下午場 14:30–15:00」，沒有「N 場」「尚可預約」。
+- **沒驗證**：正式站的改期頁（要有真的修改連結，沒有去拿）；iOS 實機。
+
 ## 2026-11-30 入學頁尿布、過敏問答與新生準備叮嚀改寫（main `b5df175c`、`61457198`；已部署）
 
 內容見根目錄 README 同日段落。
