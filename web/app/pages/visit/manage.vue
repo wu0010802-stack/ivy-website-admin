@@ -262,7 +262,7 @@ async function submitEdit() {
                 <VisitDatePicker v-model="selectedDate" :counts="slotCounts" :invalid="Boolean(slotError) && !selectedDate" describedby="parent-slot-error" />
                 <fieldset v-if="selectedDate" class="parent-visit-slots" aria-describedby="parent-slot-error">
                   <legend>新的場次</legend>
-                  <label v-for="slot in daySlots" :key="slot.id"><input v-model="selectedSlotId" type="radio" name="newSlotId" :value="slot.id" :aria-invalid="Boolean(slotError)" @change="slotError = ''"><span>{{ slotRange(slot) }}<small>尚可預約 {{ slot.remaining }} 組</small></span></label>
+                  <label v-for="slot in daySlots" :key="slot.id"><input v-model="selectedSlotId" type="radio" name="newSlotId" :value="slot.id" :aria-invalid="Boolean(slotError)" @change="slotError = ''"><span>{{ slotRange(slot) }}</span></label>
                 </fieldset>
                 <p v-if="selectedNewSlot" class="parent-visit-moving">改到 <strong><span>{{ shortDateLabel(selectedNewSlot.slot_date) }}</span> <span>{{ slotRange(selectedNewSlot) }}</span></strong></p>
                 <p id="parent-slot-error" class="parent-visit-error" role="alert">{{ slotError }}</p>
@@ -353,7 +353,6 @@ async function submitEdit() {
 .parent-visit-slots label { display: flex; align-items: center; gap: 12px; min-height: 56px; margin-top: 8px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
 .parent-visit-slots label:has(input:checked) { border-color: var(--green); background: var(--cream); box-shadow: inset 0 0 0 1px var(--green); }
 .parent-visit-slots input { flex-shrink: 0; width: 18px; height: 18px; margin: 0; accent-color: var(--green); }
-.parent-visit-slots small { display: block; font-size: var(--fs-xs); color: var(--muted); }
 .parent-visit-moving { margin-top: 16px; color: var(--muted); }
 .parent-visit-moving strong { color: var(--green); }
 .parent-visit-moving strong span { white-space: nowrap; }
