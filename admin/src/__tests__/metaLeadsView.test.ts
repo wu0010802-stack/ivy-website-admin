@@ -280,6 +280,21 @@ describe('廣告名單', () => {
     expect(wrapper.text()).toContain('明華家長')
   })
 
+  it('換校區後讀不到：顯示錯誤與重新載入，不留著舊校的名單', async () => {
+    mockGet({
+      '/admin/meta-leads': (path: string) => {
+        if (path.includes('campus_key=minghua')) throw new Error('offline')
+        return list()
+      },
+    })
+    const { wrapper } = await mountWith(MetaLeadsView, { path: '/meta-leads' })
+    wrapper.findComponent(CampusSelect).vm.$emit('update:modelValue', 'minghua')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('王媽媽')
+    expect(wrapper.text()).toContain('讀不到廣告名單')
+    expect(button(wrapper, '重新載入')).toBeTruthy()
+  })
+
   it('同步途中換了校區：舊校的同步回應不蓋掉新校的清單', async () => {
     const sync = deferred<MetaLeadListOut>()
     mockGet({
