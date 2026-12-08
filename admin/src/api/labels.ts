@@ -1283,10 +1283,12 @@ export function configChangeLines(
     .map((key) => `${AUDIT_FIELD_LABELS[key] ?? BOOKING_CONFIG_FIELD_LABELS[key] ?? key}：${valueLabel(key, before[key])} → ${valueLabel(key, after[key])}`)
 }
 
-// 總管理者逐人授予的授權（後端 GRANTABLE_CAPABILITIES）。
+// 總管理者逐人授予的授權（後端 GRANTABLE_CAPABILITIES）。稽核紀錄與「我的帳號」用；
+// 權限對照表另有一份（permissionLabels.ts，字略有不同），兩邊的 key 由 permissionLabels.test.ts 對齊。
 export const GRANT_LABELS: Record<string, string> = {
   'content.shared': '全站內容',
   'booking.export': '匯出個資',
+  'admissions.stats': '招生統計',
 }
 
 export function grantLabels(codes: readonly unknown[]): string {
