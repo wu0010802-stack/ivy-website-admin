@@ -296,6 +296,7 @@ LineDemographicsOut {
     平常的網址當下啟動，行為不變。GA、LINE Tag、OpenAI 像素本來就只送清洗過的網址；第一方的錯誤回報不存 query 與 hash。
   - LIFF ID 的格式兩邊一致：`數字 6–20 碼-英數 4–32 碼`。
 - **§7.3**：官網送單一律「送出即預約成立」，所以實際上不會有「待確認又已綁」的預約；修改頁只在已確認時顯示 LINE 區塊，沒有另外改。
+- **§7.3 沒加好友（2026-12-08 審查補）**：原本「綁了就推、不補送」，但在 LINE 裡預約就綁定、家長不一定加好友，沒留 Email 的人等於這則通知完全沒收到——而這校如果開了通知型訊息，原本是能用電話號碼送到的。改成：綁了 LINE、沒留 Email、這校又開了通知型訊息時，送出前（放掉案件鎖之後）用該帳號查一次 profile；**確定不是好友（404）就改送通知型訊息、不推 LINE**，是好友或查不到（逾時、LINE 出錯）照舊推 LINE。同一則通知兩種只送一種：推過 LINE 就不補通知型訊息，送過通知型訊息就不再推。沒開通知型訊息的校區不查、照舊推（沒有別的管道可退）。實作在 `notifications/service.py` 的 `_dispatch_parent_email`，測試 `tests/test_bugfix_20261208_liffpnp.py`。
 - **契約**：`LineAccountOut.rich_menu`、`LineWebhookCheckOut`、`LineGroupMembersOut`、`LineRichMenuInsightOut`、`LineDemographicsOut`、`VisitRequestOut.line_notify`、
   `ParentLineNotifyOut.friend`、`PublicBookingConfigOut.line_liff_enabled`、`VisitRequestCreate.line_id_token`。後台型別用產生的契約型別。
 

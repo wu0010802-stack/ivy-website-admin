@@ -357,6 +357,8 @@ async def _dispatch_parent_email(
 ) -> bool:
     """家長通知：有 Email 就寄信，綁了 LINE 通知（2026-11-16）就推到家長的 LINE，兩個都有就兩個都送。
     沒留 Email、也沒綁 LINE 的家長，這校開了通知型訊息就用電話號碼送（2026-11-25，line_pnp）。
+    綁了 LINE 但不是好友（在 LINE 裡預約時就綁定，不必先加好友）、沒留 Email、這校又開了通知型訊息的，
+    送出前查一次好友狀態，確定不是好友就改送通知型訊息（2026-12-08 審查）。
     回傳 False 代表不適用（沒有任何管道能送、太舊、已匿名化、預約成功／變更信寄出前案件已不是預約成立、
     參觀提醒寄出前場次已換、那天停課或案件已標記排除），runner 會標成 skipped、不重試。"""
     if adapter is None and line_clients is None:
@@ -374,10 +376,11 @@ async def _dispatch_parent_email(
         return False
     email_ok = adapter is not None and bool(visit_request.email)
     line_link = await _parent_line_link(db, visit_request, line_clients)
-    # 通知型訊息只給沒留 Email、也沒綁 LINE 的家長（有 Email 的只收信，使用者 2026-11-25 決定）。
+    # 通知型訊息只給沒留 Email 的家長（有 Email 的只收信，使用者 2026-11-25 決定）。綁了 LINE 的只在
+    # 確定不是好友時才改用它（見下方送出前的好友查詢），所以這裡不看綁定、先備好。
     pnp_account: str | None = None
     pnp_phone_hash: str | None = None
-    if not visit_request.email and line_link is None and line_clients is not None:
+    if not visit_request.email and line_clients is not None:
         pnp_phone_hash = line_api.pnp_phone_hash(visit_request.phone)
         if pnp_phone_hash is not None:
             pnp_account = await line_pnp.campus_account(db, line_clients.settings, visit_request.campus_key)
@@ -421,8 +424,13 @@ async def _dispatch_parent_email(
         return False
     recipient_key = f"parent:{visit_request.id}"
     email_pending = email_ok and not await _already_delivered(db, outbox_message_id, "email", recipient_key)
-    line_pending = line_link is not None and not await _already_delivered(db, outbox_message_id, "line", recipient_key)
-    pnp_pending = pnp_account is not None and not await line_pnp.already_attempted(db, outbox_message_id)
+    line_done = line_link is not None and await _already_delivered(db, outbox_message_id, "line", recipient_key)
+    pnp_done = (line_link is not None or pnp_account is not None) and await line_pnp.already_attempted(
+        db, outbox_message_id
+    )
+    # 同一則通知，推 LINE 與通知型訊息只送一種：推過 LINE 就不補通知型訊息，送過通知型訊息就不再推。
+    line_pending = line_link is not None and not line_done and not pnp_done
+    pnp_pending = pnp_account is not None and not pnp_done and not line_done
     if not email_pending and not line_pending and not pnp_pending:
         return True
     # 改期與重新預約連結指向官網（2026-11-12 起後台可能在獨立子網域，見 Settings.parent_origin）。
@@ -470,6 +478,15 @@ async def _dispatch_parent_email(
     visit_request_id = visit_request.id
     # 內容組好了：放掉共享鎖再送，不握著案件列鎖等 SMTP 或 LINE。
     await db.commit()
+    if line_pending and pnp_pending and line_link is not None and line_clients is not None:
+        # 兩種都能送＝綁了 LINE、沒留 Email、這校開了通知型訊息。推給不是好友的人送不到（2026-12-08 審查），
+        # 確定不是好友（profile 404）才改送通知型訊息；是好友或查不到（逾時、LINE 出錯）照舊推 LINE。
+        line_client = line_clients.get(line_link.account_key)
+        assert line_client is not None  # _parent_line_link 已確認帳號有設
+        if await line_client.is_friend(line_link.line_user_id) is False:
+            line_pending = False
+        else:
+            pnp_pending = False
     # 兩個管道互不阻擋（2026-11-16 審查）：一個失敗也先把另一個送完，最後再丟出第一個錯誤讓整筆重試；
     # 送成的那個已記 delivery，重試只補沒送成的。
     failure: Exception | None = None
