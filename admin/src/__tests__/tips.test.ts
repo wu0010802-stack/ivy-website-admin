@@ -48,6 +48,14 @@ describe('小技巧資料', () => {
     }
   })
 
+  // 2026-12-08 審查：「成效統計」那條寫「只有總管理者看得到」卻沒設 roles，「只列我能用的」對櫃台也列出來。
+  it('寫「只有總管理者」的小技巧都設了 roles，而且只有總管理者', () => {
+    // 「只有總管理者與校區管理者能改」這類是說同一條裡的某個動作，不算。
+    for (const tip of TIPS.filter(tip => /只有總管理者(?!與)/.test(tip.roleNote ?? ''))) {
+      expect(tip.roles, tip.id).toEqual(['super_admin'])
+    }
+  })
+
   it('有寫截圖的都拍了，資料夾裡也沒有沒人用的截圖', () => {
     // 整條一張的截圖，加上圖文教學每一步自己的截圖。
     const wanted = TIPS.flatMap(tip => tipImages(tip).map(item => item.image))
