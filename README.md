@@ -1,9 +1,9 @@
-## 2026-12-08 首屏影片：桌機不再因 Chrome 低估頻寬而不播（未部署）
+## 2026-12-08 首屏影片：桌機不再因 Chrome 低估頻寬而不播（PR #169，已部署 main `a0f3441d`，紀錄見 `deploy/README.md`）
 
 使用者回報「電腦的首屏影片有時候打開會直接卡住」。查正式站：影片檔本身沒問題（faststart、可完整解碼、伺服器支援 Range），播放中也沒有卡住（固定頻寬估計時 3 次都順播、12.4 秒循環點正常接回）。真正的原因是**影片根本沒掛上**：`heroMayAutoplay()` 在封面載完當下讀 `navigator.connection.downlink`，低於 5 Mbps 就留靜態封面、連播放鈕也藏起來。剛啟動的 Chrome 在這個時間點（約 0.5–0.8 秒）回報的是網路品質估計器的預設值：實際約 44 Mbps 的網路，5 次全新啟動有 4 次讀到 1.45–1.7，只有 1 次讀到 7.5 才播。封面就是影片第一格，所以看起來像影片一打開就停住；「有時候」是因為估計值每次不同（同一個 Chrome 瀏覽過其他網站後才會升高）。09-30 註解寫的「沒有估計時回報上限 10」不成立。
 
 - `media-policy.ts` 的 `heroMayAutoplay` 多一個 `compact` 參數：downlink 門檻只用在手機（`COMPACT_ENTRANCE_MEDIA`，LCP 取捨是在手機量的）；桌機只看省流量、3G 以下與減少動態。`HeroVideo.vue` 先算 `compact` 再判斷。
-- 驗證：`web/tests/media-policy.spec.ts`（先紅後綠）、`npm --prefix web run typecheck`、`npm run test:website` 173 檔 2641 passed。本機 dev server＋全新啟動的有頭 Chrome（不覆寫 downlink，讀到 1.5–1.65）1440×900 四次都掛上影片並連續播放；390×844 低估值照舊留封面、估值 10 才播（行為不變）。正式站未驗（未部署）。
+- 驗證：`web/tests/media-policy.spec.ts`（先紅後綠）、`npm --prefix web run typecheck`、`npm run test:website` 173 檔 2641 passed。本機 dev server＋全新啟動的有頭 Chrome（不覆寫 downlink，讀到 1.5–1.65）1440×900 四次都掛上影片並連續播放；390×844 低估值照舊留封面、估值 10 才播（行為不變）。部署後正式站同樣條件（downlink 讀到 1.5–1.75）5 次都播放。
 - 沒動、待決定：手機同一個門檻也會被同樣的預設值觸發（390×844 兩次都讀到 1.45–1.5），Android Chrome 第一次進站大多看不到影片；`/anniversary` 開場影片的 inline 閘門（`inline-scripts.ts` `ANNI_INTRO_GATE_SCRIPT`）用同一個門檻，桌機也一樣會被擋。
 
 ## 2026-12-07 區域分析：里卡片加「比上月／比去年同月／比前一年」，頁首改寫資料實際的月份（未部署）

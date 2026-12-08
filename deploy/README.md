@@ -14,6 +14,17 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
 - 後台：<https://www.ivykidschool.com/admin/>
 - Railway 網址：<https://web-production-04caa.up.railway.app/>（部署 smoke 與過渡期使用，robots 全擋；轉址與收尾見 `docs/website-admin/migration-checklist.md`「切換後待辦」）
 
+## 2026-12-08 首屏影片：桌機不再因 Chrome 低估頻寬而不播（PR #169，main `a0f3441d`；已部署）
+
+內容見根目錄 README 同日段落。
+
+使用者說「部署」後開 PR #169（分支 `fix/…` 不在 push 觸發清單，只跑 PR 那組，沒有被取消的問題）。PR 的 CI（[run 48017271772](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/48017271772)）全綠後合併成 `a0f3441d`。main 的 [run 48019810779](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/48019810779) 第一次 Backend (3/3) 失敗、Deploy 被略過：`tests/test_line_oauth.py::test_line_login_is_not_blocked_by_the_password_lock` 預期 429 拿到 200。該片的進度行在 08:30:01.86 UTC 出現，正好跨過帳號額度 300 秒窗口的交界（`LOGIN_WINDOW_SECONDS`，滑動窗口加權近似），10 次錯誤登入被拆到兩個窗口、加權後不到 10 次，跟這次的前台改動無關（同一份程式碼在 PR 那輪是過的）。`gh run rerun 48019810779 --failed` 後 attempt 2 全部成功含 Deploy。只改前台，沒有 migration、沒改環境變數。
+
+- **推之前**：`npm --prefix web run typecheck`、`npm run test:website`（173 檔 2641 項）；本機 dev server、全新啟動的有頭 Chrome 看過 1440×900 與 390×844。
+- **正式站唯讀檢查**（只發 GET、站外請求全擋）：`/release.json` 的 base_commit 是 `a0f3441df4cee40f845a1afbc9987ea63582718c`、snapshot `6c477034fae0…`；首頁、`/api/website/v1/health`、`https://admin.ivykidschool.com/admin/login` 回 200。Playwright 每次重新啟動 Chrome、不覆寫 `navigator.connection.downlink`（讀到 1.5–1.75）載入首頁 1440×900 五次：五次都掛上 `hero-desktop-av1` 並連續播放（9 秒時 currentTime 8.0–8.4、掉格 0–3）。修正前同樣條件五次有四次沒掛上影片。
+- **沒驗證**：使用者自己的電腦與 Edge；手機與 `/anniversary` 開場影片的同一門檻沒動。
+- **偶發測試**：上面那個跨窗口交界的帳號鎖測試沒修（低頻、只影響 CI 重跑），再遇到照樣 `--failed` 重跑。
+
 ## 2026-12-08 區域分析加比上月、去年同月、前一年，頁首改寫資料實際的月份（PR #168，main `79e365ba`；已部署）
 
 內容見根目錄 README 2026-12-07 段落。
