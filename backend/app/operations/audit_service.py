@@ -103,8 +103,9 @@ def _uuid_or_none(value: str) -> uuid.UUID | None:
 
 
 # 例行的登入登出：每人每天都有，操作紀錄頁可以勾選隱藏。登入失敗與帳號
-# 鎖定不算在內，那是要留意的事。
-SUCCESSFUL_LOGIN_ACTIONS = ("user.login_password", "user.login_google", "user.login_line")
+# 鎖定不算在內，那是要留意的事。使用者清單的「最後登入」也看這份：新增登入方式要加進來
+# （2026-12-08：Passkey 漏了，只用指紋登入的人 90 天後被標成「超過 90 天沒登入」）。
+SUCCESSFUL_LOGIN_ACTIONS = ("user.login_password", "user.login_google", "user.login_line", "user.login_passkey")
 ROUTINE_LOGIN_ACTIONS = (*SUCCESSFUL_LOGIN_ACTIONS, "user.logout")
 
 # 只有 admissions.stats（總管理者，或被授權的分校管理者）看得到的動作。這些紀錄帶校區，metadata 有在籍人數、

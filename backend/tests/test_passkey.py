@@ -230,7 +230,8 @@ async def test_login_rejects_replay_unknown_missing_uv_and_wrong_origin(app, db_
         assert (await fresh.get(f"{ROOT}/me")).status_code == 401
 
     reasons = [entry.metadata_json["reason"] for entry in await _audits(db_session, "user.login_passkey_failed")]
-    assert reasons == ["unknown_credential", "invalid", "invalid"]
+    # 對不到帳號的憑證不寫稽核（2026-12-08，同密碼登入不替不存在的帳號寫）。
+    assert reasons == ["invalid", "invalid"]
 
 
 @pytest.mark.asyncio
