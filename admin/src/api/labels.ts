@@ -212,6 +212,16 @@ export function staffWithEmail(person: StaffPerson | null | undefined): string {
   return name && email ? `${name}（${email}）` : name || email
 }
 
+/** 「解除綁定並登出」與重設密碼會一起清掉的快速登入：Google／LINE 綁定，2026-11-27 起還有 Passkey
+ * （後端 service.clear_external_logins；2026-12-08 審查補上 Passkey）。都沒有回空字串。 */
+export function clearableLoginsText(user: { google_linked: boolean; line_linked: boolean; passkey_count?: number }): string {
+  const linked = user.google_linked || user.line_linked
+  const passkey = (user.passkey_count ?? 0) > 0
+  if (linked && passkey) return 'Google／LINE 綁定與 Passkey'
+  if (passkey) return 'Passkey'
+  return linked ? 'Google／LINE 綁定' : ''
+}
+
 type StaffFieldPrefix = 'actor' | 'created_by' | 'updated_by' | 'submitted_by'
 type StaffFields<P extends StaffFieldPrefix> = { [K in `${P}_display_name` | `${P}_email`]?: string | null }
 
