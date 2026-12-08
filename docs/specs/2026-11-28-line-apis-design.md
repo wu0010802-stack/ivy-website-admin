@@ -130,13 +130,14 @@ LineWebhookCheckOut {
 
 套用（mode 不是 null）：
 1. 讀校區資料、組出兩版的選單物件（§4.1），結束交易。
-2. 向 LINE 建選單、傳圖；`all` 再設預設選單。任何一步失敗：把這次建的刪掉，回 502 `LINE_RICH_MENU_FAILED`，資料庫不動。
-3. 寫 `line_rich_menus`（覆蓋舊列）；從 `all` 改成 `booked` 時清掉 API 預設選單；刪掉舊的選單（失敗只記 log）。
+2. 向 LINE 建選單、傳圖；`all` 再設預設選單；從 `all` 改成 `booked` 時清掉 API 預設選單（2026-12-08 起移到這一步，原本在寫資料庫之後、失敗只記 log，舊的預設選單照樣給所有好友看）。任何一步失敗：把這次建的刪掉，回 502 `LINE_RICH_MENU_FAILED`，資料庫不動。
+3. 寫 `line_rich_menus`（覆蓋舊列）；刪掉舊的選單（失敗只記 log：已經不是預設、已預約的家長會被對齊綁到新選單）。
 4. 清空這個帳號的 `line_rich_menu_users`，馬上跑一次對齊（§4.5）把已預約的家長綁到新選單。
 5. 稽核 `line.rich_menu.update`，metadata `{before, after}`（模式）。
 
-停用（null）：逐人解綁（`line_rich_menu_users` 裡的每一位）、清 API 預設選單（原本是 `all` 才清）、刪選單、刪兩張表的列。LINE 失敗只記 log，資料庫照清
-（留著 LINE 那邊的殘餘選單不影響功能，下次套用會重建）。
+停用（null）：逐人解綁（`line_rich_menu_users` 裡的每一位）、清 API 預設選單（原本是 `all` 才清）、刪選單、刪兩張表的列。
+逐人解綁失敗只記 log（刪選單時 LINE 會一併解除）；**清預設或刪選單失敗回 502、資料庫不動**（2026-12-08 審查：原本照清，選單還掛在 LINE 上、後台卻顯示已停用），
+再按一次會重做，已經取消或刪掉的 LINE 回 404 也算成功。
 
 `LineAccountOut` 多 `rich_menu: { mode, created_at, outdated } | None`。`outdated`＝現在算出來的 `spec_hash` 和建立時不同（校區改了電話、地址、
 LIFF 開關變了、內建圖換了）→ 後台顯示「內容有更新，請按重新套用」。計算 `outdated` 不查 LINE。
@@ -155,7 +156,7 @@ LineRichMenuInsightOut {
   error_status: int | None
 }
 ```
-每個（選單, 期間）快取 6 小時。
+每個（選單, 期間）快取 6 小時；LINE 還沒彙整（404，剛建好的隔天才有數字）不快取（2026-12-08 審查）。
 
 ### 4.5 對齊（誰該看已預約版）
 

@@ -81,23 +81,24 @@ async def update_line_rich_menu(
     settings = request.app.state.settings
     transport = getattr(request.app.state, "line_transport", None)
     actor_id = current_user.id
-    if payload.mode is None:
-        await line_rich_menus.remove(db, account, actor_user_id=actor_id, transport=transport)
-    else:
-        try:
+    try:
+        if payload.mode is None:
+            await line_rich_menus.remove(db, account, actor_user_id=actor_id, transport=transport)
+        else:
             await line_rich_menus.apply(
                 db, settings, account, payload.mode, actor_user_id=actor_id, transport=transport
             )
-        except line_rich_menus.RichMenuUnavailable as exc:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail={"code": "LINE_RICH_MENU_UNAVAILABLE", "message": "還沒設定官網網址，不能建立圖文選單"},
-            ) from exc
-        except line_rich_menus.RichMenuFailed as exc:
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail={"code": "LINE_RICH_MENU_FAILED", "message": "LINE 沒有建立成功，請稍後再試"},
-            ) from exc
+    except line_rich_menus.RichMenuUnavailable as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "LINE_RICH_MENU_UNAVAILABLE", "message": "還沒設定官網網址，不能建立圖文選單"},
+        ) from exc
+    except line_rich_menus.RichMenuFailed as exc:
+        # 停用失敗（2026-12-08 起不再照清資料庫）也走這裡：選單還在，請對方稍後再按一次。
+        message = "LINE 沒有停用成功，選單還在，請稍後再試" if payload.mode is None else "LINE 沒有建立成功，請稍後再試"
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY, detail={"code": "LINE_RICH_MENU_FAILED", "message": message}
+        ) from exc
     return await _settings_out(request, db)
 
 

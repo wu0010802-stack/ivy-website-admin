@@ -224,6 +224,10 @@ async def apply(
                 default_id = await _create(client, specs["default"], account.key)
                 created.append(default_id)
                 await client.set_default_rich_menu(default_id)
+            elif before == "all":
+                # 從「所有好友」改成只給已預約：預設選單要先取消成功才算數（2026-12-08 審查）。
+                # 原本在寫完資料庫之後才取消、失敗只記 log，舊的預設選單照樣給所有好友看，後台卻顯示已改好。
+                await client.clear_default_rich_menu()
         except (line_api.LineApiError, httpx.HTTPError) as exc:
             for menu_id in created:
                 await _quiet(client.delete_rich_menu(menu_id), "刪除（建立失敗後）", account.key)
@@ -253,8 +257,6 @@ async def apply(
         )
         await db.commit()
 
-        if before == "all" and mode != "all":
-            await _quiet(client.clear_default_rich_menu(), "取消預設", account.key)
         for menu_id in old_ids:
             await _quiet(client.delete_rich_menu(menu_id), "刪除舊選單", account.key)
 
@@ -269,8 +271,9 @@ async def remove(
     actor_user_id: uuid.UUID | None,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> bool:
-    """停用這個帳號的圖文選單：替換上已預約版的人換回去、取消預設選單、刪掉選單。
-    LINE 那邊失敗只記 log，資料庫照清。本來就沒有回 False。"""
+    """停用這個帳號的圖文選單：替換上已預約版的人換回去、取消預設選單、刪掉選單。本來就沒有回 False。
+    取消預設或刪選單失敗丟 RichMenuFailed、資料庫不動（2026-12-08 審查：原本照清，選單還掛在 LINE 上、後台卻顯示已停用）；
+    再按一次會重做，已經取消或刪掉的 LINE 回 404 也算成功。逐人換回失敗只記 log：選單刪掉時 LINE 會一併解除。"""
     row = await db.get(LineRichMenu, account.key)
     if row is None:
         return False
@@ -284,10 +287,14 @@ async def remove(
     async with line_api.LineMessagingClient(account.access_token, transport=transport) as client:
         for user_id in users:
             await _quiet(client.unlink_rich_menu(user_id), "換回", account.key)
-        if before == "all":
-            await _quiet(client.clear_default_rich_menu(), "取消預設", account.key)
-        for menu_id in menu_ids:
-            await _quiet(client.delete_rich_menu(menu_id), "刪除", account.key)
+        try:
+            if before == "all":
+                await client.clear_default_rich_menu()
+            for menu_id in menu_ids:
+                await client.delete_rich_menu(menu_id)
+        except (line_api.LineApiError, httpx.HTTPError) as exc:
+            logger.warning("LINE 圖文選單停用失敗：account=%s error=%s", account.key, exc)
+            raise RichMenuFailed(str(exc)) from exc
 
     await db.execute(delete(LineRichMenuUser).where(LineRichMenuUser.account_key == account.key))
     await db.execute(delete(LineRichMenu).where(LineRichMenu.account_key == account.key))
@@ -448,12 +455,16 @@ async def insight(
             async def fetch(menu_id: str = menu_id) -> dict | None:
                 return await client.rich_menu_summary(menu_id, start, end)
 
+            key = (account.key, menu_id, start, end)
             try:
-                summary = (await _INSIGHT_CACHE.get((account.key, menu_id, start, end), fetch)).value
+                summary = (await _INSIGHT_CACHE.get(key, fetch)).value
             except line_api.LineApiError as exc:
                 logger.warning("LINE 圖文選單統計查詢失敗：account=%s error=%s", account.key, exc)
                 out["error_status"] = exc.status_code or 0
                 continue
+            if summary is None:
+                # 還沒彙整（剛建好、LINE 隔天才有數字）不快取 6 小時，下次打開再問（2026-12-08 審查）。
+                _INSIGHT_CACHE.discard(key)
             labels = tuple(cell.label for cell in specs[kind].cells) if specs else ("左", "中", "右")
             out["menus"].append(_menu_insight(kind, labels, summary))
     return out
