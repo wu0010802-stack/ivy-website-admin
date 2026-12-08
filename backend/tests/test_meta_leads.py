@@ -299,13 +299,10 @@ async def _bind_group(db_session) -> None:
 
 
 async def test_notify_pushes_one_message_per_campus_without_personal_data(app, meta, db_session):
-    await _sync(app, meta)
+    # 第一次同步拉到一筆兩天前的：剛開功能時的舊名單不洗群組（2026-12-08 起在寫入時就記已通知）。
     now = datetime.now(timezone.utc)
-    db_session.add(MetaLead(
-        campus_key="yihua", lead_id="8000", form_id=FORM_ID, created_at=now - timedelta(days=2), fetched_at=now,
-        parent_name="很久以前", phone="0900000000",
-    ))
-    await db_session.commit()
+    meta.leads = [*meta.leads, _lead("8000", now - timedelta(days=2), name="很久以前", phone="0900000000")]
+    await _sync(app, meta)
     await _bind_group(db_session)
     fake = FakeLine()
     settings = _settings(app.state.settings, admin_origin="https://admin.example.com")
