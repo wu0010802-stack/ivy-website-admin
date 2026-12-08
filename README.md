@@ -37,7 +37,7 @@
 - 招生明細套用常用篩選時，只留這校認得的負責人。
 
 **驗證**
-- 後端：改到的模組各自跑過（LINE／通知型訊息／通知 552 passed、圖文選單與 LIFF 75 passed、廣告名單、廣告花費、Passkey、404 統計），全套 pytest 結果見下一筆紀錄。
+- 後端：全套 `uv run --frozen pytest -q` 6326 passed（本機 PostgreSQL 16，27 分鐘；審查前 6303）。
 - 後台：`npm --prefix admin run typecheck` 通過；`test:unit` 225 檔，4092 passed、1 skipped。
 - 官網：`npm --prefix web run typecheck` 通過；`test:unit` 173 檔，2642 passed。
 - `npm run contract:check` 一致。這次沒有改 API 契約、沒有 migration。
