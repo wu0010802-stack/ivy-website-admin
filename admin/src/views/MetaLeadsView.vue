@@ -90,7 +90,11 @@ async function load(options: { quiet?: boolean } = {}) {
   }
 }
 
-watch([campus, status], () => { void load() }, { immediate: true })
+// 換校區時先拿掉舊校的清單（2026-12-08 審查）：不然新校讀回來之前，標題已是新校、列上卻還是舊校的名單與動作。
+watch([campus, status], ([key], [previous]) => {
+  if (key !== previous) data.value = null
+  void load()
+}, { immediate: true })
 
 // 目前的校區寫在網址 ?campus=，重新整理或分享連結都停在同一校。
 watch(campus, (key) => {
@@ -116,16 +120,22 @@ onBeforeUnmount(() => {
 })
 
 async function syncNow() {
+  if (busy.value !== null || !campus.value) return
+  const key = campus.value
   busy.value = { kind: 'sync' }
   try {
-    const result = await api.post<MetaLeadListOut>('/admin/meta-leads/sync', { campus_key: campus.value })
+    const result = await api.post<MetaLeadListOut>('/admin/meta-leads/sync', { campus_key: key })
+    // 同步途中換了校區（2026-12-08 審查）：回應是舊校的，不拿來蓋現在這校的清單；提示寫出是哪一校。
+    const moved = campus.value !== key
+    const name = moved ? campusLabel(key) : ''
+    const added = result.sync?.last_count ?? 0
+    if (result.sync?.last_error) notifyWarning(`${name}同步失敗：${result.sync.last_error}`)
+    else ElMessage.success(added ? `${name}已同步，多了 ${added} 筆新名單` : `${name}已同步，沒有新的名單`)
+    if (moved) return
     // 回應是這校的新名單分頁。
     if (status.value !== 'new') status.value = 'new'
     data.value = result
     loadedAt = Date.now()
-    const added = result.sync?.last_count ?? 0
-    if (result.sync?.last_error) notifyWarning(`同步失敗：${result.sync.last_error}`)
-    else ElMessage.success(added ? `已同步，多了 ${added} 筆新名單` : '已同步，沒有新的名單')
   } catch (err) {
     notifyError(apiErrorMessage(err, '同步失敗，請稍後再試'))
   } finally {
