@@ -140,15 +140,15 @@ onMounted(() => {
   const startVideo = async () => {
     if (disposed) return
     if (!entranceWaited && document.documentElement.dataset.ivyEntrance === 'pending') return waitForEntrance(startVideo)
-    // 封面與首屏資源都到了才看頻寬（這時瀏覽器已依這次載入更新估計）：慢速 4G 也比照 3G 留靜態封面（門檻與實測見 media-policy.ts）
-    if (!heroMayAutoplay(reduceQuery?.matches ?? false, connection)) {
-      wantsPlayback = false
-      return
-    }
     // 素材與裁切位置依寬度（後台的手機影片可能是直式）；編碼版本依布幕同一個手機定義，
     // 橫拿手機（高度 ≤500）也拿手機檔，不下載桌機母帶。
     const narrow = window.matchMedia('(max-width: 760px)').matches
     const compact = window.matchMedia(COMPACT_ENTRANCE_MEDIA).matches
+    // 手機：封面與首屏資源都到了才看頻寬，慢速 4G 也比照 3G 留靜態封面；桌機的 downlink 估計常誤報，不看（門檻與實測見 media-policy.ts）
+    if (!heroMayAutoplay(reduceQuery?.matches ?? false, connection, compact)) {
+      wantsPlayback = false
+      return
+    }
     const source = narrow && props.hero.heroVideoSrcMobile ? props.hero.heroVideoSrcMobile : props.hero.heroVideoSrc
     const h264 = backgroundVideoSrc(source, compact)
     // 有 AV1 版而且瀏覽器回報能順播才用（條件見 media-policy.ts 的 preferAv1）。
