@@ -14,6 +14,16 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
 - 後台：<https://www.ivykidschool.com/admin/>
 - Railway 網址：<https://web-production-04caa.up.railway.app/>（部署 smoke 與過渡期使用，robots 全擋；轉址與收尾見 `docs/website-admin/migration-checklist.md`「切換後待辦」）
 
+## 2026-12-08 bug 審查與修正（PR #170，main `90e5af11`；已部署）
+
+內容見根目錄 README 同日段落。
+
+使用者說「幫我併入main」後把 PR #170 轉成正式 PR。PR 的 CI（[run 48260255023](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/48260255023)）全綠後以 merge commit 合併成 `90e5af11`。main 的 [run 48262888820](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/48262888820) 第一次就全部成功：web、admin、後端三組、Deploy（08:47:40–08:51:17 UTC）、E2E。沒有 migration、沒改環境變數。
+
+- **推之前**：後端全套 6326 passed；後台 typecheck、vitest 225 檔 4092 passed、1 skipped；官網 typecheck、vitest 173 檔 2642 passed；`npm run contract:check` 一致。每條修正都先寫會失敗的測試再改。
+- **正式站唯讀檢查**（只發 GET）：`/release.json` 的 base_commit 是 `90e5af11686614b9b7eb961ea97366ff5a29092c`、snapshot `c1d6fba93532…`；首頁、`/visit/yihua`、`/api/website/v1/health`、`https://admin.ivykidschool.com/admin/login` 回 200。
+- **沒驗證**：LIFF 綁定、通知型訊息（PNP）與圖文選單的修正只用模擬的 LINE 測過，正式站這幾項還沒開；登入後的後台畫面沒在正式站看；E2E 只在 CI 跑。
+
 ## 2026-12-08 首屏影片：桌機不再因 Chrome 低估頻寬而不播（PR #169，main `a0f3441d`；已部署）
 
 內容見根目錄 README 同日段落。
