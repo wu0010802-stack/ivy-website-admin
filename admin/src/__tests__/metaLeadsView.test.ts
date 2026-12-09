@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ElMessage } from 'element-plus'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import MetaLeadsView from '../views/MetaLeadsView.vue'
+import CampusSelect from '../components/CampusSelect.vue'
 import type { MetaLeadListOut, MetaLeadOut } from '../api/types'
 import { notifyWarning } from '../composables/notify'
 import { canListNavItem, navItem } from '../router/nav'
@@ -263,6 +264,53 @@ describe('廣告名單', () => {
     expect(wrapper.text()).toContain('讀取名單（HTTP 403、code 200）')
     expect(wrapper.text()).toContain('leads_retrieval')
     expect(wrapper.text()).toContain('還沒同步成功過')
+  })
+
+  // 2026-12-08 審查：換校區時舊校的名單留在畫面上（標題已是新校），讀回來前還按得到舊校那幾列的動作。
+  it('換校區：新校讀回來之前不再顯示舊校的名單', async () => {
+    const slow = deferred<MetaLeadListOut>()
+    mockGet({ '/admin/meta-leads': (path: string) => (path.includes('campus_key=minghua') ? slow.promise : list()) })
+    const { wrapper } = await mountWith(MetaLeadsView, { path: '/meta-leads' })
+    expect(wrapper.text()).toContain('王媽媽')
+    wrapper.findComponent(CampusSelect).vm.$emit('update:modelValue', 'minghua')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('王媽媽')
+    slow.resolve(list({ leads: [lead({ id: 'm1', campus_key: 'minghua', parent_name: '明華家長' })] }))
+    await flushPromises()
+    expect(wrapper.text()).toContain('明華家長')
+  })
+
+  it('換校區後讀不到：顯示錯誤與重新載入，不留著舊校的名單', async () => {
+    mockGet({
+      '/admin/meta-leads': (path: string) => {
+        if (path.includes('campus_key=minghua')) throw new Error('offline')
+        return list()
+      },
+    })
+    const { wrapper } = await mountWith(MetaLeadsView, { path: '/meta-leads' })
+    wrapper.findComponent(CampusSelect).vm.$emit('update:modelValue', 'minghua')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('王媽媽')
+    expect(wrapper.text()).toContain('讀不到廣告名單')
+    expect(button(wrapper, '重新載入')).toBeTruthy()
+  })
+
+  it('同步途中換了校區：舊校的同步回應不蓋掉新校的清單', async () => {
+    const sync = deferred<MetaLeadListOut>()
+    mockGet({
+      '/admin/meta-leads': (path: string) =>
+        path.includes('campus_key=minghua') ? list({ leads: [lead({ id: 'm1', campus_key: 'minghua', parent_name: '明華家長' })] }) : list(),
+    })
+    mockPost({ '/admin/meta-leads/sync': () => sync.promise })
+    const { wrapper } = await mountWith(MetaLeadsView, { path: '/meta-leads' })
+    await button(wrapper, '立即同步')!.trigger('click')
+    wrapper.findComponent(CampusSelect).vm.$emit('update:modelValue', 'minghua')
+    await flushPromises()
+    expect(wrapper.text()).toContain('明華家長')
+    sync.resolve(list({ leads: [lead({ id: 'y9', parent_name: '義華同步回來的' })] }))
+    await flushPromises()
+    expect(wrapper.text()).toContain('明華家長')
+    expect(wrapper.text()).not.toContain('義華同步回來的')
   })
 
   it('立即同步：用回應取代清單；回應帶 last_error 時提示警告', async () => {

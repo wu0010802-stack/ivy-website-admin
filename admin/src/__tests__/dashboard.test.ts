@@ -251,6 +251,21 @@ describe('總覽優化第二輪（2026-11-26）', () => {
     expect(wrapper.find('.task__more').exists()).toBe(false)
   })
 
+  // 2026-12-08 審查：v-else 原本接在「顯示全部」鈕後面，4 項以內又多列一次種類連結（正式 API 兩個欄位都給）。
+  it('有逐項清單時不再另列種類連結；舊版 API 只有種類才列種類', async () => {
+    const items = drafts(2)
+    const both = await mountDashboard({ ...base(), pending_publish: 2, pending_publish_items: items, pending_publish_kinds: items.map(i => i.kind) })
+    const task = both.findAll('.task').find(t => t.text().includes('草稿尚未公開'))!
+    expect(task.findAll('.task__rows li')).toHaveLength(2)
+    expect(task.find('.task__kinds').exists()).toBe(false)
+    expect(task.findAll('a')).toHaveLength(2)
+
+    const kindsOnly = await mountDashboard({ ...base(), pending_publish: 2, pending_publish_kinds: ['home_hero', 'home_about'] })
+    const old = kindsOnly.findAll('.task').find(t => t.text().includes('草稿尚未公開'))!
+    expect(old.find('.task__rows').exists()).toBe(false)
+    expect(old.findAll('.task__kinds a').map(a => a.attributes('href'))).toEqual(['/content/home-hero', '/content/home-about'])
+  })
+
   it('素材問題的狀態字：「官網上」「草稿」和數字之間有空白', async () => {
     const wrapper = await mountDashboard({
       ...base(),

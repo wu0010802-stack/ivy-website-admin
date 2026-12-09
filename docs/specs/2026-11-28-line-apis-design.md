@@ -130,13 +130,14 @@ LineWebhookCheckOut {
 
 套用（mode 不是 null）：
 1. 讀校區資料、組出兩版的選單物件（§4.1），結束交易。
-2. 向 LINE 建選單、傳圖；`all` 再設預設選單。任何一步失敗：把這次建的刪掉，回 502 `LINE_RICH_MENU_FAILED`，資料庫不動。
-3. 寫 `line_rich_menus`（覆蓋舊列）；從 `all` 改成 `booked` 時清掉 API 預設選單；刪掉舊的選單（失敗只記 log）。
+2. 向 LINE 建選單、傳圖；`all` 再設預設選單；從 `all` 改成 `booked` 時清掉 API 預設選單（2026-12-08 起移到這一步，原本在寫資料庫之後、失敗只記 log，舊的預設選單照樣給所有好友看）。任何一步失敗：把這次建的刪掉，回 502 `LINE_RICH_MENU_FAILED`，資料庫不動。
+3. 寫 `line_rich_menus`（覆蓋舊列）；刪掉舊的選單（失敗只記 log：已經不是預設、已預約的家長會被對齊綁到新選單）。
 4. 清空這個帳號的 `line_rich_menu_users`，馬上跑一次對齊（§4.5）把已預約的家長綁到新選單。
 5. 稽核 `line.rich_menu.update`，metadata `{before, after}`（模式）。
 
-停用（null）：逐人解綁（`line_rich_menu_users` 裡的每一位）、清 API 預設選單（原本是 `all` 才清）、刪選單、刪兩張表的列。LINE 失敗只記 log，資料庫照清
-（留著 LINE 那邊的殘餘選單不影響功能，下次套用會重建）。
+停用（null）：逐人解綁（`line_rich_menu_users` 裡的每一位）、清 API 預設選單（原本是 `all` 才清）、刪選單、刪兩張表的列。
+逐人解綁失敗只記 log（刪選單時 LINE 會一併解除）；**清預設或刪選單失敗回 502、資料庫不動**（2026-12-08 審查：原本照清，選單還掛在 LINE 上、後台卻顯示已停用），
+再按一次會重做，已經取消或刪掉的 LINE 回 404 也算成功。
 
 `LineAccountOut` 多 `rich_menu: { mode, created_at, outdated } | None`。`outdated`＝現在算出來的 `spec_hash` 和建立時不同（校區改了電話、地址、
 LIFF 開關變了、內建圖換了）→ 後台顯示「內容有更新，請按重新套用」。計算 `outdated` 不查 LINE。
@@ -155,7 +156,7 @@ LineRichMenuInsightOut {
   error_status: int | None
 }
 ```
-每個（選單, 期間）快取 6 小時。
+每個（選單, 期間）快取 6 小時；LINE 還沒彙整（404，剛建好的隔天才有數字）不快取（2026-12-08 審查）。
 
 ### 4.5 對齊（誰該看已預約版）
 
@@ -282,7 +283,8 @@ LineDemographicsOut {
 - **§5.2**：名稱只在會寫稽核的動作查（確認已到場／未到場、招生欄位寫入、統計異常「知道了」），詢問卡不查。
 - **§5.1**：403（帳號不是認證帳號）的結果照樣快取 10 分鐘；人數查不到或名單查詢出錯的不快取。
 - **§7.2 官網**：
-  - 送單前最多等 3 秒讓 LIFF 初始化完成，逾時就不帶 token。
+  - 送單前最多等 3 秒讓 LIFF 初始化完成，逾時就不帶 token。「更換校區」也最多等 3 秒（2026-12-08 審查：原本沒有上限，初始化卡住時按鈕從此沒反應）。
+  - 結果頁的「LINE 通知」區塊離開頁面後不再開始輪詢好友狀態（2026-12-08 審查：換 session 還沒回來就離開，原本照樣查 30 分鐘）。
   - **用可拆裝的 SDK**（`@line/liff/core`＋`is-in-client`、`is-logged-in`、`get-id-token` 三個模組），不用完整版 `@line/liff`。
     原因是正式建置＋真 CSP 的實測：完整版在 `liff.init()` 時會從 `static.line-scdn.net` 再載一支橋接腳本（`*-extensions_*.js`，掃碼、藍牙那類舊功能用），
     載不到就 `INIT_FAILED`；公開頁的 CSP 不放行外站腳本，那支被擋。核心版不載那支、也不含使用量統計模組，區塊約 64 KB（完整版 127 KB）。
@@ -296,6 +298,7 @@ LineDemographicsOut {
     平常的網址當下啟動，行為不變。GA、LINE Tag、OpenAI 像素本來就只送清洗過的網址；第一方的錯誤回報不存 query 與 hash。
   - LIFF ID 的格式兩邊一致：`數字 6–20 碼-英數 4–32 碼`。
 - **§7.3**：官網送單一律「送出即預約成立」，所以實際上不會有「待確認又已綁」的預約；修改頁只在已確認時顯示 LINE 區塊，沒有另外改。
+- **§7.3 沒加好友（2026-12-08 審查補）**：原本「綁了就推、不補送」，但在 LINE 裡預約就綁定、家長不一定加好友，沒留 Email 的人等於這則通知完全沒收到——而這校如果開了通知型訊息，原本是能用電話號碼送到的。改成：綁了 LINE、沒留 Email、這校又開了通知型訊息時，送出前（放掉案件鎖之後）用該帳號查一次 profile；**確定不是好友（404）就改送通知型訊息、不推 LINE**，是好友或查不到（逾時、LINE 出錯）照舊推 LINE。同一則通知兩種只送一種：推過 LINE 就不補通知型訊息，送過通知型訊息就不再推。沒開通知型訊息的校區不查、照舊推（沒有別的管道可退）。實作在 `notifications/service.py` 的 `_dispatch_parent_email`，測試 `tests/test_bugfix_20261208_liffpnp.py`。
 - **契約**：`LineAccountOut.rich_menu`、`LineWebhookCheckOut`、`LineGroupMembersOut`、`LineRichMenuInsightOut`、`LineDemographicsOut`、`VisitRequestOut.line_notify`、
   `ParentLineNotifyOut.friend`、`PublicBookingConfigOut.line_liff_enabled`、`VisitRequestCreate.line_id_token`。後台型別用產生的契約型別。
 

@@ -48,9 +48,13 @@ function stopPolling() {
   timer = null
 }
 
+// 元件已卸載：等網路回來的那一段（換 session、取代碼、第一次查狀態）之後不再開始輪詢（2026-12-08 審查）。
+let alive = true
+
 // done：這次輪詢要等的結果；成立就把畫面換成新狀態並停止。
 function startPolling(done: (next: NotifyState) => boolean) {
   stopPolling()
+  if (!alive) return
   pollUntil = Date.now() + POLL_LIMIT_MS
   timer = setInterval(async () => {
     if (Date.now() > pollUntil) return stopPolling()
@@ -136,7 +140,10 @@ onMounted(async () => {
   if (props.check) state.value = await readState()
   void watchFriendship()
 })
-onBeforeUnmount(stopPolling)
+onBeforeUnmount(() => {
+  alive = false
+  stopPolling()
+})
 </script>
 
 <template>

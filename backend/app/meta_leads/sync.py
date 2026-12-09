@@ -35,7 +35,10 @@ OVERLAP = timedelta(minutes=10)
 FIRST_WINDOW = timedelta(days=7)
 # 一校一輪最多收幾筆；讀滿就不推進 cursor，下一輪再從原處讀。
 MAX_LEADS_PER_CAMPUS = 500
-# 只推這段時間內收到的名單；更舊的（例如剛開啟功能時拉到的）直接當已通知，不洗群組。
+# 兩個用途（2026-12-08 起分開判斷）：
+# - 這校第一次同步成功時，Meta 建立時間早於這段的名單寫入時就記已通知（剛開功能拉到的舊名單不洗群組）。
+#   之後同步中斷再恢復，補進來的名單照常通知：原本一律看 Meta 建立時間，停超過一天再恢復就整批默默記成已通知。
+# - 寫進來（fetched_at）超過這段還推不出去（群組一直失敗）的，不再重試，記已通知。
 NOTIFY_WINDOW = timedelta(hours=24)
 
 
@@ -62,11 +65,23 @@ async def _record(
 
 
 async def _write_leads(
-    db: AsyncSession, campus_key: str, leads: list[graph.GraphLead], form_names: dict[str, str | None], now: datetime
+    db: AsyncSession,
+    campus_key: str,
+    leads: list[graph.GraphLead],
+    form_names: dict[str, str | None],
+    now: datetime,
+    *,
+    initial: bool,
+    retention: timedelta,
 ) -> int:
-    """新名單以欄位預設的 'new' 寫入；回傳新寫入幾筆。"""
+    """新名單以欄位預設的 'new' 寫入；回傳新寫入幾筆。
+    initial：這校第一次同步成功，比 NOTIFY_WINDOW 舊的名單寫入時就記已通知。
+    收到超過保存天數的不寫（2026-12-08）：每輪從 cursor 往前重疊重讀，一定讀得到這校最新的那筆；
+    保存天數比 Meta 的 90 天短時，purge_expired 刪掉之後又會被寫回成新名單。"""
     written = 0
     for lead in leads:
+        if lead.created_at < now - retention:
+            continue
         parent_name, phone, answers = contact_fields(lead.fields)
         result = await db.execute(
             insert(MetaLead)
@@ -85,6 +100,7 @@ async def _write_leads(
                 parent_name=parent_name,
                 phone=phone,
                 answers=answers,
+                notified_at=now if initial and lead.created_at < now - NOTIFY_WINDOW else None,
             )
             .on_conflict_do_nothing(index_elements=[MetaLead.lead_id])
             .returning(MetaLead.id)
@@ -133,7 +149,12 @@ async def sync_leads(
     pages = settings.meta_leads_page_ids
     async with session_factory() as db:
         known = set(await db.scalars(select(Campus.key)))
-        cursors = dict((await db.execute(select(MetaLeadSync.campus_key, MetaLeadSync.cursor_at))).all())
+        synced = {
+            key: (cursor, succeeded)
+            for key, cursor, succeeded in (await db.execute(
+                select(MetaLeadSync.campus_key, MetaLeadSync.cursor_at, MetaLeadSync.last_success_at)
+            )).all()
+        }
     targets = [key for key in (campus_keys if campus_keys is not None else pages) if key in pages]
     results: list[LeadSyncResult] = []
     async with graph.new_client(transport) as client:
@@ -143,7 +164,7 @@ async def sync_leads(
                 continue
             page_id = pages[campus_key]
             result = LeadSyncResult(campus_key)
-            cursor = cursors.get(campus_key)
+            cursor, succeeded = synced.get(campus_key, (None, None))
             since = cursor - OVERLAP if cursor else now_utc() - FIRST_WINDOW
             leads: list[graph.GraphLead] = []
             names: dict[str, str | None] = {}
@@ -155,7 +176,10 @@ async def sync_leads(
             async with session_factory() as db:
                 new_cursor = cursor
                 if result.error is None:
-                    result.count = await _write_leads(db, campus_key, leads, names, now)
+                    result.count = await _write_leads(
+                        db, campus_key, leads, names, now,
+                        initial=succeeded is None, retention=timedelta(days=settings.meta_leads_retention_days),
+                    )
                     if len(leads) < MAX_LEADS_PER_CAMPUS:
                         newest = max((lead.created_at for lead in leads), default=None)
                         new_cursor = max((value for value in (cursor, newest) if value is not None), default=None)
@@ -183,17 +207,19 @@ async def notify_new_leads(
 ) -> int:
     """每校一則：把還沒通知過的新名單推到該校（與總部）群組，全部群組都推成功才記 notified_at；
     有群組失敗就整批下一輪再推（X-Line-Retry-Key 依名單與群組固定，LINE 會擋掉已收過的重送）。
-    沒設 LINE、沒綁群組、名單已不是新的、或收到超過 NOTIFY_WINDOW 的，直接記已通知。回傳推出幾則。"""
+    沒設 LINE、沒綁群組、名單已不是新的、或寫進來超過 NOTIFY_WINDOW 還推不出去的，直接記已通知。
+    看的是寫進來的時間（fetched_at），不是 Meta 的建立時間：同步中斷後補進來的也要報；
+    剛開功能拉到的舊名單在 _write_leads 就記了已通知。回傳推出幾則。"""
     now = now_utc()
     rows = (await db.execute(
-        select(MetaLead.id, MetaLead.campus_key, MetaLead.created_at, MetaLead.status)
+        select(MetaLead.id, MetaLead.campus_key, MetaLead.fetched_at, MetaLead.status)
         .where(MetaLead.notified_at.is_(None))
         .order_by(MetaLead.created_at)
     )).all()
     pending: dict[str, list[uuid.UUID]] = defaultdict(list)
     silent: list[uuid.UUID] = []
-    for lead_id, campus_key, created_at, status in rows:
-        if status == "new" and created_at >= now - NOTIFY_WINDOW and line_client is not None:
+    for lead_id, campus_key, fetched_at, status in rows:
+        if status == "new" and fetched_at >= now - NOTIFY_WINDOW and line_client is not None:
             pending[campus_key].append(lead_id)
         else:
             silent.append(lead_id)

@@ -329,6 +329,20 @@ describe('VisitLineNotify：預約當下已綁 LINE', () => {
     expect(urls().filter(url => url.endsWith('/exchange'))).toHaveLength(1)
   })
 
+  // 2026-12-08 審查：換 session 還沒回來就離開頁面，回來之後照樣開始輪詢，最長查 30 分鐘。
+  it('換 session 途中離開頁面：之後不開始查詢', async () => {
+    let finishExchange!: () => void
+    fetchMock.mockImplementation((url: string) =>
+      url.endsWith('/exchange') ? new Promise(resolve => { finishExchange = () => resolve({}) }) : Promise.resolve({ available: true, linked: true, friend: false }))
+    await mountWith({ token: 'tok-1', visitId: 'v1', initial: { linked: true, friend: false, account_name: 'x', add_friend_url: FRIEND_URL } })
+    app!.unmount()
+    app = null
+    finishExchange()
+    await flush()
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(urls().filter(url => url.includes('/line-notify'))).toHaveLength(0)
+  })
+
   it('查詢超過 30 分鐘就不再查', async () => {
     fetchMock.mockImplementation(async (url: string) => (url.endsWith('/exchange') ? {} : { available: true, linked: true, friend: false }))
     await mountWith({ token: 'tok-1', initial: { linked: true, friend: false, account_name: 'x', add_friend_url: FRIEND_URL } })
@@ -408,7 +422,10 @@ describe('預約表單接線（原始碼比對，同 visit-form-result.spec.ts �
   it('掛載時背景啟動、不阻塞；liff.init() 完成前不改網址（更換校區先等）；完成後對齊網址', () => {
     expect(form).toContain('onMounted(() => { void startLiff() })')
     expect(form).toContain('loadLiff(useRuntimeConfig().public.lineLiffId, navigator.userAgent)')
-    expect(form).toMatch(/if \(liffReady\) await liffReady\n\s+await router\.push\('\/visit'\)/)
+    // 2026-12-08 審查：更換校區也最多等 3 秒（同送單）；liff.init() 卡住時按鈕不能從此沒反應。
+    expect(form).toMatch(/await liffSettled\(\)\n\s+await router\.push\('\/visit'\)/)
+    expect(form).not.toMatch(/if \(liffReady\) await liffReady/)
+    expect(form).toMatch(/function liffSettled\(\)[^]*Promise\.race\(\[liffReady, new Promise<boolean>\(resolve => setTimeout\(resolve, LIFF_WAIT_MS, false\)\)\]\)/)
     expect(form).toContain('await navigateTo(target, { replace: true })')
   })
 

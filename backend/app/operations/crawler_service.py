@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.common.timezones import today_local
 from app.operations.models import (
     NOT_FOUND_DAILY_PATHS,
+    NOT_FOUND_DAILY_PROBE_PATHS,
     NOT_FOUND_PATH_MAX,
     NOT_FOUND_REFS,
     NOT_FOUND_RETENTION_DAYS,
@@ -92,19 +93,22 @@ def is_probe_path(path: str) -> bool:
 
 
 async def record_not_found(db: AsyncSession, rows: list[tuple[str, str, int]], today: date | None = None) -> None:
-    """rows：(路徑, 從哪裡來, 次數)。一天最多 NOT_FOUND_DAILY_PATHS 個不同的網址，滿了只累加已經記過的。"""
+    """rows：(路徑, 從哪裡來, 次數)。一天最多 NOT_FOUND_DAILY_PATHS 個不同的網址，滿了只累加已經記過的；
+    掃描程式的試探網址另算，上限 NOT_FOUND_DAILY_PROBE_PATHS，不佔真網址的名額。"""
     today = today or today_local()
-    known = set((await db.execute(
-        select(NotFoundDaily.path, NotFoundDaily.ref).where(NotFoundDaily.day == today)
-    )).all())
-    distinct_paths = {path for path, _ in known}
+    known = (await db.scalars(select(NotFoundDaily.path).where(NotFoundDaily.day == today).distinct())).all()
+    distinct_paths: dict[bool, set[str]] = {False: set(), True: set()}
+    for path in known:
+        distinct_paths[is_probe_path(path)].add(path)
     for raw, ref, hits in rows:
         path = clean_path(raw)
         if path is None or ref not in NOT_FOUND_REFS or hits < 1:
             continue
-        if path not in distinct_paths and len(distinct_paths) >= NOT_FOUND_DAILY_PATHS:
+        probe = is_probe_path(path)
+        seen = distinct_paths[probe]
+        if path not in seen and len(seen) >= (NOT_FOUND_DAILY_PROBE_PATHS if probe else NOT_FOUND_DAILY_PATHS):
             continue
-        distinct_paths.add(path)
+        seen.add(path)
         stmt = insert(NotFoundDaily).values(day=today, path=path, ref=ref, hits=hits)
         await db.execute(stmt.on_conflict_do_update(
             constraint="uq_not_found_daily_bucket", set_={"hits": NotFoundDaily.hits + stmt.excluded.hits}

@@ -138,7 +138,7 @@ function resetTurnstile() {
 
 // 在 LINE 裡預約（2026-11-28，docs/specs/2026-11-28-line-apis-design.md §7.2）：掛載時在背景啟動 LIFF，不阻塞畫面。
 // 沒設 LIFF ID 或不是 LINE App 內的瀏覽器就什麼都不做（不載 SDK）。liff.init() 的 Promise 完成前不能改網址：
-// 這個元件唯一會改網址的是家長按「更換校區」（changeCampus），那裡會先等 liffReady；完成後網址和路由不同
+// 這個元件唯一會改網址的是家長按「更換校區」（changeCampus），那裡會先等 liffReady（最多 3 秒）；完成後網址和路由不同
 // （LIFF 第二次轉址沒有整頁重新載入）就用 replace 對齊，並去掉 liff.* 查詢參數。
 const liffUsable = ref(false)
 let liffReady: Promise<boolean> | null = null
@@ -150,11 +150,14 @@ async function startLiff() {
   const target = liffAlignedPath(window.location, router.currentRoute.value)
   if (target) await navigateTo(target, { replace: true })
 }
-// 送單前最多等 3 秒讓 LIFF 初始化完成；逾時就不帶 token（預約照常成立，只是不綁 LINE）。
+// 最多等 3 秒讓 LIFF 初始化完成；回傳可不可用（沒啟動或逾時都當不可用）。
+function liffSettled(): Promise<boolean> {
+  if (!liffReady) return Promise.resolve(false)
+  return Promise.race([liffReady, new Promise<boolean>(resolve => setTimeout(resolve, LIFF_WAIT_MS, false))])
+}
+// 送單前：逾時就不帶 token（預約照常成立，只是不綁 LINE）。
 async function liffTokenForSubmit(): Promise<string | null> {
-  if (!liffReady) return null
-  const ok = await Promise.race([liffReady, new Promise<boolean>(resolve => setTimeout(resolve, LIFF_WAIT_MS, false))])
-  return ok ? getLiffIdToken() : null
+  return (await liffSettled()) ? getLiffIdToken() : null
 }
 onMounted(() => { void startLiff() })
 
@@ -442,8 +445,8 @@ async function retryBookingConfig() {
 
 async function changeCampus() {
   if (submitting.value) return
-  // liff.init() 完成前不能改網址（官方規則）。
-  if (liffReady) await liffReady
+  // liff.init() 完成前不能改網址（官方規則）；但同送單最多等 3 秒，初始化卡住時按鈕不能從此沒反應（2026-12-08 審查）。
+  await liffSettled()
   await router.push('/visit')
 }
 

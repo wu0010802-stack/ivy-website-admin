@@ -398,6 +398,9 @@ NOT_FOUND_PATH_MAX = 160
 NOT_FOUND_RETENTION_DAYS = 90
 # 一天最多記這麼多個不同的網址：亂打的網址灌不爆這張表，滿了只累加已經有的。
 NOT_FOUND_DAILY_PATHS = 300
+# 掃描程式試探設定檔的網址（crawler_service.is_probe_path）另有上限，不佔上面的名額（2026-12-08 審查：
+# 掃描一輪就上百個，原本會把當天的名額用完，之後真的壞連結記不進來）。統計頁只列這類的次數與網址數。
+NOT_FOUND_DAILY_PROBE_PATHS = 100
 
 
 class NotFoundDaily(Base):

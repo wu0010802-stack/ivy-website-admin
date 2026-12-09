@@ -15,7 +15,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.common.timezones import now_utc, today_local
+from app.common.timezones import OPERATING_TZ, now_utc, today_local
 from app.config import Settings
 from app.facebook import graph
 from app.meta_ads.models import MetaAdAccount, MetaAdCampaign, MetaAdCampaignDay
@@ -24,7 +24,8 @@ logger = logging.getLogger("app.meta_ads.sync")
 
 # 第一次同步往前抓多久（之前投過的活動也要有紀錄）。
 FIRST_WINDOW_DAYS = 400
-# 之後每次重抓最近幾天：Meta 的成果歸因最長回補 28 天。
+# 之後每次重抓最近幾天：Meta 的成果歸因最長回補 28 天。中斷過（權杖到期晚換）就從上次成功那天
+# 再往前這麼多天起算（見 sync_window），補上中斷期間與中斷前還沒補齊的日子。
 REFRESH_WINDOW_DAYS = 35
 # 一次查詢最多涵蓋幾天；每天一列，範圍太大 Meta 會要求縮小。
 CHUNK_DAYS = 90
@@ -47,6 +48,18 @@ def date_chunks(since: date, until: date, size: int = CHUNK_DAYS) -> list[tuple[
         chunks.append((start, end))
         start = end + timedelta(days=1)
     return chunks
+
+
+def sync_window(until: date, last_success_at: datetime | None) -> date:
+    """這次從哪天開始抓。沒成功過：往前 FIRST_WINDOW_DAYS 天。成功過：最近 REFRESH_WINDOW_DAYS 天，
+    但上次成功比那更早（中斷過，2026-12-08）就從上次成功那天往前 REFRESH_WINDOW_DAYS 天起算，最多到首次的範圍。
+    原本一律只抓最近 35 天：權杖晚超過 35 天才換，中間的日子永遠補不回來，花費與每案成本偏低。"""
+    earliest = until - timedelta(days=FIRST_WINDOW_DAYS)
+    if last_success_at is None:
+        return earliest
+    since = until - timedelta(days=REFRESH_WINDOW_DAYS)
+    last_day = last_success_at.astimezone(OPERATING_TZ).date()
+    return max(earliest, min(since, last_day - timedelta(days=REFRESH_WINDOW_DAYS)))
 
 
 @dataclass
@@ -144,7 +157,7 @@ async def sync_ads(
     assert token
     until = today or today_local()
     async with session_factory() as db:
-        synced = set(await db.scalars(select(MetaAdAccount.account_id).where(MetaAdAccount.last_success_at.is_not(None))))
+        last_success = dict((await db.execute(select(MetaAdAccount.account_id, MetaAdAccount.last_success_at))).all())
     results: list[AdSyncResult] = []
     async with graph.new_client(transport) as client:
         info: graph.GraphTokenInfo | None = None
@@ -155,7 +168,7 @@ async def sync_ads(
             logger.warning("Meta 廣告：查不到權杖資訊：%s", exc)
         for account_id in settings.meta_ad_account_ids:
             result = AdSyncResult(account_id)
-            since = until - timedelta(days=(REFRESH_WINDOW_DAYS if account_id in synced else FIRST_WINDOW_DAYS))
+            since = sync_window(until, last_success.get(account_id))
             fetched: _Fetched | None = None
             try:
                 fetched = await _fetch(client, settings, account_id, token, since, until)

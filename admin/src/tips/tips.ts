@@ -685,6 +685,7 @@ export const TIPS: Tip[] = [
   {
     id: 'analytics-detail',
     section: 'system',
+    roles: [SA],
     title: '成效統計：每張表都能看算法、逐日數字與匯出',
     steps: [
       '每張表下面的「這些數字怎麼算」點開，寫著怎麼算、哪些不算進去。',

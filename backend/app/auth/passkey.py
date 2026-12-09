@@ -399,8 +399,9 @@ async def login_verify(
         await db.execute(select(Passkey.user_id).where(Passkey.credential_id == credential_id))
     ).scalar_one_or_none()
     if owner_id is None:
-        # 裝置上還留著、後台已經刪掉（或被清除登入方式）的 Passkey。
-        await _audit_login_failure(db, "unknown_credential")
+        # 裝置上還留著、後台已經刪掉（或被清除登入方式）的 Passkey，或亂打的憑證編號。
+        # 不寫稽核（2026-12-08）：對不到帳號的嘗試任何人都能送，同密碼登入不替不存在的帳號寫
+        # （service.record_password_failure），免得稽核表被灌爆；來源限流照算。
         raise failed
     # 鎖住帳號列再讀憑證（同 LINE／Google 登入）：總管理者同時「解除綁定並登出」時，要嘛這裡讀到
     # 已清掉，要嘛那邊等這裡提交後撤銷得到這次的 session。

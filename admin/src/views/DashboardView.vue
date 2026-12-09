@@ -587,14 +587,15 @@ const hasTodo = computed(() => visitTodo.value || contentTodo.value || systemTod
                       <span>{{ pendingPublishText(item) }}</span>
                     </li>
                   </ul>
-                  <el-button v-if="draftsCollapsible" class="task__more" link type="primary" size="small" :aria-expanded="draftsExpanded" aria-controls="task-drafts-rows" @click="draftsExpanded = !draftsExpanded">
-                    {{ draftsExpanded ? `只列最近 ${DRAFTS_SHOWN} 項` : `顯示全部 ${pendingPublishItems.length} 項` }}
-                  </el-button>
+                  <!-- 舊版 API 只有種類（沒有逐項清單）才列種類；v-else 要緊接在清單後面（2026-12-08 審查）。 -->
                   <span v-else class="task__kinds">
                     <router-link v-for="kind in pendingPublishKinds" :key="kind" :to="contentEditorPath(kind)">
                       {{ contentItemLabel(kind) }} <span aria-hidden="true">→</span>
                     </router-link>
                   </span>
+                  <el-button v-if="draftsCollapsible" class="task__more" link type="primary" size="small" :aria-expanded="draftsExpanded" aria-controls="task-drafts-rows" @click="draftsExpanded = !draftsExpanded">
+                    {{ draftsExpanded ? `只列最近 ${DRAFTS_SHOWN} 項` : `顯示全部 ${pendingPublishItems.length} 項` }}
+                  </el-button>
                 </div>
               </div>
             </div>

@@ -52,6 +52,11 @@ async def sync_meta_campaigns(
             status_code=status.HTTP_409_CONFLICT,
             detail={"code": "META_ADS_NOT_CONFIGURED", "message": "還沒設定 Meta 廣告帳號"},
         )
+    # 等 Meta 之前先結束請求的交易、把連線還給連線池（2026-12-08，同 facebook/routes.py 的 _release_db）：
+    # get_current_user 的查詢讓交易從那時就開著，sync 又向同一個池子借連線；Meta 慢時連點就一條條占住主池，
+    # 超過 idle_in_transaction_session_timeout 連線被收掉，同步已寫入、下面的稽核卻 500。
+    # close() 不是 rollback()：已載入的 current_user 屬性照樣讀得到，session 之後再用會自動開新交易。
+    await db.close()
     results = await sync_ads(
         request.app.state.session_factory, settings, transport=getattr(request.app.state, "facebook_transport", None)
     )

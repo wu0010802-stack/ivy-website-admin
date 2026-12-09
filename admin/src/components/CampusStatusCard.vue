@@ -123,7 +123,7 @@ async function deactivate(key: string) {
   if (key !== props.campusKey) return
   try {
     const result = await ElMessageBox.prompt(
-      `停用後${name}會從官網下架：分校網址會顯示找不到頁面，首頁五校區塊、選單與頁尾都不再列出，家長也不能再預約。已收到的案件不會被取消，會列入參觀案件的「待人工處理」。${deactivateImpactLine(impact)}重新啟用後恢復顯示。`,
+      `停用後${name}會從官網下架：首頁五校區塊、選單與頁尾都不再列出，家長也不能再預約。已收到的案件不會被取消，會列入參觀案件的「待人工處理」。${deactivateImpactLine(impact)}重新啟用後恢復顯示。`,
       `停用${name}？`,
       { confirmButtonText: '停用分校', cancelButtonText: '先不要', confirmButtonClass: 'el-button--danger', inputPlaceholder: '原因（選填），例如：整修中', type: 'warning', inputValidator: (v: string) => (v ?? '').length <= 200 || '最多 200 字' },
     )

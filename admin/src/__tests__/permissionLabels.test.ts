@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { GRANT_LABELS as AUDIT_GRANT_LABELS, grantLabels } from '../api/labels'
 import { GRANT_LABELS, PERMISSION_GROUPS, UNLISTED_CAPABILITIES, allowedPermissions, indexPermissionRows, permissionAllowed, permissionState, type PermissionRow } from '../api/permissionLabels'
 import { NAV_GROUPS } from '../router/nav'
 import { ROLE_CAPABILITIES } from './fixtures'
@@ -50,6 +51,12 @@ describe('權限說明對得上後端權限表', () => {
 
   it('可以授權的三項都有名稱', () => {
     expect(Object.keys(GRANT_LABELS).sort()).toEqual(['admissions.stats', 'booking.export', 'content.shared'])
+  })
+
+  // 2026-12-08 審查：稽核紀錄與「我的帳號」用的是 labels.ts 那一份，原本漏了招生統計（稽核印出代碼、我的帳號不列）。
+  it('稽核紀錄與我的帳號用的授權名稱也是同樣三項', () => {
+    expect(Object.keys(AUDIT_GRANT_LABELS).sort()).toEqual(Object.keys(GRANT_LABELS).sort())
+    expect(grantLabels(['admissions.stats'])).toBe('招生統計')
   })
 })
 

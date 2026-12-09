@@ -152,7 +152,9 @@ export function useRecordsFilters(
     hasDeposit.value = view.deposit === 'yes' || view.deposit === 'no' ? view.deposit : ''
     noDepositReason.value = view.reason ?? ''
     followUp.value = view.followUp && view.followUp in FOLLOW_UP_SCOPE_LABELS ? view.followUp as FollowUpScope : ''
-    owner.value = view.owner ?? ''
+    // 常用篩選依帳號存、不分校區（2026-12-08 審查）：別校存的負責人不在這校名單裡，套了列表只會是空的。
+    const savedOwner = view.owner ?? ''
+    owner.value = savedOwner in OWNER_FILTER_LABELS || staff.value.some((person) => person.id === savedOwner) ? savedOwner : ''
     updates.visitRequestId('')
     updates.month(view.month ?? '')
     updates.area(view.area ?? '')

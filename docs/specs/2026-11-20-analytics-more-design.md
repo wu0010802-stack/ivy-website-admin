@@ -46,7 +46,7 @@ migration `a6c3e9f2d417`：四張新表、`visit_requests.first/last_touch_sourc
 
 - 訪客：`telemetry.client.ts` 在錯誤頁 `statusCode === 404` 時送 `{event:'not_found', path, ref}`（同一路徑只送一次）。路徑解碼、小寫、去掉結尾斜線、不含 `?`／`#`、最多 160 字；`ref`＝none／internal／search／external（站內換頁一律 internal）。經 `/api/telemetry`（同一道 Origin 檢查與配額）轉 API `/public/not-found`。
 - 爬蟲：官網伺服器看到搜尋引擎或 AI 爬蟲抓到 404，路徑另記為 `ref=crawler`（§7 的批次）。
-- 一天最多 300 個不同網址（滿了只累加已有的），保留 90 天。
+- 一天最多 300 個不同網址（滿了只累加已有的），保留 90 天。掃描程式的試探網址（有一段以「.」開頭，`/.well-known/` 除外）另有一天 100 個的上限，不佔這 300 個（2026-12-08 審查補）。
 - `/public/not-found`、`/public/crawler-hits` 加進代理的 `SERVER_ONLY_PATH`，瀏覽器直接打一律 404。
 
 ## 5. Google 搜尋字詞分群
