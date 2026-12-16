@@ -164,8 +164,8 @@ onBeforeUnmount(() => barObserver?.disconnect())
     <NotFoundPanel v-show="tab === 'traffic'" :days="days" :active="tab === 'traffic'" />
     <CrawlerPanel v-show="tab === 'traffic'" :days="days" :active="tab === 'traffic'" />
     <ContentInterestPanel v-show="onInterest" :days="days" :device="device" :view="interestView" @updating="updating.interest = $event" />
-    <BookingAttributionPanel v-if="showExternal && tab === 'convert'" :campus-key="null" :range="bookingRange" :period-label="bookingPeriod" />
-    <ContactHoursPanel v-show="tab === 'convert'" :days="days" :active="tab === 'convert'" />
+    <BookingAttributionPanel v-if="showExternal && tab === 'convert'" :campus-key="null" :range="bookingRange" :period-label="bookingPeriod" :device-filtered="device !== 'all'" />
+    <ContactHoursPanel v-show="tab === 'convert'" :days="days" :active="tab === 'convert'" :device-filtered="device !== 'all'" />
     <SearchInsightsPanel v-if="showExternal" v-show="tab === 'journey'" :days="days" :active="tab === 'journey'" @updating="updating.search = $event" />
     <!-- Google 商家檔案（2026-11-25）：按月、背景每天同步，不隨期間；同樣要 admissions.stats_site，接在 Google 搜尋後面。 -->
     <BusinessProfilePanel v-if="showExternal" v-show="tab === 'journey'" :active="tab === 'journey'" />

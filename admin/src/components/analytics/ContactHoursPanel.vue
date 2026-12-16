@@ -11,7 +11,8 @@ import { formatCount } from './format'
 
 // 家長什麼時候按電話、LINE（2026-11-20，docs/specs/2026-11-20-analytics-more-design.md §6）：多半在上班時間外的話，
 // LINE 可以設自動回覆、電話可以考慮轉接或語音留言。時段的切法和「什麼時候有人看」不同：上班時間（8–18 點）切在段落邊界上。
-const props = withDefaults(defineProps<{ days?: AnalyticsDays; active?: boolean }>(), { days: DEFAULT_ANALYTICS_DAYS, active: true })
+// deviceFiltered：成效統計上方選了只看手機或電腦（2026-12-16）。這張表的點擊不分裝置，要寫出來，免得當成手機的數字。
+const props = withDefaults(defineProps<{ days?: AnalyticsDays; active?: boolean; deviceFiltered?: boolean }>(), { days: DEFAULT_ANALYTICS_DAYS, active: true, deviceFiltered: false })
 
 const data = ref<ContactHours | null>(null)
 const loading = ref(false)
@@ -89,7 +90,7 @@ function exportCsv() {
       <p v-else-if="!clicks" class="hint" data-test="contact-hours-empty">這段期間官網上的電話、LINE 按鈕還沒有人點。</p>
       <template v-else>
         <p class="contact-hours__lede" data-test="contact-hours-lede">
-          {{ period }}，電話按鈕被點 <strong class="num">{{ formatCount(channel('phone')?.clicks ?? 0) }}</strong> 次、LINE 按鈕 <strong class="num">{{ formatCount(channel('line')?.clicks ?? 0) }}</strong> 次；
+          {{ period }}<template v-if="deviceFiltered">（不分手機電腦，上面的裝置篩選不套用在這張表）</template>，電話按鈕被點 <strong class="num">{{ formatCount(channel('phone')?.clicks ?? 0) }}</strong> 次、LINE 按鈕 <strong class="num">{{ formatCount(channel('line')?.clicks ?? 0) }}</strong> 次；
           <strong class="num">{{ formatCount(outside) }}</strong> 次（{{ formatShare(outside / clicks) }}）在上班時間（{{ officeText }}）以外。
         </p>
         <div class="contact-hours__scroll" role="region" tabindex="0" aria-label="電話與 LINE 的點擊時段（可左右捲動）">

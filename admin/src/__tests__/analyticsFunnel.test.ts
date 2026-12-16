@@ -82,15 +82,18 @@ describe('參觀預約統計（原成效統計各校預約）：期間、取消�
     expect(section.props()).toMatchObject({ campusKey: 'yihua', range: null, periodLabel: '開站至今', showCompare: true })
   })
 
-  it('預設看開站至今，列出取消數、取消率與取消原因', async () => {
+  // 2026-12-16：預約流程是事件次數，排除不掉測試或重複的預約，取消只寫次數；取消率看「預約結果」（同一批案件）。
+  it('預設看開站至今，列出取消數與取消原因，不算取消率', async () => {
     const { wrapper, get } = await setup()
     expect(get).toHaveBeenCalledWith('/admin/analytics/funnel?campus_key=yihua')
     const rows = wrapper.findAll('.funnel__row').map((row) => row.text())
     expect(rows[3]).toContain('已取消')
     expect(rows[3]).toContain('3')
-    // 取消率只拿官網表單那一列算（2 ÷ 8），電話補登的取消另外寫。
-    expect(rows[3]).toContain('官網需求取消率 25%')
+    // 電話補登的取消另外寫件數。
+    expect(rows[3]).not.toContain('取消率')
     expect(rows[3]).toContain('另有後台補登 1 筆')
+    const explainer = wrapper.findAll('.explainer').find((note) => note.text().includes('依事件發生的日期'))!
+    expect(explainer.text()).toContain('取消率看「預約結果」')
     expect(wrapper.text()).toContain('家長自行取消 1・園方取消 1・待確認逾期 1')
     expect(wrapper.find('.analytics__section-title').text()).toBe('參觀預約（開站至今）')
   })
@@ -111,13 +114,12 @@ describe('參觀預約統計（原成效統計各校預約）：期間、取消�
     expect(rows[1]).toContain('另有後台補登 3 筆')
     // 完成比確認多、官網的取消比送出多（含更早送出的需求）：不給比例。
     expect(rows[2]).toContain('含之前確認的預約，不計比例')
-    expect(rows[3]).toContain('含之前送出的需求，不計比例')
+    expect(rows[3]).not.toContain('%')
     const percents = [...wrapper.text().matchAll(/(\d+)%/g)].map((match) => Number(match[1]))
     expect(percents.every((value) => value <= 100)).toBe(true)
     const bySource = wrapper.findAll('.analytics__table')[0]!.findAll('tbody tr').map((row) => row.text())
     expect(bySource[0]).toContain('官網表單')
     expect(bySource[0]).not.toContain('%')
-    expect(wrapper.text()).toContain('不計取消率')
   })
 
   it('補登在條上畫成淡色一段，深色段和「已送出需求」同口徑，漏斗不會看起來倒過來', async () => {
@@ -144,7 +146,7 @@ describe('參觀預約統計（原成效統計各校預約）：期間、取消�
     expect(wrapper.text()).toContain('條上淡色的一段是後台補登')
   })
 
-  it('沒有記錄來源的舊資料不算進官網比例也不算補登，另外寫件數；手機小卡寫明取消率', async () => {
+  it('沒有記錄來源的舊資料不算進官網比例也不算補登，另外寫件數；手機小卡寫取消次數', async () => {
     const { wrapper } = await setup({
       ...funnel,
       counts: { ...outcome(8, 7, 3, 3) },
@@ -160,11 +162,12 @@ describe('參觀預約統計（原成效統計各校預約）：期間、取消�
     expect(rows[1]).toContain('官網需求的 50%')
     expect(rows[1]).toContain('另有後台補登 1 筆')
     expect(rows[1]).toContain('另有未記錄來源 2 筆')
-    expect(rows[3]).toContain('官網需求取消率 13%')
+    expect(rows[3]).not.toContain('取消率')
     expect(rows[3]).not.toContain('後台補登')
     expect(rows[3]).toContain('另有未記錄來源 2 筆')
     const webCard = wrapper.findAll('.analytics__record').find((card) => card.text().includes('官網表單'))!
-    expect(webCard.text()).toContain('1（取消率 13%）')
+    expect(webCard.text()).toContain('取消1')
+    expect(webCard.text()).not.toContain('取消率')
   })
 
   it('期間碰到 2026/10/01 以後就不計官網確認率（自選場次送出即確認），補登與未記錄來源照寫', async () => {
@@ -187,8 +190,8 @@ describe('參觀預約統計（原成效統計各校預約）：期間、取消�
     // 口徑說明收在「這些數字怎麼算」裡（2026-10-06）。
     const periodNote = wrapper.findAll('.explainer').find((note) => note.text().includes('依事件發生的日期'))!
     expect(periodNote.text()).toContain('2026/10/01 起家長自選場次')
-    // 取消率照算。
-    expect(wrapper.findAll('.funnel__row')[3]!.text()).toContain('官網需求取消率 13%')
+    // 取消只寫次數，不算取消率。
+    expect(wrapper.findAll('.funnel__row')[3]!.text()).not.toContain('取消率')
 
     // 只要期間的結束日在 10/01 以後就不計；整段在 9 月則照舊。
     await pickRange(wrapper, '2026-09-20', '2026-10-01')
@@ -295,9 +298,8 @@ describe('參觀預約統計（原成效統計各校預約）：期間、取消�
     const table = () => wrapper.findAll('.analytics__table')[0]!.findAll('tbody tr').map((row) => row.text())
     const bySource = table()
     expect(bySource[0]).toContain('官網表單')
-    expect(bySource[0]).toContain('25%')
+    expect(bySource[0]).not.toContain('%') // 只寫次數，不算取消率
     expect(bySource[1]).toContain('電話')
-    expect(bySource[1]).toContain('—') // 補登沒有「送出需求」，取消率不計
     expect(bySource[2]).toContain('未記錄來源')
 
     wrapper.findComponent({ name: 'ElRadioGroup' }).vm.$emit('update:modelValue', 'referral')
