@@ -14,6 +14,28 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
 - 後台：<https://www.ivykidschool.com/admin/>
 - Railway 網址：<https://web-production-04caa.up.railway.app/>（部署 smoke 與過渡期使用，robots 全擋；轉址與收尾見 `docs/website-admin/migration-checklist.md`「切換後待辦」）
 
+## 2026-12-16 成效統計與參觀預約：四個會讓人看錯的標示＋兩個 CI 修正（PR #172，main `ad567cc9`；已部署）
+
+內容見根目錄 README 同日段落。
+
+使用者說「PR #172 併進 main」。PR 第一次 CI（[run 49797041213](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/49797041213)）有兩項紅，都和這次的修改無關，但會讓每個分支都紅：
+- 後端：oppref 樣本時間戳過了 30 天。
+- web：npm audit 閘門擋下 semver 公告。
+
+同一個 PR 另兩個 commit 修掉後，第二次（[run 49800534036](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/49800534036)）全綠，以 merge commit 合併成 `ad567cc9`。main 的 [run 49806749543](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/49806749543) 第一次就全部成功：web、admin、後端三組、E2E、Deploy。沒有 migration。
+
+- **推之前**：
+  - admin：`npm run typecheck` 過；改到的五個測試檔 119 項全過。
+  - admin 全套：本機負載平均 45，兩輪各有一批 5 秒逾時（名單不同，都不是改到的檔）。失敗檔放寬到 60 秒重跑，18 檔 469 項全過。
+  - 後端 `test_cookie_features_20261116.py`：在獨立測試庫跑，28 項全過。
+  - `deploy/npm_audit_gate.py`：web、admin 在本機都通過。
+- **正式站唯讀檢查**（只發 GET）：
+  - `/release.json` 的 base_commit 是 `ad567cc92c16db1b570691b16dcbae06bc22d41c`，snapshot `8fa7bd298ccc…`。
+  - 首頁、`/api/website/v1/health`、`https://admin.ivykidschool.com/admin/login` 都回 200。
+  - 後台 `AnalyticsView-*.js` 有「不分裝置」「上面的裝置篩選不套用在這張表」「兩邊不計入的條件相同」，沒有「流失最多」，也沒有舊的「不要追蹤」說法。
+  - `AdmissionsStatsView-*.js` 有「取消率看「預約結果」」，沒有「官網需求取消率」。
+- **沒驗證**：登入後的畫面（桌機與手機）沒在正式站看，特別是手機上「實際預約（不分裝置）」表頭的斷行。
+
 ## 2026-12-08 bug 審查與修正（PR #170，main `90e5af11`；已部署）
 
 內容見根目錄 README 同日段落。
