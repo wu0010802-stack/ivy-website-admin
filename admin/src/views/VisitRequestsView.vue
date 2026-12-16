@@ -417,7 +417,9 @@ const batchMode = computed(() => canHandle.value && attendanceOnly.value)
 const selected = ref<VisitRequestDetailOut[]>([])
 const batch = ref<{ done: number; total: number; kind: BatchMarkKind } | null>(null)
 const batchFailures = ref<BatchFailure[]>([])
-const attendanceLocked = computed(() => Boolean(attendanceBusy.value) || batch.value !== null)
+// 換校、翻頁、改條件後新清單讀完之前也鎖住（2026-12-16）：舊清單被骨架蓋住但還在 requests 裡，
+// 這時全選、按批次鈕，確認後送出的會是上一校／上一頁的案件。
+const attendanceLocked = computed(() => Boolean(attendanceBusy.value) || batch.value !== null || loading.value)
 const canSelect = (row: VisitRequestDetailOut) => !attendanceLocked.value && showAttendance(row)
 const isSelected = (row: VisitRequestDetailOut) => selected.value.some(item => item.id === row.id)
 const selectableRows = computed(() => requests.value.filter(canSelect))
@@ -430,6 +432,7 @@ function toggleSelected(row: VisitRequestDetailOut, on: boolean) {
   selected.value = on ? [...selected.value, row] : selected.value.filter(item => item.id !== row.id)
 }
 watch(requests, () => { selected.value = [] })
+watch(loading, (on) => { if (on) selected.value = [] })
 watch(attendanceOnly, () => { batchFailures.value = [] })
 
 // 已到場、沒來共用一份勾選與流程：先確認，依序送出，失敗留在清單上方，最後重讀列表。
