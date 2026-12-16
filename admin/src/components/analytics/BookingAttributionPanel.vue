@@ -13,7 +13,8 @@ import { bookingCsvName } from './csvExport'
 // 官網預約依網站來源分組的到場與預繳（2026-11-16，GET /admin/analytics/booking-attribution）。
 // 來源是官網送單時第一方 cookie 自動記下的（docs/specs/2026-11-16-cookie-features-design.md §1），
 // 和家長自己勾的「得知管道」不同：這裡看得出廣告、搜尋、社群各帶來多少真的到場與預繳。
-const props = defineProps<{ campusKey: string | null; range: DateRange | null; periodLabel: string; refreshToken?: number }>()
+// deviceFiltered：成效統計上方選了只看手機或電腦（2026-12-16）。案件不分裝置，涵蓋範圍要寫出來。
+const props = defineProps<{ campusKey: string | null; range: DateRange | null; periodLabel: string; refreshToken?: number; deviceFiltered?: boolean }>()
 
 const touch = ref<'last' | 'first'>('last')
 const data = ref<BookingAttributionOut | null>(null)
@@ -221,7 +222,7 @@ const touchLabel = computed(() => (touch.value === 'last' ? '預約前最後來�
           empty-text="沒有資料"
           :export-filename="bookingCsvName('這台裝置記住預約', csvScope, loadedPeriod)"
         />
-        <AnalyticsMeta :period="loadedPeriod" unit="官網送出的預約案件（含已取消）" :coverage="campusKey ? undefined : '授權校區合計'" :as-of="data.as_of" />
+        <AnalyticsMeta :period="loadedPeriod" unit="官網送出的預約案件（含已取消）" :coverage="[campusKey ? '' : '授權校區合計', deviceFiltered ? '不分裝置' : ''].filter(Boolean).join('，') || undefined" :as-of="data.as_of" />
         <AnalyticsExplainer>
           <p>家長送出預約時，網站自動記下這個瀏覽器「第一次進站」與「預約前最後一次從外面點進來」的來源，和家長自己勾的「得知管道」是兩回事。例如上週點廣告進來、今天自己打網址回來預約，「預約前最後來源」算付費廣告。</p>
           <p>到場率＝已到場 ÷（已到場＋未到場）；預繳率＝預繳 ÷ 已到場，預繳讀招生入學的資料（已預繳、已轉正式，或從這兩種退出的都算預繳過）。</p>

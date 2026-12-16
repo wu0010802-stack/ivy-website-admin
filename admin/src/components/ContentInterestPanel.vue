@@ -66,7 +66,7 @@ const few = (count: number) => count < MIN_ENGAGEMENT_SAMPLES
 // 「造訪」的口徑三類都用得到：看了什麼寫在造訪概況的說明裡，另外兩類寫在開頭那一行下面。
 const VISIT_NOTES = [
   '「造訪」以瀏覽器分頁計算。隔天重新從站外進站或另開分頁算新的一次；同分頁重新整理、繼續逛或按上一頁沿用原造訪。',
-  '手機直接滑掉分頁時，最後一段停留可能送不出來，手機的數字會偏低。訪客開啟「不要追蹤」時不計入，所以次數會比「瀏覽與速度」的瀏覽次數少。',
+  '這裡的瀏覽在離開那一頁（換頁、切到背景、關分頁）時才回報，沒送出去就沒有紀錄，所以次數會比「瀏覽與速度」的瀏覽次數少；手機直接滑掉分頁時最常送不出去，手機的數字會偏低。兩邊不計入的條件相同（「不要追蹤」、自動化瀏覽器、登入過後台的瀏覽器），差距不是這些造成的。',
   '「送出預約的造訪」由瀏覽器回報，只用來比較內容，不是正式的預約數；正式數字看「招生統計 → 參觀預約」。',
   '自動化瀏覽器（例如上線驗證用的測試程式）、搜尋引擎爬蟲、登入過後台的瀏覽器都不計入（2026/11/20 起）；2026/11/13 以前是網域切換與上線驗證期間，那些紀錄不列入統計。',
 ]
@@ -167,16 +167,14 @@ const formSteps = computed(() => {
     return {
       ...step,
       label: FORM_STEP_LABELS[step.key] ?? step.key,
-      // 比上一步少了幾次造訪：最大的那一格就是卡最多人的地方。
+      // 比上一步少了幾次造訪。只是兩步的次數差：各步只看同一次造訪有沒有做過，不看先後也不分校，
+      // 而且沒有線上表單的校區一定停在「選好校區」，所以不標「流失最多」（2026-12-16）。
       lost: index ? Math.max(0, before - step.sessions) : 0,
       // 前一步就沒有人走到：這一步只留 0，不再寫「0%，比上一步少 0 次」。
       unreached: index > 0 && before === 0 && step.sessions === 0,
     }
   })
-  // 流失最多的只標一步；一樣多時標前面那一步（先卡住的地方）。
-  const most = Math.max(0, ...rows.map((row) => row.lost))
-  const worstIndex = most > 0 ? rows.findIndex((row) => row.lost === most) : -1
-  return rows.map((row, index) => ({ ...row, worst: index === worstIndex }))
+  return rows
 })
 
 const classes = computed(() => {
@@ -254,7 +252,7 @@ function exportDestinations() {
     data.rows.map((row) => [`${campusLabel(row.campus_key)}校`, ...destinationColumns.map((item) => row[item.key] ?? ''), data.first_day ?? '', data.tracked_visits]))
 }
 function exportCampuses() {
-  saveAnalyticsCsv(csv('各校興趣'), ['校區', '首頁切到這一校', '點地址開地圖', '進預約頁的造訪', ...(showBookings.value ? ['實際送出的預約'] : [])],
+  saveAnalyticsCsv(csv('各校興趣'), ['校區', '首頁切到這一校', '點地址開地圖', '進預約頁的造訪', ...(showBookings.value ? [deviceLabel.value ? '實際送出的預約（不分裝置）' : '實際送出的預約'] : [])],
     campuses.value.map((row) => [row.label, row.tab_visits, row.map_visits, row.visit_sessions, ...(showBookings.value ? [row.bookings ?? ''] : [])]))
 }
 function exportCampaigns() {
@@ -752,21 +750,22 @@ function exportCampusPrefs() {
                 <p v-if="!form?.sessions" class="hint">這段期間還沒有人進到預約頁。</p>
                 <template v-else>
                   <ol class="interest__bars" data-test="interest-form">
-                    <li v-for="(step, index) in formSteps" :key="step.key" class="interest__bar-row" :class="{ 'is-worst': step.worst, 'is-unreached': step.unreached }">
+                    <li v-for="(step, index) in formSteps" :key="step.key" class="interest__bar-row" :class="{ 'is-unreached': step.unreached }">
                       <span class="interest__bar-label interest__step">
                         <span class="interest__step-name">{{ index + 1 }}. {{ step.label }}</span>
-                        <el-tag v-if="step.worst" size="small" type="warning">流失最多</el-tag>
                       </span>
                       <span class="interest__track" aria-hidden="true"><span class="interest__bar" :style="{ width: `${(step.rate ?? 0) * 100}%` }" /></span>
                       <span class="interest__bar-value num">{{ formatCount(step.sessions) }}</span>
                       <span v-if="!step.unreached" class="interest__bar-note hint num">{{ formatShare(step.rate) }}<template v-if="index">，比上一步少 {{ formatCount(step.lost) }} 次</template></span>
                     </li>
                   </ol>
+                  <p class="hint" data-test="interest-form-scope">預約方式不是自選場次的校區（LINE、電話洽詢、外部預約網站、暫停預約）沒有表單，進那些校區的造訪會停在「選好校區」，所以「選好校區」到「選了日期」少的次數不全是卡住。</p>
                   <p class="hint" data-test="interest-form-notes">看到「目前沒有開放的參觀場次」的造訪：<strong class="num">{{ form.no_slots_sessions }}</strong> 次；按了確認但有欄位沒填對：<strong class="num">{{ form.invalid_sessions }}</strong> 次。<template v-if="few(form.sessions)">進到預約頁的造訪不到 {{ MIN_ENGAGEMENT_SAMPLES }} 次，樣本太少，先別下結論。</template></p>
                 </template>
                 <AnalyticsExplainer>
                   <p>以造訪為單位：進過預約頁的造訪裡，有多少走到每一步。只記「走到了」，不記填了什麼。</p>
-                  <p>預約方式是 LINE 或電話的校區沒有表單，那些造訪會停在「選好校區」。「預約成功」由瀏覽器回報，正式預約數看「招生統計 → 參觀預約」。</p>
+                  <p>各步只看同一次造訪有沒有做過，不看先後，也不分是不是同一校（直接打開某校的預約網址也算選好校區）；「比上一步少」是兩步的次數差，不是在那一步離開的造訪數。要看各校有沒有場次、點了電話或 LINE，看「各校預約去向」。</p>
+                  <p>「預約成功」由瀏覽器回報，正式預約數看「招生統計 → 參觀預約」。</p>
                 </AnalyticsExplainer>
               </div>
             </section>
@@ -781,7 +780,7 @@ function exportCampusPrefs() {
                 <p v-if="!campusActivity" class="hint">這段期間還沒有紀錄。</p>
                 <div v-else class="interest__scroll" role="region" tabindex="0" aria-label="各校的興趣與預約（可左右捲動）">
                   <table class="interest__table interest__table--rows interest__table--keep" data-test="interest-campuses">
-                    <thead><tr><th scope="col">校區</th><th scope="col" class="num">首頁切到<wbr>這一校</th><th scope="col" class="num">點地址</th><th scope="col" class="num">進預約頁</th><th v-if="showBookings" scope="col" class="num">實際預約</th></tr></thead>
+                    <thead><tr><th scope="col">校區</th><th scope="col" class="num">首頁切到<wbr>這一校</th><th scope="col" class="num">點地址</th><th scope="col" class="num">進預約頁</th><th v-if="showBookings" scope="col" class="num">實際預約<template v-if="deviceLabel"><wbr>（不分裝置）</template></th></tr></thead>
                     <tbody>
                       <tr v-for="row in campuses" :key="row.campus_key">
                         <th scope="row">{{ row.label }}</th>
@@ -1311,11 +1310,6 @@ function exportCampusPrefs() {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
-}
-
-.interest__bar-row.is-worst .interest__step-name {
-  color: var(--ink);
-  font-weight: 600;
 }
 
 .interest__bar-row.is-unreached .interest__bar-label,

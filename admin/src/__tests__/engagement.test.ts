@@ -400,15 +400,18 @@ describe('內容興趣面板', () => {
     expect(wrapper.emitted('updating')!.at(-1)).toEqual([false])
   })
 
-  it('第二輪：預約表單標出流失最多的一步', async () => {
+  // 2026-12-16：不標「流失最多」。各步只看同一次造訪有沒有做過、不看先後，沒有線上表單的校區一定停在「選好校區」。
+  it('預約表單各步：寫出比上一步少幾次，不標流失最多，並寫明沒有線上表單的校區停在選好校區', async () => {
     const { wrapper } = await mountPanel(summary(), 'convert')
     const rows = wrapper.findAll('[data-test="interest-form"] li')
     expect(rows.map((row) => row.find('.interest__step-name').text())).toEqual(['1. 進到預約頁', '2. 選好校區', '3. 選了日期', '4. 選了場次', '5. 開始填資料', '6. 按了「確認預約」', '7. 預約成功'])
     expect(rows[2]!.text()).toContain('比上一步少 17 次')
-    expect(rows[2]!.find('.el-tag').text()).toBe('流失最多')
-    expect(rows[2]!.classes()).toContain('is-worst')
-    expect(rows.filter((row) => row.classes().includes('is-worst'))).toHaveLength(1)
-    expect(wrapper.findAll('[data-test="interest-form"] .el-tag')).toHaveLength(1)
+    expect(wrapper.findAll('[data-test="interest-form"] .el-tag')).toHaveLength(0)
+    expect(wrapper.find('[data-test="interest-form"]').text()).not.toContain('流失最多')
+    expect(wrapper.get('[data-test="interest-form-scope"]').text()).toContain('停在「選好校區」')
+    const explainer = wrapper.get('[aria-labelledby="interest-form-title"]').text()
+    expect(explainer).toContain('不看先後')
+    expect(explainer).toContain('不是在那一步離開的造訪數')
     const notes = wrapper.find('[data-test="interest-form-notes"]').text()
     expect(notes).toContain('6 次')
     expect(notes).toContain('3 次')
@@ -431,9 +434,6 @@ describe('內容興趣面板', () => {
       expect(row.find('.interest__bar-note').exists()).toBe(false)
       expect(row.classes()).toContain('is-unreached')
     }
-    // 兩步各少 2 次：只標前面那一步。
-    expect(rows.filter((row) => row.classes().includes('is-worst'))).toHaveLength(1)
-    expect(rows[1]!.classes()).toContain('is-worst')
   })
 
   it('第二輪：班別與首頁消息', async () => {
@@ -508,6 +508,23 @@ describe('內容興趣面板', () => {
     const campuses = wrapper.findAll('[data-test="interest-campuses"] tbody tr').map((row) => row.findAll('td').map((cell) => cell.text()))
     // 沒有權限看的校區，實際預約那一格是「—」。
     expect(campuses).toEqual([['12', '5', '20', '6'], ['30', '9', '8', '—']])
+  })
+
+  // 2026-12-16：上面選了只看手機或電腦時，「實際預約」仍是全部裝置的案件，欄名與 CSV 都要寫出來。
+  it('各校的興趣與預約：只看手機時，「實際預約」欄名與 CSV 寫明不分裝置', async () => {
+    const save = vi.spyOn(csvExport, 'saveAnalyticsCsv').mockImplementation(() => {})
+    const head = (wrapper: VueWrapper) => wrapper.findAll('[data-test="interest-campuses"] thead th').map((th) => th.text())
+    const { wrapper: all } = await mountPanel(summary(), 'convert')
+    expect(head(all)).toContain('實際預約')
+    await all.get('button[data-test="interest-csv-campuses"]').trigger('click')
+    expect(save.mock.calls.at(-1)![1]).toContain('實際送出的預約')
+
+    const { wrapper: mobile } = await mountPanel({ ...summary(), device: 'mobile' }, 'convert')
+    expect(head(mobile)).toContain('實際預約（不分裝置）')
+    await mobile.get('button[data-test="interest-csv-campuses"]').trigger('click')
+    const [filename, headers] = save.mock.calls.at(-1)!
+    expect(filename).toContain('（手機）')
+    expect(headers).toContain('實際送出的預約（不分裝置）')
   })
 
   // 2026-11-12 QA L34：「實際預約」欄只有看得到預約數的人才有；說明文字不能對其他人還講那一欄。

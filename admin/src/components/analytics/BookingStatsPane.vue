@@ -151,8 +151,10 @@ const unassignedClicks = computed(() => {
   return counts ? Object.values(counts).reduce((sum, value) => sum + value, 0) : 0
 })
 
-// 「送出需求」只有家長從官網送出才記，後台補登的案件沒有；確認率與取消率因此只拿
+// 「送出需求」只有家長從官網送出才記，後台補登的案件沒有；確認率因此只拿
 // 官網表單那一列來算，補登的另外寫件數，不讓補登把比例灌到 100% 以上。
+// 取消只寫次數、不算取消率（2026-12-16）：事件沒有連到案件，標成測試或重複而排除的預約也算在內，
+// 同一頁「預約結果」用同一批案件算的取消率才是準的，兩個都叫取消率會對不起來。
 const webCounts = computed(() => funnel.value?.by_source.find((row) => row.source === 'web')?.counts ?? {})
 const isManualSource = (source: string) => (MANUAL_VISIT_SOURCES as readonly string[]).includes(source)
 const sourceCount = (key: string, match: (source: string) => boolean) =>
@@ -166,16 +168,19 @@ const sourceCount = (key: string, match: (source: string) => boolean) =>
 const coversSelfBooking = computed(() => !range.value || range.value.to >= SELF_BOOKING_SINCE)
 
 // 舊資料沒有記來源（「未記錄來源」）：不算進官網比例也不算補登，另外寫，總數才對得起來。
+function otherSourcesNote(key: string): string[] {
+  const manual = sourceCount(key, isManualSource)
+  const unrecorded = sourceCount(key, (source) => source !== 'web' && !isManualSource(source))
+  return [manual ? `另有後台補登 ${manual} 筆` : '', unrecorded ? `另有未記錄來源 ${unrecorded} 筆` : '']
+}
+
 // skipRate 有值時改寫這段說明、不算官網比例（補登與未記錄來源照寫）。
 function webShareNote(key: string, describe: (rate: string) => string, skipRate?: string): string {
   const webCreated = webCounts.value.request_created ?? 0
-  const manual = sourceCount(key, isManualSource)
-  const unrecorded = sourceCount(key, (source) => source !== 'web' && !isManualSource(source))
   const rate = percent(webCounts.value[key] ?? 0, webCreated)
   return [
     skipRate ?? (webCreated ? (rate ? describe(rate) : '含之前送出的需求，不計比例') : ''),
-    manual ? `另有後台補登 ${manual} 筆` : '',
-    unrecorded ? `另有未記錄來源 ${unrecorded} 筆` : '',
+    ...otherSourcesNote(key),
   ].filter(Boolean).join('・')
 }
 
@@ -193,7 +198,7 @@ const stages = computed(() => {
     { key: 'created', label: '已送出需求', value: created, ratio: created / max, manualRatio: 0, note: '只算家長在官網填表' },
     { key: 'confirmed', label: '已確認預約', value: confirmed, ratio: confirmed / max, manualRatio: manual('visit_confirmed', confirmed), note: webShareNote('visit_confirmed', (rate) => `官網需求的 ${rate}`, coversSelfBooking.value ? '2026/10/01 起官網送出即預約成功，不計確認率' : undefined) },
     { key: 'completed', label: '已完成參觀', value: completed, ratio: completed / max, manualRatio: manual('visit_completed', completed), note: confirmed ? (completedRate ? `${completedRate} 的確認` : '含之前確認的預約，不計比例') : '' },
-    { key: 'cancelled', label: '已取消', value: cancelled, ratio: cancelled / max, manualRatio: manual('visit_cancelled', cancelled), note: webShareNote('visit_cancelled', (rate) => `官網需求取消率 ${rate}`) },
+    { key: 'cancelled', label: '已取消', value: cancelled, ratio: cancelled / max, manualRatio: manual('visit_cancelled', cancelled), note: otherSourcesNote('visit_cancelled').filter(Boolean).join('・') },
   ]
 })
 
@@ -222,21 +227,16 @@ const dimensionRows = computed(() => {
   return rows
     .sort((a, b) => a.order - b.order)
     .map((row) => {
-      const created = row.counts.request_created ?? 0
-      const cancelled = row.counts.visit_cancelled ?? 0
       return {
         key: row.key,
         label: row.label,
-        created,
+        created: row.counts.request_created ?? 0,
         confirmed: row.counts.visit_confirmed ?? 0,
         completed: row.counts.visit_completed ?? 0,
-        cancelled,
-        cancelRate: percent(cancelled, created) ?? '—',
-        cancelCapped: created > 0 && cancelled > created,
+        cancelled: row.counts.visit_cancelled ?? 0,
       }
     })
 })
-const hasCappedRate = computed(() => dimensionRows.value.some((row) => row.cancelCapped))
 
 const entryRows = computed(() =>
   (funnel.value?.clicks_by_entry ?? [])
@@ -252,8 +252,7 @@ const entryRows = computed(() =>
     .sort((a, b) => b.total - a.total),
 )
 
-// 匯出（2026-10-06）：只匯出畫面上這兩張表，欄名與順序同畫面；取消率畫面寫「—」（沒有送出需求，
-// 或取消比送出多）的格子寫空白，Excel 才不會把「—」當文字。檔名的校區與期間用畫面上這批資料自己的
+// 匯出（2026-10-06）：只匯出畫面上這兩張表，欄名與順序同畫面。檔名的校區與期間用畫面上這批資料自己的
 // （重抓時舊資料還在畫面上，不能先換成剛選的）。
 const loadedCampus = computed(() => funnel.value?.campus_key ?? campusKey.value)
 const loadedPeriod = computed(() => {
@@ -266,8 +265,8 @@ const dimensionTitle = computed(() => (dimension.value === 'source' ? '案件來
 function exportDimension() {
   saveAnalyticsCsv(
     bookingCsvName(dimensionTitle.value, campusLabel(loadedCampus.value), loadedPeriod.value),
-    [dimension.value === 'source' ? '來源' : '從哪裡知道', '送出', '確認', '完成', '取消', '取消率'],
-    dimensionRows.value.map((row) => [row.label, row.created, row.confirmed, row.completed, row.cancelled, row.cancelRate === '—' ? '' : row.cancelRate]),
+    [dimension.value === 'source' ? '來源' : '從哪裡知道', '送出', '確認', '完成', '取消'],
+    dimensionRows.value.map((row) => [row.label, row.created, row.confirmed, row.completed, row.cancelled]),
   )
 }
 
@@ -337,7 +336,8 @@ function exportEntries() {
             <AnalyticsMeta :period="periodLabel" unit="事件次數（依發生日期）" :as-of="funnel.as_of" />
             <AnalyticsExplainer>
               <p>依事件發生的日期（台北時間）計算，所以這段期間的確認、完成或取消，可能是更早送出的需求。</p>
-              <p>「送出需求」只算家長從官網送出的；確認率與取消率只拿官網表單的需求來算，後台補登（電話、LINE、親自到園等）與沒有記錄來源的舊資料，件數另外寫。</p>
+              <p>「送出需求」只算家長從官網送出的；確認率只拿官網表單的需求來算，後台補登（電話、LINE、親自到園等）與沒有記錄來源的舊資料，件數另外寫。</p>
+              <p>這裡的取消只寫次數：事件沒有連到案件，標成測試或重複而排除的預約也算在內。取消率看「預約結果」，那裡用同一批案件（依送出日期）算。</p>
               <p>2026/10/01 起家長自選場次、送出即預約成功，期間的結束日在這天以後就不計確認率。</p>
             </AnalyticsExplainer>
           </template>
@@ -372,9 +372,8 @@ function exportEntries() {
                 <el-table-column prop="confirmed" label="確認" align="right" min-width="56" />
                 <el-table-column prop="completed" label="完成" align="right" min-width="56" />
                 <el-table-column prop="cancelled" label="取消" align="right" min-width="56" />
-                <el-table-column prop="cancelRate" label="取消率" align="right" min-width="64" />
               </el-table>
-              <!-- 手機上每一列一張小卡，不必左右捲也看得到取消與取消率。 -->
+              <!-- 手機上每一列一張小卡，不必左右捲也看得到取消。 -->
               <ul class="mobile-records analytics__records">
                 <li v-for="row in dimensionRows" :key="row.key" class="analytics__record">
                   <strong>{{ row.label }}</strong>
@@ -382,12 +381,11 @@ function exportEntries() {
                     <div><dt>送出需求</dt><dd class="num">{{ row.created }}</dd></div>
                     <div><dt>確認</dt><dd class="num">{{ row.confirmed }}</dd></div>
                     <div><dt>完成</dt><dd class="num">{{ row.completed }}</dd></div>
-                    <div><dt>取消</dt><dd class="num">{{ row.cancelled }}<template v-if="row.cancelRate !== '—'">（取消率 {{ row.cancelRate }}）</template></dd></div>
+                    <div><dt>取消</dt><dd class="num">{{ row.cancelled }}</dd></div>
                   </dl>
                 </li>
               </ul>
             </template>
-            <p v-if="hasCappedRate" class="analytics__note">取消數比同期送出的需求多（含更早送出的需求）時，不計取消率。</p>
             <p v-if="dimension === 'referral' && dimensionRows.length" class="analytics__note">家長可以複選，各列加總可能大於總數。</p>
           </div>
         </section>

@@ -105,17 +105,17 @@ async function mountAnalytics(data: AnalyticsFunnelOut = funnel) {
 }
 
 describe('參觀預約統計匯出：依來源與預約鈕點擊', () => {
-  it('「案件來源」欄名同畫面；沒有送出需求或取消比送出多時，取消率寫空白', async () => {
+  it('「案件來源」欄名同畫面，只寫次數、不算取消率', async () => {
     const wrapper = await mountAnalytics()
     await click(wrapper, 'analytics-csv-dimension')
     const { filename, lines } = lastDownload()
     expect(filename).toBe(`招生統計-參觀預約-案件來源-義華-開站至今-${today}.csv`)
     expect(lines).toEqual([
-      `${CSV_BOM}來源,送出,確認,完成,取消,取消率`,
-      `${funnelSourceLabel('web')},4,3,2,1,25%`,
-      `${funnelSourceLabel('phone')},0,1,0,0,`, // 沒送出需求：「—」不寫進檔案
-      `${funnelSourceLabel('line')},1,0,0,2,`, // 取消比送出多：畫面不計取消率
-      '未記錄來源,2,0,0,0,0%',
+      `${CSV_BOM}來源,送出,確認,完成,取消`,
+      `${funnelSourceLabel('web')},4,3,2,1`,
+      `${funnelSourceLabel('phone')},0,1,0,0`,
+      `${funnelSourceLabel('line')},1,0,0,2`,
+      '未記錄來源,2,0,0,0',
       '',
     ])
   })
@@ -127,10 +127,10 @@ describe('參觀預約統計匯出：依來源與預約鈕點擊', () => {
     await click(wrapper, 'analytics-csv-dimension')
     const { filename, lines } = lastDownload()
     expect(filename).toBe(`招生統計-參觀預約-從哪裡知道我們-義華-開站至今-${today}.csv`)
-    expect(lines[0]).toBe(`${CSV_BOM}從哪裡知道,送出,確認,完成,取消,取消率`)
+    expect(lines[0]).toBe(`${CSV_BOM}從哪裡知道,送出,確認,完成,取消`)
     expect(lines).toHaveLength(4) // 表頭＋兩列＋結尾換行
-    expect(lines[1]!.endsWith(',5,3,2,0,0%')).toBe(true)
-    expect(lines[2]).toBe('未填寫,3,1,1,1,33%')
+    expect(lines[1]!.endsWith(',5,3,2,0')).toBe(true)
+    expect(lines[2]).toBe('未填寫,3,1,1,1')
   })
 
   it('選了近 30 天，檔名寫實際日期區間（斜線換成減號）', async () => {
@@ -364,8 +364,18 @@ describe('參觀預約統計：網站來源', () => {
     await flushPromises()
     expect(get).toHaveBeenLastCalledWith('/admin/analytics/booking-attribution?touch=last')
     expect(wrapper.text()).toContain('網站來源・授權校區合計')
+    expect(wrapper.get('.analytics-meta').text()).not.toContain('不分裝置')
     await click(wrapper, 'stats-csv')
     expect(lastDownload().filename).toBe(`招生統計-參觀預約-網站來源-預約前最後來源-授權校區合計-開站至今-${today}.csv`)
+  })
+
+  // 2026-12-16：成效統計上面選了只看手機或電腦時，案件不分裝置要寫在涵蓋範圍。
+  it('成效統計選了單一裝置時，涵蓋範圍寫「不分裝置」', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue(attribution() as never)
+    const wrapper = mount(BookingAttributionPanel, { props: { campusKey: null, range: null, periodLabel: '開站至今', deviceFiltered: true }, global: { plugins: [ElementPlus] } })
+    wrappers.push(wrapper)
+    await flushPromises()
+    expect(wrapper.get('.analytics-meta').text()).toContain('授權校區合計，不分裝置')
   })
 
   it('這段期間沒有官網預約時不畫表、沒有匯出鈕', async () => {
