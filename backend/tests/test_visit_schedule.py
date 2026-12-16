@@ -261,6 +261,64 @@ async def test_removing_holiday_reopens_only_slots_it_closed(app, admin_client, 
     assert again.status_code == 404
 
 
+# 2026-12-16 Codex 查核第 03 項：整天休假還在，單場「恢復開放」或「加開一場」都不能讓這天出現可預約的場次。
+# 手動停的那場休假時保留 manual 來源（取消休假才不會被打開），但恢復要先取消休假。
+
+
+@pytest.mark.asyncio
+async def test_holiday_blocks_reopening_a_manually_closed_slot(admin_client):
+    await _set_rules(admin_client, [WED_MORNING])
+    wed = _next_weekday(2)
+    first = (await _slots_on(admin_client, wed))[0]
+    stopped = await admin_client.patch(f"{API}/admin/slots/{first['id']}", json={"closed": True, "expected_version": first["version"]})
+    assert stopped.status_code == 200, stopped.text
+    exc = await admin_client.post(f"{API}/admin/visit-schedule/yihua/exceptions", json={"exception_date": wed.isoformat()})
+    assert exc.status_code in (200, 201), exc.text
+
+    reopen = await admin_client.patch(
+        f"{API}/admin/slots/{first['id']}", json={"closed": False, "expected_version": stopped.json()["version"]}
+    )
+    assert reopen.status_code == 409, reopen.text
+    assert reopen.json()["detail"]["code"] == "SLOT_DAY_OFF"
+    assert all(s["closed"] for s in await _slots_on(admin_client, wed))
+    # 名額照樣能調（不會把場次打開）。
+    resized = await admin_client.patch(
+        f"{API}/admin/slots/{first['id']}", json={"capacity": 3, "expected_version": stopped.json()["version"]}
+    )
+    assert resized.status_code == 200, resized.text
+    assert resized.json()["closed"] is True
+
+    # 取消休假後，手動停的那場仍關著，這時才能恢復。
+    removed = await admin_client.delete(f"{API}/admin/visit-schedule/yihua/exceptions/{exc.json()['id']}")
+    assert removed.status_code == 200, removed.text
+    again = await admin_client.patch(
+        f"{API}/admin/slots/{first['id']}", json={"closed": False, "expected_version": resized.json()["version"]}
+    )
+    assert again.status_code == 200, again.text
+    assert again.json()["closed"] is False
+
+
+@pytest.mark.asyncio
+async def test_holiday_blocks_adding_a_slot(admin_client):
+    day = today_local() + timedelta(days=3)
+    exc = await admin_client.post(f"{API}/admin/visit-schedule/yihua/exceptions", json={"exception_date": day.isoformat()})
+    assert exc.status_code in (200, 201), exc.text
+    body = {"slot_date": day.isoformat(), "start_time": "10:00:00", "end_time": "11:00:00", "capacity": 1}
+
+    blocked = await admin_client.post(f"{API}/admin/slots?campus_key=yihua", json=body)
+    assert blocked.status_code == 409, blocked.text
+    assert blocked.json()["detail"]["code"] == "SLOT_DAY_OFF"
+    assert await _slots_on(admin_client, day) == []
+    # 別校同一天沒有休假，照常加開。
+    other = await admin_client.post(f"{API}/admin/slots?campus_key=minghua", json=body)
+    assert other.status_code == 201, other.text
+
+    removed = await admin_client.delete(f"{API}/admin/visit-schedule/yihua/exceptions/{exc.json()['id']}")
+    assert removed.status_code == 200, removed.text
+    added = await admin_client.post(f"{API}/admin/slots?campus_key=yihua", json=body)
+    assert added.status_code == 201, added.text
+
+
 @pytest.mark.asyncio
 async def test_removing_holiday_fills_slots_skipped_while_it_existed(app, admin_client):
     # 先設休假日再存規則：存檔當下補場次時，休假日那天要被跳過（不會建了又關）。

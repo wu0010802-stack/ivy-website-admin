@@ -47,6 +47,7 @@ export const ERROR_CODE_MESSAGES: Record<string, string> = {
   FOLLOW_UP_NOT_TRACKED: '已到場或已取消的案件不會列入到期待追蹤；參觀後的追蹤請記在招生訪視',
   // 2026-10-06 稽核修正（後端同步加的代碼；訊息以後端為準，這裡只在沒給 message 時用）
   SLOT_DUPLICATE: '這個時間已經有一場了',
+  SLOT_DAY_OFF: '這天設了整天休假，請先取消休假',
   RECRUITMENT_ENROLLED_TERM_LOCKED: '已註冊的訪視不能直接改入學學期，要改請先取消註冊',
   RECRUITMENT_SEAT_TERM_LOCKED: '已保留座位的訪視要改學期，請用保留座位調整',
   CONTENT_REVISION_REJECTED: '這一版已被退回，請修改後重新儲存',

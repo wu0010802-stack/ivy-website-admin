@@ -28,10 +28,13 @@ const slot = (changes: Record<string, unknown> = {}) => ({
 const visit = (id: string, parent_name: string, status = 'confirmed') =>
   ({ id, status, parent_name, child_name: null, phone: '0911222333', source: 'web' })
 
-function mockGets({ calendar }: { calendar: unknown[] }) {
+function mockGets({ calendar, exceptions = [], scheduleFails = false }: { calendar: unknown[]; exceptions?: unknown[]; scheduleFails?: boolean }) {
   return vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
     if (path.startsWith('/admin/visit-calendar')) return calendar as never
-    if (path.startsWith('/admin/visit-schedule')) return { campus_key: 'yihua', min_lead_hours: 24, max_advance_days: 60, rules: [], exceptions: [], version: 1 } as never
+    if (path.startsWith('/admin/visit-schedule')) {
+      if (scheduleFails) throw new Error('network')
+      return { campus_key: 'yihua', min_lead_hours: 24, max_advance_days: 60, rules: [], exceptions, version: 1 } as never
+    }
     if (path.startsWith('/admin/booking-config')) return { mode: 'slots', version: 1, parent_email_enabled: false } as never
     return [] as never
   })
@@ -80,6 +83,30 @@ describe('參觀場次頁', () => {
     await selectDay(wrapper, '2026-10-06')
 
     expect(buttonsByText(wrapper, '恢復開放')).toHaveLength(1)
+  })
+
+  // 2026-12-16 Codex 查核第 03 項：休假前手動停的場次保留「已停止申請」，但整天休假還在時不能單場恢復。
+  it('整天休假的那天，手動停的場次也沒有恢復開放', async () => {
+    mockGets({
+      calendar: [slot({ id: 's1', closed: true, closed_source: 'manual' }), slot({ id: 's2', start_time: '14:30:00', end_time: '15:30:00', closed: true, closed_source: 'exception' })],
+      exceptions: [{ id: 'e1', exception_date: '2026-10-06', reason: '研習' }],
+    })
+    const { wrapper } = await mountPage()
+    await selectDay(wrapper, '2026-10-06')
+
+    expect(wrapper.text()).toContain('休假：研習')
+    expect(buttonsByText(wrapper, '恢復開放')).toHaveLength(0)
+    expect(buttonsByText(wrapper, '取消休假')).toHaveLength(1)
+  })
+
+  // 讀不到休假日時不能當成「沒有休假」：原本靜靜回空的，休假標示不見、還能加開。
+  it('讀不到休假日：顯示讀取失敗，不出現加開與整天休假', async () => {
+    mockGets({ calendar: [], scheduleFails: true })
+    const { wrapper } = await mountPage()
+    await selectDay(wrapper, '2026-10-06')
+
+    expect(wrapper.text()).toContain('無法讀取接待月曆，請重新載入。')
+    for (const text of ['＋加開一場', '整天休假']) expect(buttonsByText(wrapper, text)).toHaveLength(0)
   })
 
   it('整天休假：有預約時先說明不會自動取消', async () => {
