@@ -226,5 +226,19 @@ describe('電話與 LINE 的時段', () => {
     // 2026-11-20 可讀性：每列的「星期」另外包一層（手機上收起來，七個時段才放得下），文字不變。
     expect(monday.get('th').text()).toBe('星期一')
     expect(monday.get('th .contact-hours__weekday').text()).toBe('星期')
+    expect(lede).not.toContain('不分手機電腦')
+  })
+
+  // 2026-12-16：成效統計上面選了只看手機或電腦時，這張表的點擊仍不分裝置，要寫在開頭那句。
+  it('上面選了單一裝置時，開頭那句寫明不分手機電腦', async () => {
+    const data: ContactHours = {
+      days: 28, since: '2026-11-13', until: '2026-11-20', as_of: '', clicks: 1, office: 0,
+      office_hours: { weekdays: [1, 5], hours: [8, 18] },
+      channels: [{ channel: 'phone', clicks: 1, office: 0 }, { channel: 'line', clicks: 0, office: 0 }],
+      campuses: [{ campus_key: 'yihua', phone: 1, line: 0, clicks: 1, office: 0 }],
+      cells: [{ weekday: 6, hour: 10, phone: 1, line: 0 }],
+    }
+    const { wrapper } = await mountWith(ContactHoursPanel, data, { days: 28, deviceFiltered: true })
+    expect(wrapper.get('[data-test="contact-hours-lede"]').text()).toContain('不分手機電腦，上面的裝置篩選不套用在這張表')
   })
 })

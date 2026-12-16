@@ -42,15 +42,15 @@ const SearchStub = defineComponent({
 
 const AttributionStub = defineComponent({
   name: 'BookingAttributionPanel',
-  props: { range: Object, periodLabel: String },
-  setup: (props) => () => h('div', { 'data-stub': 'attribution', 'data-from': (props.range as { from: string } | undefined)?.from, 'data-period': props.periodLabel }),
+  props: { range: Object, periodLabel: String, deviceFiltered: Boolean },
+  setup: (props) => () => h('div', { 'data-stub': 'attribution', 'data-from': (props.range as { from: string } | undefined)?.from, 'data-period': props.periodLabel, 'data-device-filtered': String(props.deviceFiltered) }),
 })
 
 // 2026-11-20 新增的面板：這裡只看分類切換，各面板自己的測試在 analyticsMore.test.ts。
 const simpleStub = (name: string, stub: string) => defineComponent({
   name,
-  props: { days: Number, active: Boolean },
-  setup: (props) => () => h('div', { 'data-stub': stub, 'data-active': String(props.active) }),
+  props: { days: Number, active: Boolean, deviceFiltered: Boolean },
+  setup: (props) => () => h('div', { 'data-stub': stub, 'data-active': String(props.active), 'data-device-filtered': String(props.deviceFiltered) }),
 })
 const MORE_STUBS = {
   StatsHealthBanner: simpleStub('StatsHealthBanner', 'health'),
@@ -101,6 +101,16 @@ describe('成效統計的分類與條件', () => {
     const convert = await mountView({ tab: 'convert' })
     expect(convert.wrapper.get('[data-stub="contact-hours"]').isVisible()).toBe(true)
     expect(convert.wrapper.get('[data-stub="not-found"]').isVisible()).toBe(false)
+  })
+
+  // 2026-12-16：裝置篩選只套用在官網造訪的表；同一分頁不分裝置的兩張表要知道上面選了單一裝置，自己寫出來。
+  it('「走到預約」選了只看手機時，網站來源與電話 LINE 時段兩張表收到 deviceFiltered', async () => {
+    const all = (await mountView({ tab: 'convert' })).wrapper
+    expect(all.get('[data-stub="attribution"]').attributes('data-device-filtered')).toBe('false')
+    expect(all.get('[data-stub="contact-hours"]').attributes('data-device-filtered')).toBe('false')
+    const mobile = (await mountView({ tab: 'convert', device: 'mobile' })).wrapper
+    expect(mobile.get('[data-stub="attribution"]').attributes('data-device-filtered')).toBe('true')
+    expect(mobile.get('[data-stub="contact-hours"]').attributes('data-device-filtered')).toBe('true')
   })
 
   it('2026-11-20：「走到預約」的網站來源和整頁同一段期間（不早於起算日），日期用斜線', async () => {
