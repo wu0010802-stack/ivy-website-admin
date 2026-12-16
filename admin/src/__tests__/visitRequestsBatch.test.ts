@@ -191,6 +191,37 @@ describe('案件列表：批次標記沒來', () => {
     expect(success).toHaveBeenCalledWith('已標記 1 位沒來')
   })
 
+  // 2026-12-16 Codex 查核第 01 項：換校後新清單還在讀，舊校的列雖然被骨架蓋住，批次列仍可全選、按「標記沒來」，
+  // 確認後送出的是舊校的案件。換條件一開始讀就清掉勾選，讀完之前全選與批次按鈕都停用。
+  it('換校載入中：勾選清空、全選與批次按鈕停用，舊校的案件不會被送出', async () => {
+    const { wrapper, router, get } = await mountList(`${ATTENDANCE}&campus=yihua`, rows)
+    await selectAll(wrapper)
+    expect(batchButton(wrapper, '標記沒來')?.attributes('disabled')).toBeUndefined()
+
+    let resolveList: (value: unknown) => void = () => {}
+    get.mockImplementation(async (url: string) => {
+      if (url.startsWith('/admin/visit-requests/view-counts')) return {} as never
+      if (url.startsWith('/admin/visit-requests')) return new Promise(resolve => { resolveList = resolve }) as never
+      return [] as never
+    })
+    vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as never)
+    const post = vi.spyOn(api, 'post').mockResolvedValue({} as never)
+    await router.push(`${ATTENDANCE}&campus=minghua`)
+    await flushPromises()
+
+    expect(wrapper.get('.requests-batch .el-checkbox input').attributes('disabled')).toBeDefined()
+    expect(batchButton(wrapper, '標記沒來')?.attributes('disabled')).toBeDefined()
+    await batchButton(wrapper, '標記沒來')!.trigger('click')
+    await flushPromises()
+    expect(post).not.toHaveBeenCalled()
+
+    resolveList([row({ id: 'm1', campus_key: 'minghua', parent_name: '陳媽媽' })])
+    await flushPromises()
+    expect(post).not.toHaveBeenCalled()
+    expect(batchButton(wrapper, '標記沒來')?.attributes('disabled')).toBeDefined()
+    expect(wrapper.get('.requests-batch .el-checkbox input').attributes('disabled')).toBeUndefined()
+  })
+
   it('確認框按「先不要」：不送出', async () => {
     const { wrapper } = await mountList(ATTENDANCE, rows)
     vi.spyOn(ElMessageBox, 'confirm').mockRejectedValue('cancel' as never)

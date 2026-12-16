@@ -112,15 +112,12 @@ const requests = useRequestSequence()
 type Holidays = Map<string, { id: string; reason: string | null }>
 const holidays = ref<Holidays>(new Map())
 // 只讀不寫：由 load 確認還是最後一次請求才寫入，換校時先選的那一校較晚回來不會蓋掉。
-// 「全部校區」沒有單一校的休假，回空的。
+// 「全部校區」沒有單一校的休假，回空的。讀不到就跟月曆一起算讀取失敗（2026-12-16）：原本靜靜回空的，
+// 休假標示不見、當天面板還能加開或恢復，看起來像那天照常開放。
 async function loadHolidays(campus: string): Promise<Holidays> {
   if (!campus) return new Map()
-  try {
-    const schedule = await api.get<{ exceptions: { id: string; exception_date: string; reason: string | null }[] }>(`/admin/visit-schedule/${campus}`)
-    return new Map(schedule.exceptions.map(e => [e.exception_date, { id: e.id, reason: e.reason }]))
-  } catch {
-    return new Map()
-  }
+  const schedule = await api.get<{ exceptions: { id: string; exception_date: string; reason: string | null }[] }>(`/admin/visit-schedule/${campus}`)
+  return new Map(schedule.exceptions.map(e => [e.exception_date, { id: e.id, reason: e.reason }]))
 }
 
 // 只有接待月曆頁籤才讀月曆與休假；使用情況頁籤背景不讀。在使用情況頁籤換校區、月份時先不讀，切回月曆時（下方 watch(tab)）一次讀最新的。
@@ -317,7 +314,8 @@ function openDayNotice() {
               </div>
             </div>
 
-            <DayPanel v-if="campusFilter" ref="dayPanel" class="calendar__detail" :day="selectedDay" :campus-key="campusFilter" :slots="selectedSlots" :holiday="holidays.get(selectedDay) ?? null" :can-manage="canManage" @changed="load" @notify="openDayNotice" />
+            <!-- 讀取失敗時不給當天面板：場次與休假都不知道，停止、恢復、加開、設休假都可能做錯（2026-12-16）。 -->
+            <DayPanel v-if="campusFilter && !error" ref="dayPanel" class="calendar__detail" :day="selectedDay" :campus-key="campusFilter" :slots="selectedSlots" :holiday="holidays.get(selectedDay) ?? null" :can-manage="canManage" @changed="load" @notify="openDayNotice" />
             <ClosureDialog v-if="canManage" v-model="closureOpen" :campus-keys="visibleCampusKeys" :default-campus="campusFilter" :fixed="closureFixed" @done="load" />
             <HolidayImportDialog v-if="canManage" v-model="holidayOpen" :campus-keys="visibleCampusKeys" :default-campus="campusFilter" @done="load" />
           </template>

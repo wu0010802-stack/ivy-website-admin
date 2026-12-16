@@ -135,6 +135,13 @@ async def create_admin_slot(
     # 同校同一天同一個開始時間只能有一場（連點「加開」曾建出兩場一樣的，官網名額
     # 變兩倍）。鎖住預約設定列再查，兩個同時送出的請求只有一個會建立。
     await service.get_or_create_config(db, campus_key, for_update=True)
+    # 整天休假還在就不能加開（2026-12-16）：設休假也先鎖同一列設定，兩邊同時送出不會漏查。
+    if await slot_service.day_off(db, campus_key, payload.slot_date):
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "SLOT_DAY_OFF", "message": "這天設了整天休假；要加開請先取消休假"},
+        )
     if await slot_service.slot_exists(db, campus_key, payload.slot_date, payload.start_time):
         await db.rollback()
         raise HTTPException(
@@ -188,6 +195,12 @@ async def update_admin_slot(
                 "message": "這個時段剛被其他人修改（或因休假日關閉），請重新載入後再調整",
                 "current_version": exc.current_version,
             },
+        ) from exc
+    except slot_service.SlotDayOff as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "SLOT_DAY_OFF", "message": "這天設了整天休假；要恢復開放請先取消休假"},
         ) from exc
     except slot_service.SlotCapacityBelowBooked as exc:
         await db.rollback()

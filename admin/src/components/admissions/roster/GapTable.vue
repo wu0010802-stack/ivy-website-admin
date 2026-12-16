@@ -7,7 +7,8 @@ import { useNumberDrafts } from './numberDrafts'
 // 缺額統計（2026-11-15，規格 §6.3、§8.3）：兩個區塊由上往下加總，數字全由後端算好，前端只負責寫出來。
 // Y(下) 的年級目標是各班目標加總（唯讀）；(Y+1)(上) 的年級目標與兩區塊的三段目標是可以直接改的格子，失焦時才送出。
 // discard：動作被後端擋下時由 RosterTab 遞增，輸入框丟掉還沒存進去的字。
-const props = defineProps<{ roster: Roster; canWrite: boolean; discard?: number }>()
+// busy：統計日期換了、新數字還在讀（2026-12-16）。這時存結算紀錄會用上一份的日期，先停用。
+const props = defineProps<{ roster: Roster; canWrite: boolean; busy?: boolean; discard?: number }>()
 const emit = defineEmits<{
   'change-as-of': [date: string]
   'save-next-target': [grade: string, value: number | null]
@@ -85,7 +86,7 @@ const TIERS = [['base', '基礎'], ['boost', '激勵'], ['top', '超越']] as co
       <button type="button" @click="emit('change-as-of', latest)">{{ latestLabel }}</button>
       <button v-if="showSept" type="button" @click="emit('change-as-of', `${year + 1911}-09-15`)">9/15 結算日</button>
       <button v-if="showMarch" type="button" @click="emit('change-as-of', `${year + 1912}-03-15`)">3/15 結算日</button>
-      <button v-if="canWrite" type="button" class="roster-asof__save" @click="emit('snapshot')">存成結算紀錄</button>
+      <button v-if="canWrite" type="button" class="roster-asof__save" :disabled="busy" @click="emit('snapshot')">存成結算紀錄</button>
     </div>
 
     <div class="roster-gap__scroll">
@@ -242,6 +243,11 @@ const TIERS = [['base', '基礎'], ['boost', '激勵'], ['top', '超越']] as co
   border-color: var(--admin-accent-strong);
   background: var(--admin-accent-strong);
   color: var(--surface);
+}
+
+.roster-asof__save:disabled {
+  opacity: 0.6;
+  cursor: progress;
 }
 
 .roster-gap__scroll {

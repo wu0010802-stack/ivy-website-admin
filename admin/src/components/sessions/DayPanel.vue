@@ -145,7 +145,8 @@ async function addSlot() {
             <el-option v-for="n in Array.from({ length: 10 }, (_, i) => i + 1).filter(n => n >= slot.booked_count)" :key="n" :label="`${n} 組`" :value="n" />
           </el-select>
           <el-button v-if="!slot.closed" size="small" :loading="busyId === slot.id" @click="stop(slot)">停止申請</el-button>
-          <el-button v-else-if="slot.closed_source !== 'exception'" size="small" :loading="busyId === slot.id" @click="resume(slot)">恢復開放</el-button>
+          <!-- 整天休假還在時不能單場恢復（後端也擋，SLOT_DAY_OFF）：休假前手動停的那場仍記成手動，要先取消休假。 -->
+          <el-button v-else-if="slot.closed_source !== 'exception' && !holiday" size="small" :loading="busyId === slot.id" @click="resume(slot)">恢復開放</el-button>
         </div>
       </div>
       <ul v-if="slot.visits.length" class="calendar__visits">
