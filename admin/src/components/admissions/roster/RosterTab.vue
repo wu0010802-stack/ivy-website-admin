@@ -5,7 +5,8 @@ import {
   createClass, createSnapshot, createStudents, deleteClass, enterStudent, getRoster, leaveStudent, moveStudent, refundStudent, restoreStudent, saveNextYearTargets, saveTierTargets, updateClass, updateStudent,
   type ClassCreate, type ClassUpdate, type Roster, type RosterStudent, type StudentsCreate, type StudentUpdate,
 } from '../../../api/roster'
-import { pendingStudents } from '../../../admissions/roster'
+import { monthDayText, pendingStudents } from '../../../admissions/roster'
+import { campusLabel } from '../../../api/labels'
 import { apiErrorCode, apiErrorMessage, isVersionConflict } from '../../../api/errors'
 import { notifyError, notifyWarning } from '../../../composables/notify'
 import { usePermissions } from '../../../composables/usePermissions'
@@ -329,17 +330,20 @@ function saveTier(block: 'current' | 'next', tiers: { base: number | null; boost
   tierQueue[block] = tierQueue[block].then(() => runAction(() => saveTierTargets(campusKey, { ...body, ...tiers }), '無法儲存三段目標。'))
   return tierQueue[block]
 }
+// 按下那一刻就記下校區與日期（2026-12-16）：「已有紀錄」的回應晚到時可能已換校，覆蓋要送回原校，
+// 提示寫明哪一校哪一天。統計日期還在重讀時不存（存檔鈕也停用），不然會用上一份的日期存。
 async function saveSnapshot() {
   const data = roster.value
-  if (!data) return
+  if (!data || loading.value) return
+  const campusKey = props.campusKey
   const body = { school_year: data.school_year, as_of: data.as_of }
   try {
     try {
-      await createSnapshot(props.campusKey, body)
+      await createSnapshot(campusKey, body)
     } catch (err) {
       if (apiErrorCode(err) !== 'ROSTER_SNAPSHOT_EXISTS') throw err
       try {
-        await ElMessageBox.confirm('這一天已經有結算紀錄，要用現在算出來的數字覆蓋嗎？', '覆蓋結算紀錄？', {
+        await ElMessageBox.confirm(`${campusLabel(campusKey)} ${monthDayText(body.as_of)} 已經有結算紀錄，要用現在算出來的數字覆蓋嗎？`, '覆蓋結算紀錄？', {
           confirmButtonText: '覆蓋',
           cancelButtonText: '先不要',
           confirmButtonClass: 'el-button--danger',
@@ -349,7 +353,7 @@ async function saveSnapshot() {
       } catch {
         return
       }
-      await createSnapshot(props.campusKey, { ...body, overwrite: true })
+      await createSnapshot(campusKey, { ...body, overwrite: true })
     }
     ElMessage.success('已存成結算紀錄')
     await load({ keep: true })
@@ -399,7 +403,7 @@ defineExpose({ reload: () => load({ keep: true }) })
     </section>
     <section v-if="roster" class="roster-tab__card roster-tab__stats">
       <div class="roster-tab__head"><h3>缺額統計</h3></div>
-      <GapTable :roster="roster" :can-write="canWrite" :discard="discardDrafts" @change-as-of="changeAsOf" @save-next-target="saveNextTarget" @save-tier="saveTier" @snapshot="saveSnapshot" />
+      <GapTable :roster="roster" :can-write="canWrite" :busy="loading" :discard="discardDrafts" @change-as-of="changeAsOf" @save-next-target="saveNextTarget" @save-tier="saveTier" @snapshot="saveSnapshot" />
       <SnapshotList :snapshots="roster.snapshots" />
     </section>
     <template v-if="roster">

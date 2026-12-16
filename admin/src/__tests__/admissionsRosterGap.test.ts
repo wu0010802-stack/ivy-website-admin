@@ -189,6 +189,44 @@ describe('分頁整合', () => {
     expect(post).toHaveBeenNthCalledWith(2, `${ROOT}/snapshots?campus_key=yihua`, { school_year: 115, as_of: '2026-11-15', overwrite: true })
   })
 
+  // 2026-12-16 Codex 查核第 05 項：在義華按存檔，「已有紀錄」的回應晚到、這時已切到明華，按覆蓋卻改到明華的紀錄。
+  it('存結算紀錄途中換校：覆蓋提示寫出原校與日期，覆蓋仍送回原校', async () => {
+    const { wrapper } = await mountTab()
+    let conflict: (err: unknown) => void = () => {}
+    const post = vi.spyOn(api, 'post')
+      .mockImplementationOnce((() => new Promise((_, reject) => { conflict = reject })) as never)
+      .mockResolvedValueOnce({} as never)
+    const confirm = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as never)
+    await button(wrapper, '存成結算紀錄').trigger('click')
+    await wrapper.setProps({ campusKey: 'minghua' })
+    await flushPromises()
+    conflict(new ApiError(409, { code: 'ROSTER_SNAPSHOT_EXISTS', message: '這一天已經有結算紀錄' }))
+    await flushPromises()
+    expect(String(confirm.mock.calls[0]![0])).toContain('義華 11/15')
+    expect(post).toHaveBeenNthCalledWith(2, `${ROOT}/snapshots?campus_key=yihua`, { school_year: 115, as_of: '2026-11-15', overwrite: true })
+  })
+
+  // 第 06 項：日期框已改、新日期的數字還在讀，這時按存檔會用上一份的日期存。讀完之前停用存檔。
+  it('改統計日期還在讀：存結算紀錄停用，讀完才存新日期', async () => {
+    const { wrapper, get } = await mountTab()
+    let loaded: (value: unknown) => void = () => {}
+    get.mockImplementation(((path: string) => (path.startsWith(ROOT) ? new Promise((resolve) => { loaded = resolve }) : Promise.resolve([]))) as never)
+    const post = vi.spyOn(api, 'post').mockResolvedValue({} as never)
+    await wrapper.get('input[type="date"]').setValue('2026-09-15')
+    await flushPromises()
+    expect(wrapper.get('.roster-asof__save').attributes('disabled')).toBeDefined()
+    await button(wrapper, '存成結算紀錄').trigger('click')
+    await flushPromises()
+    expect(post).not.toHaveBeenCalled()
+
+    loaded(data({ as_of: '2026-09-15' }))
+    await flushPromises()
+    expect(wrapper.get('.roster-asof__save').attributes('disabled')).toBeUndefined()
+    await button(wrapper, '存成結算紀錄').trigger('click')
+    await flushPromises()
+    expect(post).toHaveBeenCalledWith(`${ROOT}/snapshots?campus_key=yihua`, { school_year: 115, as_of: '2026-09-15', overwrite: false })
+  })
+
   it('覆蓋時按先不要：不重送', async () => {
     const { wrapper } = await mountTab()
     const post = vi.spyOn(api, 'post').mockRejectedValue(new ApiError(409, { code: 'ROSTER_SNAPSHOT_EXISTS' }))
