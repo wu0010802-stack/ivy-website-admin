@@ -14,6 +14,23 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
 - 後台：<https://www.ivykidschool.com/admin/>
 - Railway 網址：<https://web-production-04caa.up.railway.app/>（部署 smoke 與過渡期使用，robots 全擋；轉址與收尾見 `docs/website-admin/migration-checklist.md`「切換後待辦」）
 
+## 2026-12-16 Codex 後台查核：批次標記、休假日、結算紀錄四項（PR #181，main `402860e2`；已部署）
+
+內容見根目錄 README 同日段落。另 7 項只開 issue（#174–#180），沒改程式。
+
+使用者說「PR #181 要合併進 main」。開 PR 後 #172 先上線，兩邊 README 頂部衝突，PR 的 CI 沒有觸發；把 main 併回分支（`188c0c1d`）後，PR 的 CI（[run 49821300769](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/49821300769)）全綠，以 merge commit 合併成 `402860e2`。main 的 CI 與部署（[run 49826609544](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/49826609544)）全綠。沒有 migration，不需先備份正式庫。
+
+- **推之前**：
+  - admin：`npm run typecheck` 過；全套 225 檔 4097 項通過（1 項條件式略過）；併回 main 後改到的 5 個測試檔 98 項全過。
+  - 後端：和場次、休假、停課相關的 44 個測試檔 1164 項通過（獨立測試庫）；ruff 通過。
+  - `npm run contract:check` 一致。
+  - 正式庫唯讀查詢（使用者用 `!` 跑）：未來沒有休假日仍開放的場次，也沒有同時段兩場開放。
+- **正式站唯讀檢查**（只發 GET）：
+  - `/release.json` 的 base_commit 是 `402860e20414682d5ad0dc2dbcddbe557a096419`，snapshot `001e52699239…`。
+  - 首頁、`/api/website/v1/health`、`https://admin.ivykidschool.com/admin/login` 都回 200。
+  - 後台 `notify-*.js` 有「這天設了整天休假，請先取消休假」；`RosterTab-*.js` 有「已經有結算紀錄，要用現在算出來的數字覆蓋嗎」。
+- **沒驗證**：登入後的畫面沒在正式站看；後端 `SLOT_DAY_OFF` 要登入才打得到，只靠測試驗證。
+
 ## 2026-12-16 成效統計與參觀預約：四個會讓人看錯的標示＋兩個 CI 修正（PR #172，main `ad567cc9`；已部署）
 
 內容見根目錄 README 同日段落。
