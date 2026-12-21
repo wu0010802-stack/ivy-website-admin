@@ -110,7 +110,7 @@ export default defineNuxtConfig({
       // styles.css，不再另載一支阻塞渲染的 brand-fonts.css。只預載首屏
       // 一定會用到的小檔：LINE Seed TW 首屏 critical 分片（Bold 約 14 KB；
       // scripts/subset-critical-fonts.py 產生，URL 取自 font-manifest.json 的
-      // preload。ExtraBold 目前沒有首屏文字，不預載）與兩個品牌子集（woff2 合計 11 KB，2026-10-20 前是 woff 14 KB）；
+      // preload；ExtraBold 的 critical 約 12 KB 也預載，首頁標語的關鍵字 .hero-key 是 800，2026-12-21）與兩個品牌子集（woff2 合計 11 KB，2026-10-20 前是 woff 14 KB）；
       // 其餘 unicode-range 分片（font-subsets.css 與執行時才掛上的 lineseed-extended-*.css，
       // 見 plugins/title-font-slices.client.ts）等頁面用到那些字才下載，不跟 LCP 圖片搶手機頻寬。
       link: [

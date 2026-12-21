@@ -15,6 +15,7 @@ const inlineCss = readText('../app/assets/css/font-subsets.css')
 const extendedCss = publicFile(fontManifest.stylesheet.src).toString('utf8')
 const codepointsOf = (text: string) => [...text].map((char) => char.codePointAt(0)!)
 const siteChars = new Set(codepointsOf(readText('../../scripts/data/lineseed-site-chars.txt').replace(/\s/g, '')))
+const firstScreen = JSON.parse(readText('../app/generated/first-screen-chars.json')) as { union: string, extraBoldUnion: string }
 const pageChars = (JSON.parse(readText('../app/generated/page-font-chars.json')) as { pages: Record<string, { bold: string, extraBold: string }> }).pages
 // 依頁面分組後每頁最多要下載的 LINE Seed（Bold＋ExtraBold）：2026-10-05 重切時最多的是 /anniversary 72 KB；
 // 依字頻切的舊版 /anniversary 要 525 KB、/about 387 KB
@@ -76,8 +77,14 @@ describe('LINE Seed TW 完整字型分片', () => {
     expect(total).toBeLessThanOrEqual(PRELOAD_BUDGET)
   })
 
-  it('官網既有用字仍由 inline 的 font-subsets.css 宣告，只有首屏字重在 inline', () => {
-    expect(new Set(inlineFaces.map((face) => face.weight))).toEqual(new Set([700]))
+  it('官網既有用字仍由 inline 的 font-subsets.css 宣告；ExtraBold 只有首屏 critical 一條在 inline', () => {
+    // 首頁標語的關鍵字（.studio-hero .hero-key）是 ExtraBold：critical 不在 inline 的話要等 hydration 後才有宣告，
+    // 首屏那個字會先用 Bold 合成、再換字跳一下（2026-12-21 正式站實測寬度 197.3 → 189.5 px）。
+    const extraBold = inlineFaces.filter((face) => face.weight === 800)
+    expect(extraBold.map((face) => face.src)).toEqual([fontManifest.weights['800'].critical.src])
+    expect(fontManifest.preload).toContain(extraBold[0]!.src)
+    for (const cp of codepointsOf(firstScreen.extraBoldUnion)) expect(extraBold[0]!.codepoints, String.fromCodePoint(cp)).toContain(cp)
+    expect(new Set(inlineFaces.map((face) => face.weight))).toEqual(new Set([700, 800]))
     const inline = new Set(inlineFaces.flatMap((face) => face.codepoints))
     for (const cp of siteChars) expect(inline.has(cp)).toBe(true)
     expect(extendedFaces.length).toBeGreaterThan(inlineFaces.length)
