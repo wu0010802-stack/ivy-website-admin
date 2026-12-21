@@ -14,6 +14,21 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
 - 後台：<https://www.ivykidschool.com/admin/>
 - Railway 網址：<https://web-production-04caa.up.railway.app/>（部署 smoke 與過渡期使用，robots 全擋；轉址與收尾見 `docs/website-admin/migration-checklist.md`「切換後待辦」）
 
+## 2026-12-21 優化盤點第一批：首屏關鍵字字型、後端測試分組、vite 重大公告、Actions 釘版測試（PR #187，main `ae6ee789`；已部署）
+
+內容見根目錄 README 同日段落。
+
+使用者問「哪裡可以優化」，看完盤點說先做前四項，之後說「幫我合併進 main 並部署」（中途提到 staging，但這個專案只有 main → 正式站一條部署路，沒有 staging 環境）。PR 的 CI（[run 50750713619](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/50750713619)）全綠，以 merge commit 合併成 `ae6ee789`。main 的 CI 與部署（[run 50753080549](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/50753080549)）全綠。沒有 migration，不需先備份正式庫。
+
+- **推之前**：後端全套 6322 通過（唯一失敗是 sparse worktree 沒簽出 `docs/`，補上後過）、新分組第 1 組 2108 通過；web `typecheck` 過、單元測試 2642 通過；`deploy/tests` 48 通過。
+- **部署流程變快**：從 run 開始到部署完成 13 分 22 秒 → 11 分 31 秒；開始部署的時間點 9 分 32 秒 → 7 分 56 秒。後端三組 job 9:27／5:55／6:30 → 6:49／6:05／7:52（pytest 300／400／280 秒，同一份分組在 CI 上的耗時會浮動）。現在部署前等的最長兩段是後端第 3 組 7:52 和 Frontend (admin) 7:37，兩者差不多，再要快就得兩邊一起處理。
+- **正式站唯讀檢查**（只發 GET；統計、錯誤回報與第三方請求在瀏覽器裡擋掉）：
+  - `/release.json` 的 base_commit 是 `ae6ee78980dc01f900db098aa72fd33b47ffd920`，snapshot `9ab339fbae30…`。
+  - 首頁、`/about`、`/api/website/v1/health`、`https://admin.ivykidschool.com/admin/login` 都回 200。
+  - 首頁 HTML 預載 `lineseed-bd-critical-a28861d5c159.woff2` 與 `lineseed-eb-critical-f527370fe2d8.woff2`，inline CSS 有 800 的 critical 宣告。
+  - 無頭 Chrome（本機網路、無快取）桌機 1440 與手機 390 各三輪：關鍵字換成 800 的時間點都落在首次繪製前後一個取樣間隔（50 ms）內（首次繪製 384–1708 ms）。修正前同一支腳本量到首次繪製後約 0.6 秒才換（約 0.8 秒時寬度 197.3 → 189.5 px）。
+- **沒驗證**：慢速手機網路與 iOS Safari 實機（`font-display:swap`，字型比首次繪製晚到時仍會換一下）；Dependabot #185、#186 還要 rebase 到新 main 才會轉綠。
+
 ## 2026-12-16 Codex 後台查核：批次標記、休假日、結算紀錄四項（PR #181，main `402860e2`；已部署）
 
 內容見根目錄 README 同日段落。另 7 項只開 issue（#174–#180），沒改程式。
