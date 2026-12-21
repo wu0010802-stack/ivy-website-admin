@@ -1,18 +1,19 @@
 {
   "generatedFrom": "http://127.0.0.1:3100",
   "viewports": {
-    "lh-mobile/": "在常春藤，每一天都有新發現。",
-    "lh-mobile/visit": "",
-    "iphone/": "在常春藤，每一天都有新發現。",
-    "iphone/visit": "",
-    "small/": "在常春藤，每一天都有新發現。",
-    "small/visit": "",
-    "lh-desktop/": "在常春藤，每一天都有新發現。關於",
-    "lh-desktop/visit": "",
-    "desktop/": "在常春藤，每一天都有新發現。關於",
-    "desktop/visit": "",
-    "tablet/": "在常春藤，每一天都有新發現。",
-    "tablet/visit": ""
+    "lh-mobile/": "在常春藤每一天都有",
+    "lh-mobile/visit": "預約參觀帶著好奇來校園走想先認識哪所？義華明崇德國際",
+    "iphone/": "在常春藤每一天都有",
+    "iphone/visit": "預約參觀帶著好奇來校園走想先認識哪所？義華明崇德國際",
+    "small/": "在常春藤每一天都有",
+    "small/visit": "預約參觀帶著好奇來校園走想先認識哪所？義華明崇德",
+    "lh-desktop/": "在常春藤每一天都有關於",
+    "lh-desktop/visit": "預約參觀帶著好奇來校園走想先認識哪所？",
+    "desktop/": "在常春藤每一天都有關於",
+    "desktop/visit": "預約參觀帶著好奇來校園走想先認識哪所？",
+    "tablet/": "在常春藤每一天都有",
+    "tablet/visit": "預約參觀帶著好奇來校園走想先認識哪所？"
   },
-  "union": "。一上下仁來們國園在天始子孩崇常從德成我探新於日明春有松校武段每現發的索義華藤見認識走路進遇都長開關際鳥，"
+  "union": "一來先參哪國園在天奇好崇帶常德想所於明春有校每約義華著藤觀認識走都關際預？",
+  "extraBoldUnion": "新現發"
 }

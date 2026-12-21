@@ -1,3 +1,16 @@
+## 2026-12-21 優化盤點第一批：首屏關鍵字不再換字、後端測試分組平均、Dependabot 升版不再必紅（分支 `chore/ci-font-20261221`，尚未部署）
+
+使用者問「哪裡可以優化」，對 `origin/main` cd9d1679 盤點後挑前四項先做。
+
+- **vite 重大公告擋住部署**：web 的 vite 8.3.4 中了 12-16 發布的 GHSA-p4f5-76q4-ffq7（8.3.7 起修掉，公告沒撤回），main 下一次 push 會紅在 `npm audit` 閘門。帶進 Dependabot #182 的提交（升到 8.3.8）。
+- **首頁標語的關鍵字會跳一下**：`.studio-hero .hero-key` 從 09-30 起是 ExtraBold 800，但首屏用字量測檔停在 09-22，ExtraBold 沒有任何 inline 宣告，要等 hydration 後掛上 `lineseed-extended-*.css` 才換成真的 800。正式站實測約 0.8 秒時關鍵字寬度 197.3 → 189.5 px。
+  - 重跑 `scripts/first-screen-chars.cjs`（量到 ExtraBold「新發現」三字）與 `scripts/subset-critical-fonts.py`。critical 用字跟著現在的首屏更新（53 → 42 字），所以分片全部重切、檔名雜湊全換。
+  - 腳本改成 ExtraBold 只 inline＋預載 critical 一條；page、site 分片照舊留在 extended（全部 inline 的話每頁 inline CSS 會從 8.3 KB 變 16.0 KB）。現在 inline 8.6 KB，預載兩個 critical 合計 24.1 KB（原本一個 13.9 KB，測試的預算是 27.9 KB）。
+  - 本機正式建置實測：桌機 1440 與手機 390 從第一個取樣點起關鍵字寬度就固定，不再變動。
+- **後端測試三組不平均**：12-16 main 三組是 2610／1537／2177 個測試、pytest 474／274／325 秒，第 1 組是部署前要等的最長一段。CI 上每個測試的固定成本占大宗，時間幾乎跟測試數成正比，所以只重產耗時檔沒用（預設演算法照收集順序切連續三段，重產後反而是 2588／1153／2616 個）。改用 `--splitting-algorithm least_duration`（組內仍照收集順序跑）並重產 `backend/.test_durations`：三組 2117／2118／2122 個、本機各約 321 秒。CI 上實際省多少要等第一次跑才知道，依每個測試 0.15–0.18 秒估，第 1 組約少 1.5–2 分鐘。
+- **Dependabot 升 GitHub Actions 必紅**：`tests/test_uptime_check.py` 把 `actions/checkout` 的完整 SHA 寫死，改成只驗「用 40 碼 SHA 釘版並註明版本」，兩支 workflow 用同一個 SHA 的檢查保留。
+- 驗證：後端全套 6322 通過（唯一失敗是 sparse worktree 沒簽出 `docs/`，補上後通過）、新分組的第 1 組 2108 通過、web 單元測試 2642 通過、typecheck、`deploy/tests` 48 通過。E2E 與 admin 測試沒跑（沒動到）。
+
 ## 2026-12-16 Codex 後台查核：修 4 項時序與休假漏洞（PR #181，已部署 main `402860e2`，紀錄見 `deploy/README.md`）
 
 使用者貼來 Codex 的後台查核報告（11 項），要求「檢視」後再要求「修那四項並開 issue」。11 項對照 `origin/main` 772d1eea 讀碼都屬實，照「頻率×嚴重 ≥5 才修」只修下面 4 項，其餘 7 項開 GitHub issue（#174–#180）。每一項都先寫會失敗的測試再修。正式庫唯讀查詢：未來沒有休假日仍開放的場次，也沒有同時段兩場開放，所以第 03 項還沒真的發生過。
