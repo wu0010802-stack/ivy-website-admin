@@ -9,13 +9,14 @@ from sqlalchemy.orm import aliased
 
 from app.booking import exclusion, pending_kinds, slot_service
 from app.booking.attention import needs_attention_condition
-from app.booking.models import BookingConfig, BookingMode, OutboxMessage, OutboxStatus, VisitRequest, VisitRequestStatus, VisitSlot
+from app.booking.models import BookingConfig, BookingMode, OutboxMessage, VisitRequest, VisitRequestStatus, VisitSlot
 from app.campuses.models import Campus
 from app.common.timezones import today_local
 from app.content.models import ContentItem, ContentRevision, PublishJob
 from app.content.publish_jobs import unresolved_condition
 from app.content.registry import CONTENT_KIND_REGISTRY, HQ_MANAGED_KINDS
 from app.media.models import MediaAsset, MediaStatus
+from app.workers import lease_service
 
 # 今天的名單列哪些狀態：已確認、已到場、未到場；已取消不列。
 _TODAY_STATUSES = (
@@ -201,7 +202,7 @@ async def get_dashboard_summary(
         select(func.count())
         .select_from(OutboxMessage)
         .join(VisitRequest, OutboxMessage.visit_request_id == VisitRequest.id)
-        .where(OutboxMessage.status == OutboxStatus.FAILED.value),
+        .where(lease_service.undelivered_condition()),
         VisitRequest.campus_key,
     )
     failed_notifications = (await db.execute(failed_notifications_stmt)).scalar_one()

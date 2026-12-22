@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter, type LocationQuery } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Download, Filter, Plus, Search } from '@element-plus/icons-vue'
+import { ChatLineSquare, Download, Filter, Plus, Search } from '@element-plus/icons-vue'
 import { api } from '../api/client'
 import { apiErrorMessage } from '../api/errors'
 import type { RecruitmentVisit, VisitRequestDetailOut } from '../api/types'
@@ -26,6 +26,7 @@ import { csvFilename } from '../utils/csv'
 import { groupVisitsByDay, nextInList, taipeiDay, type DayBucket, type DayGroup } from '../utils/visitSchedule'
 import PageHeader from '../components/PageHeader.vue'
 import CampusSelect from '../components/CampusSelect.vue'
+import SavedViews from '../components/SavedViews.vue'
 import VisitListRow from '../components/visit/VisitListRow.vue'
 import VisitPreviewPanel from '../components/visit/VisitPreviewPanel.vue'
 import { lazyComponent } from '../composables/lazyComponent'
@@ -42,6 +43,8 @@ const { can } = usePermissions()
 // 補登要能處理案件（booking.handle，含櫃台）；匯出個資要總管理者另外授權。
 const canHandle = computed(() => can('booking.handle'))
 const canExport = computed(() => can('booking.export'))
+// 聯絡片語（2026-11-29 從側欄「系統」搬來）：總管理者維護、聯絡紀錄輸入框上方用的那組片語。
+const canManagePhrases = computed(() => can('contact_phrases.manage'))
 const manualOpen = ref(false)
 const openRequests = useOpenRequestsStore()
 
@@ -168,6 +171,19 @@ function clearFilters() {
   createdRange.value = null
   attentionOnly.value = false
   hideExcluded.value = false
+}
+
+// 常用篩選（2026-11-27）：存的就是網址上那一包條件（含頁籤與排序），不含搜尋字與頁數。
+const viewSnapshot = computed<Record<string, string>>(() => {
+  const { search: _search, page: _page, ...rest } = listStateQuery({ ...listState.value, q: '', page: 1 })
+  return rest
+})
+function applyView(snapshot: Record<string, string>) {
+  searchLater.cancel()
+  applyQuery(snapshot)
+  // applyQuery 會把這筆瀏覽歷程記著的搜尋字帶回來；套用常用篩選是換一批，搜尋字清掉。
+  search.value = ''
+  page.value = 1
 }
 
 // 頁籤上的數字（GET view-counts，套用頁籤以外的條件）：接下來寫全部件數；時間已過只寫還沒標記到場的，
@@ -401,7 +417,9 @@ const batchMode = computed(() => canHandle.value && attendanceOnly.value)
 const selected = ref<VisitRequestDetailOut[]>([])
 const batch = ref<{ done: number; total: number; kind: BatchMarkKind } | null>(null)
 const batchFailures = ref<BatchFailure[]>([])
-const attendanceLocked = computed(() => Boolean(attendanceBusy.value) || batch.value !== null)
+// 換校、翻頁、改條件後新清單讀完之前也鎖住（2026-12-16）：舊清單被骨架蓋住但還在 requests 裡，
+// 這時全選、按批次鈕，確認後送出的會是上一校／上一頁的案件。
+const attendanceLocked = computed(() => Boolean(attendanceBusy.value) || batch.value !== null || loading.value)
 const canSelect = (row: VisitRequestDetailOut) => !attendanceLocked.value && showAttendance(row)
 const isSelected = (row: VisitRequestDetailOut) => selected.value.some(item => item.id === row.id)
 const selectableRows = computed(() => requests.value.filter(canSelect))
@@ -414,6 +432,7 @@ function toggleSelected(row: VisitRequestDetailOut, on: boolean) {
   selected.value = on ? [...selected.value, row] : selected.value.filter(item => item.id !== row.id)
 }
 watch(requests, () => { selected.value = [] })
+watch(loading, (on) => { if (on) selected.value = [] })
 watch(attendanceOnly, () => { batchFailures.value = [] })
 
 // 已到場、沒來共用一份勾選與流程：先確認，依序送出，失敗留在清單上方，最後重讀列表。
@@ -582,6 +601,8 @@ onMounted(() => {
     <PageHeader lead="每一筆參觀預約；需要時改場次、標記到場或取消。" more="家長在官網選好場次送出，就是預約成功，不用再確認。電話、LINE 或現場約的，用「補登案件」記下來。">
       <template #actions>
         <el-button v-if="canHandle" type="primary" :icon="Plus" @click="manualOpen = true">補登案件</el-button>
+        <!-- 排在匯出前面：匯出範圍那行小字靠右、要落在「匯出 CSV」正下方。 -->
+        <el-button v-if="canManagePhrases" :icon="ChatLineSquare" @click="router.push('/contact-phrases')">聯絡片語</el-button>
         <el-button v-if="canExport" :icon="Download" aria-describedby="export-scope" :loading="exporting" @click="exportCsv">匯出 CSV</el-button>
         <span v-if="canExport" id="export-scope" class="export-scope hint">{{ exportScope }}</span>
       </template>
@@ -605,6 +626,7 @@ onMounted(() => {
       <button type="button" class="more-filters" :aria-expanded="moreFiltersOpen" aria-controls="requests-more-filters" @click="moreFiltersOpen = !moreFiltersOpen">
         <el-icon aria-hidden="true"><Filter /></el-icon>更多篩選<span v-if="moreFilterCount" class="filter-count num">{{ moreFilterCount }}</span>
       </button>
+      <SavedViews scope="visit-requests" :current="viewSnapshot" @apply="applyView" />
       <el-button v-if="hasFilters" text class="clear-filters" @click="clearFilters">清除篩選</el-button>
       <div id="requests-more-filters" class="requests-filters__more">
         <div v-if="!multiCampus" class="filter-field">

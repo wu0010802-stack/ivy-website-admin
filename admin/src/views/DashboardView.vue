@@ -7,7 +7,7 @@ import { notifyError } from '../composables/notify'
 import { confirmAttendance, submitAttendance, type AttendanceKind } from '../composables/visitAttendance'
 import { ARRIVAL_FORM_CANCEL_TEXT, useArrivalAdmissionsForm } from '../composables/useArrivalAdmissionsForm'
 import { lazyComponent } from '../composables/lazyComponent'
-import { BOOKING_MODE_LABELS, attentionListPath, campusLabel, campusLabels, contentEditorPath, contentItemLabel, formatTime } from '../api/labels'
+import { BOOKING_MODE_LABELS, CAMPUS_LABELS, attentionListPath, campusLabel, campusLabels, contentEditorPath, contentItemLabel, formatTime } from '../api/labels'
 import { usePermissions } from '../composables/usePermissions'
 import { canOpenPath } from '../router/nav'
 import { useAuthStore } from '../stores/auth'
@@ -252,17 +252,31 @@ const todayGroups = computed(() => {
   ]
   return groups.filter((group) => group.rows.length > 0)
 })
-// 摘要句：「義華 2 組、明華 1 組，1 組結束了還沒標記」。沒有名單（沒有案件讀取權）只寫總數。
-const todaySummary = computed(() => {
-  const s = summary.value
-  if (!s) return ''
-  const list = s.today_visit_list ?? []
-  if (list.length === 0) return s.today_visits > 0 ? `${s.today_visits} 組` : '今天沒有參觀。'
+// 摘要句：「義華 2 組、明華 1 組，1 組結束了還沒標記」，只在有名單時寫（2026-11-26）：
+// 沒有參觀、或沒有案件讀取權只拿到總數時，下面的空狀態已經寫了同一句，不重複。
+// 「N 組結束了還沒標記」是要動手的那一段，另外加粗上色。
+const todayList = computed(() => summary.value?.today_visit_list ?? [])
+// 各校照固定的五校順序排（義華、明華、崇德、國際、仁武），不跟著今天誰先來變動；
+// 兩校以上先寫總數「共 8 組：」（2026-11-26 第二輪）。
+const CAMPUS_ORDER = Object.keys(CAMPUS_LABELS)
+const campusRank = (key: string) => {
+  const index = CAMPUS_ORDER.indexOf(key)
+  return index < 0 ? CAMPUS_ORDER.length : index
+}
+const todayCampusCounts = computed(() => {
   const byCampus = new Map<string, number>()
-  for (const visit of list) byCampus.set(visit.campus_key, (byCampus.get(visit.campus_key) ?? 0) + 1)
-  const parts = [...byCampus].map(([key, count]) => `${campusLabel(key)} ${count} 組`).join('、')
-  const unmarked = list.filter((visit) => visitPhase(visit) === 'ended').length
-  return unmarked > 0 ? `${parts}，${unmarked} 組結束了還沒標記` : parts
+  for (const visit of todayList.value) byCampus.set(visit.campus_key, (byCampus.get(visit.campus_key) ?? 0) + 1)
+  return [...byCampus].sort((a, b) => campusRank(a[0]) - campusRank(b[0]))
+})
+const todayByCampus = computed(() => todayCampusCounts.value.map(([key, count]) => `${campusLabel(key)} ${count} 組`).join('、'))
+const todayTotalLead = computed(() => (todayCampusCounts.value.length > 1 ? `共 ${todayList.value.length} 組：` : ''))
+const todayUnmarked = computed(() => todayList.value.filter((visit) => visitPhase(visit) === 'ended').length)
+// 「現在」線（2026-11-26）：畫在第一組還沒開始的參觀前面；前面要有已經開始的、後面要有還沒開始的，
+// 線才有意義（全部還沒開始或全部開始了就不畫）。場次時間與現在都是台北的「HH:MM」，比字串即可。
+const nowLineBefore = computed(() => {
+  const list = todayList.value
+  const next = list.findIndex((visit) => formatTime(visit.start_time) > nowClock.value)
+  return next > 0 ? list[next]!.id : null
 })
 
 // 今天的名單直接標記到場（2026-10-05 第九輪）：場次開始後（進行中、已結束）才出現，同案件列表；
@@ -326,6 +340,9 @@ function weekModeText(row: WeekCampus): string {
   if (row.mode === 'paused') return '未開放'
   return BOOKING_MODE_LABELS[row.mode]?.replace(/（.*）$/, '').replace(/官方帳號|洽詢|預約網站/, '') || row.mode
 }
+// 各校預約方式的入口字：暫停的校是「開放」；電話、LINE 這類已經開放、只是不是選場次的校，
+// 原本也寫「開放」，像是還沒開（2026-11-26 改成「設定」）。
+const weekBookingLinkText = (row: WeekCampus) => (row.mode === 'paused' ? '開放' : '設定')
 const openableContent = <T extends { kind: string; campus_key: string | null }>(rows: T[] | undefined): T[] =>
   canEditContent.value ? (rows ?? []).filter((row) => canOpen(contentEditorPath(row.kind, row.campus_key))) : []
 const pendingPublishItems = computed(() => openableContent(summary.value?.pending_publish_items))
@@ -340,6 +357,15 @@ const pendingPublishCount = computed(() => {
   return s.pending_publish_kinds ? pendingPublishKinds.value.length : s.pending_publish
 })
 const mediaIssues = computed(() => openableContent(summary.value?.content_media_issues))
+// 草稿尚未公開是要處理裡最不急、也最容易變長的一項（每個內容項一列，後端依儲存時間新到舊排）。
+// 超過 4 項時先列最近存的 3 項，其餘按「顯示全部」才展開（2026-11-26 第二輪）：
+// 不然十幾列草稿會把系統提醒與本週五校推到兩三屏之外。只多 1 項時直接全列，不為了藏一列多一顆鈕。
+const DRAFTS_SHOWN = 3
+const draftsExpanded = ref(false)
+const draftsCollapsible = computed(() => pendingPublishItems.value.length > DRAFTS_SHOWN + 1)
+const shownPendingPublish = computed(() =>
+  draftsCollapsible.value && !draftsExpanded.value ? pendingPublishItems.value.slice(0, DRAFTS_SHOWN) : pendingPublishItems.value,
+)
 const failedJobs = computed(() => openableContent(summary.value?.failed_publish_jobs))
 const visibleReviews = computed(() => openableContent(reviews.value))
 
@@ -360,7 +386,7 @@ function mediaIssueText(issue: MediaIssue): string {
   const parts: string[] = []
   if (issue.missing) parts.push(`${issue.missing} 個已刪除`)
   if (issue.not_ready) parts.push(`${issue.not_ready} 個還沒處理好`)
-  return `${issue.live ? '官網上' : '草稿'}${parts.join('、')}`
+  return `${issue.live ? '官網上' : '草稿'} ${parts.join('、')}`
 }
 
 // 不寫版本號（第四輪文案）：園方只要知道有沒有發布過、什麼時候存的。
@@ -385,33 +411,45 @@ function taskAria(key: string) {
 
 const systemAttention = computed(() => summary.value?.system_attention ?? 0)
 
-const hasTodo = computed(() => {
+// 要處理分三組（2026-11-26）：參觀預約、官網內容、系統。總管理者同時看到好幾類時，
+// 十來項混在一起分不出哪些是櫃台的事、哪些是內容的事；只有一組時不寫組名。
+const visitTodo = computed(() => {
   const s = summary.value
   if (!s) return false
   return (
-    (myNotices.value > 0 && canOpen('/releases')) ||
     needsAttention.value > 0 ||
     s.pending_follow_up > 0 ||
     awaitingAttendance.value > 0 ||
-    pendingPublishCount.value > 0 ||
-    visibleReviews.value.length > 0 ||
-    reviewsFailed.value ||
-    s.failed_notifications > 0 ||
-    systemAttention.value > 0 ||
-    mediaIssues.value.length > 0 ||
-    failedJobs.value.length > 0 ||
     campusesWithoutBooking.value.length > 0 ||
     slotsWithoutOpenings.value.length > 0
   )
 })
+const contentTodo = computed(() =>
+  failedJobs.value.length > 0 ||
+  reviewsFailed.value ||
+  visibleReviews.value.length > 0 ||
+  mediaIssues.value.length > 0 ||
+  (myNotices.value > 0 && canOpen('/releases')) ||
+  pendingPublishCount.value > 0,
+)
+const systemTodo = computed(() => systemAttention.value > 0 || (summary.value?.failed_notifications ?? 0) > 0)
+const taskGroupLabels = computed(() => [visitTodo.value, contentTodo.value, systemTodo.value].filter(Boolean).length > 1)
+const hasTodo = computed(() => visitTodo.value || contentTodo.value || systemTodo.value)
 </script>
 
 <template>
   <div class="page dashboard" :aria-busy="loading">
     <div class="dash__intro">
       <div>
-        <div class="dash__head"><h2 id="today-title" ref="todayHeading" class="dash__title" tabindex="-1">今天的參觀</h2><span class="dash__date">{{ todayLabel }}</span></div>
-        <p v-if="summary" class="dash__sum">{{ todaySummary }}</p>
+        <div class="dash__head">
+          <h2 id="today-title" ref="todayHeading" class="dash__title" tabindex="-1">今天的參觀</h2><span class="dash__date">{{ todayLabel }}</span>
+          <!-- 更新時間與重新整理管的是整頁（今天的名單也會重讀），2026-11-26 從「要處理」標題列搬到日期旁。 -->
+          <span v-if="summary && loadedAt !== null" class="dash__updated">
+            <span class="hint" :class="{ 'is-failed': refreshFailed }">{{ refreshFailed ? `沒有更新成功，仍是 ${updatedLabel} 的資料` : `更新於 ${updatedLabel}` }}</span>
+            <el-button link type="primary" size="small" :loading="refreshing" @click="load({ quiet: true })">重新整理</el-button>
+          </span>
+        </div>
+        <p v-if="todayList.length" class="dash__sum">{{ todayTotalLead }}{{ todayByCampus }}<template v-if="todayUnmarked">，<strong class="dash__sum-alert">{{ todayUnmarked }} 組結束了還沒標記</strong></template></p>
       </div>
       <router-link class="dash__primary" :to="primary.to">{{ primary.label }}<span v-if="primary.count" class="dash__primary-count num">{{ primary.count }}<span class="visually-hidden"> 件</span></span> <span aria-hidden="true">→</span></router-link>
     </div>
@@ -419,14 +457,15 @@ const hasTodo = computed(() => {
       <el-button @click="load()">重新載入</el-button>
     </el-alert>
     <el-skeleton v-else-if="loading" animated :rows="6" />
-    <template v-else-if="summary">
-      <div class="dash__board">
-        <div class="dash__main">
-          <section class="dash__today" aria-labelledby="today-title">
-            <ol v-if="summary.today_visit_list?.length" class="panel today">
-              <template v-for="group in todayGroups" :key="group.key">
-                <li class="today__group" aria-hidden="true">{{ group.label }}</li>
-                <li v-for="visit in group.rows" :key="visit.id" class="today__row" :class="visitPhase(visit) && `is-${visitPhase(visit)}`">
+    <div v-else-if="summary" class="dash__board">
+      <div class="dash__main">
+        <section class="dash__today" aria-labelledby="today-title">
+          <ol v-if="todayList.length" class="panel today">
+            <template v-for="group in todayGroups" :key="group.key">
+              <li class="today__group" aria-hidden="true">{{ group.label }}</li>
+              <template v-for="visit in group.rows" :key="visit.id">
+                <li v-if="visit.id === nowLineBefore" class="today__now" aria-hidden="true"><span class="num">現在 {{ nowClock }}</span></li>
+                <li class="today__row" :class="visitPhase(visit) && `is-${visitPhase(visit)}`">
                   <div class="today__time">
                     <time class="num">{{ formatTime(visit.start_time) }}</time>
                     <span v-if="visitPhase(visit)" class="today__phase">{{ VISIT_PHASE_LABELS[visitPhase(visit) as Exclude<VisitPhase, ''>] }}</span>
@@ -445,41 +484,21 @@ const hasTodo = computed(() => {
                   </span>
                 </li>
               </template>
-            </ol>
-            <p v-else-if="summary.today_visits > 0" class="panel today__empty">今天有 {{ summary.today_visits }} 組參觀。<router-link to="/visit-requests?group=upcoming&excluded=hide">查看案件</router-link></p>
-            <p v-else class="panel today__empty">今天沒有參觀。<router-link to="/visit-requests?group=upcoming">查看接下來的案件</router-link></p>
-          </section>
-        </div>
+            </template>
+          </ol>
+          <p v-else-if="summary.today_visits > 0" class="panel today__empty">今天有 {{ summary.today_visits }} 組參觀。<router-link to="/visit-requests?group=upcoming&excluded=hide">查看案件</router-link></p>
+          <p v-else class="panel today__empty">今天沒有參觀。<router-link to="/visit-requests?group=upcoming">查看接下來的案件</router-link></p>
+        </section>
+      </div>
 
-        <aside class="dash__rail">
-          <section v-if="weekCampuses.length" class="panel dash__week" aria-labelledby="week-title">
-            <div class="panel__head"><h2 id="week-title">本週五校</h2><span class="hint">今天起 7 天</span></div>
-            <table>
-              <thead><tr><th scope="col">校區</th><th scope="col">已預約</th><th scope="col">還可約</th><th scope="col"><span class="visually-hidden">前往</span></th></tr></thead>
-              <tbody>
-                <tr v-for="row in weekCampuses" :key="row.campus_key" :class="{ 'is-off': row.mode !== 'slots' }">
-                  <th scope="row">{{ campusLabel(row.campus_key) }}</th>
-                  <td class="num">{{ row.mode === 'slots' || row.booked ? row.booked : '—' }}</td>
-                  <td :class="{ num: row.open !== null }">{{ row.open !== null ? row.open : weekModeText(row) }}</td>
-                  <td>
-                    <router-link v-if="row.mode === 'slots'" :to="`/visit-calendar?campus=${row.campus_key}`">場次</router-link>
-                    <router-link v-else-if="canOpen('/booking')" to="/booking">開放</router-link>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </section>
-
-          <section class="dash__tasks" aria-labelledby="tasks-title">
-            <div class="panel__head">
-              <h2 id="tasks-title">要處理</h2>
-              <div class="dash__updated">
-                <span class="hint" :class="{ 'is-failed': refreshFailed }">{{ refreshFailed ? `沒有更新成功，仍是 ${updatedLabel} 的資料` : `更新於 ${updatedLabel}` }}</span>
-                <el-button text size="small" :loading="refreshing" @click="load({ quiet: true })">重新整理</el-button>
-              </div>
-            </div>
-            <!-- 背景重讀（切回分頁也會發生）只把待辦區標成忙碌，不讓整頁暫時不唸。 -->
-            <div class="panel dash__task-list" :class="{ 'is-refreshing': refreshing }" :aria-busy="refreshing">
+      <!-- 要處理在本週五校前面（2026-11-26）：要動手的事先看，本週五校是參考用的小表。 -->
+      <aside class="dash__rail">
+        <section class="dash__tasks" aria-labelledby="tasks-title">
+          <div class="panel__head"><h2 id="tasks-title">要處理</h2></div>
+          <!-- 背景重讀（切回分頁也會發生）只把待辦區標成忙碌，不讓整頁暫時不唸。 -->
+          <div class="panel dash__task-list" :class="{ 'is-refreshing': refreshing }" :aria-busy="refreshing">
+            <div v-if="visitTodo" class="task-group" :role="taskGroupLabels ? 'group' : undefined" :aria-labelledby="taskGroupLabels ? 'task-group-visits' : undefined">
+              <p v-if="taskGroupLabels" id="task-group-visits" class="task-group__label">參觀預約</p>
               <router-link v-if="needsAttention > 0" class="task task--urgent" :to="`${attentionListPath()}&excluded=hide`" v-bind="taskAria('attention')">
                 <span id="task-attention-n" class="task__number">{{ needsAttention }}</span>
                 <div><h3 id="task-attention-t">場次已關閉或分校停用，家長還要來</h3><p id="task-attention-d">請聯絡家長改期或取消，避免家長照原時間到園。</p><span id="task-attention-a" class="task__action">查看</span></div>
@@ -491,10 +510,6 @@ const hasTodo = computed(() => {
               <router-link v-if="awaitingAttendance > 0" class="task" to="/visit-requests?group=past&status=confirmed&excluded=hide" v-bind="taskAria('arrival')">
                 <span id="task-arrival-n" class="task__number">{{ awaitingAttendance }}</span>
                 <div><h3 id="task-arrival-t">參觀時間過了，還沒標記到場</h3><span id="task-arrival-d" class="visually-hidden">沒標記的話，參觀預約統計的到場數字會偏低</span><span id="task-arrival-a" class="task__action">查看</span></div>
-              </router-link>
-              <router-link v-if="myNotices > 0 && canOpen('/releases')" class="task" to="/releases" v-bind="taskAria('notices')">
-                <span id="task-notices-n" class="task__number">{{ myNotices }}</span>
-                <div><h3 id="task-notices-t">有內容通知還沒看</h3><span id="task-notices-d" class="visually-hidden">送審、核准或退回，以及排程沒有發布的通知</span><span id="task-notices-a" class="task__action">查看</span></div>
               </router-link>
               <router-link v-if="campusesWithoutBooking.length && canOpen('/booking')" class="task" to="/booking" v-bind="taskAria('booking')">
                 <span id="task-booking-n" class="task__number">{{ campusesWithoutBooking.length }}</span>
@@ -509,14 +524,9 @@ const hasTodo = computed(() => {
                 <div v-if="canManageBooking"><h3 id="task-slots-t">開放選場次，但沒有可預約的場次</h3><p id="task-slots-d">{{ campusLabels(slotsWithoutOpenings) }}官網顯示「目前沒有開放的參觀場次」，家長送不出預約。請新增場次或每週開放規則。</p><span id="task-slots-a" class="task__action">設定參觀場次</span></div>
                 <div v-else><h3 id="task-slots-t">開放選場次，但沒有可預約的場次</h3><p id="task-slots-d">{{ campusLabels(slotsWithoutOpenings) }}官網顯示「目前沒有開放的參觀場次」，家長送不出預約。新增場次或每週開放規則由校區管理者處理。</p><span id="task-slots-a" class="task__action">查看參觀場次</span></div>
               </router-link>
-              <router-link v-if="summary.failed_notifications > 0" class="task" to="/notifications" v-bind="taskAria('notify')">
-                <span id="task-notify-n" class="task__number">{{ summary.failed_notifications }}</span>
-                <div><h3 id="task-notify-t">通知寄送失敗</h3><span id="task-notify-d" class="visually-hidden">自動重試後仍沒送出的 Email 或 LINE 通知</span><span id="task-notify-a" class="task__action">重新寄送</span></div>
-              </router-link>
-              <router-link v-if="systemAttention > 0" class="task task--urgent" to="/system-status" v-bind="taskAria('system')">
-                <span id="task-system-n" class="task__number">{{ systemAttention }}</span>
-                <div><h3 id="task-system-t">系統狀態有 {{ systemAttention }} 項要注意</h3><span id="task-system-d" class="visually-hidden">寄信設定、背景排程、轉檔或公開資料同步需要處理</span><span id="task-system-a" class="task__action">查看</span></div>
-              </router-link>
+            </div>
+            <div v-if="contentTodo" class="task-group" :role="taskGroupLabels ? 'group' : undefined" :aria-labelledby="taskGroupLabels ? 'task-group-content' : undefined">
+              <p v-if="taskGroupLabels" id="task-group-content" class="task-group__label">官網內容</p>
               <div v-if="failedJobs.length > 0" class="task task--urgent">
                 <span class="task__number">{{ failedJobs.length }}</span>
                 <div>
@@ -563,35 +573,75 @@ const hasTodo = computed(() => {
                   <router-link v-if="canOpen('/media')" class="task__action" to="/media">查看素材庫 <span aria-hidden="true">→</span></router-link>
                 </div>
               </div>
+              <router-link v-if="myNotices > 0 && canOpen('/releases')" class="task" to="/releases" v-bind="taskAria('notices')">
+                <span id="task-notices-n" class="task__number">{{ myNotices }}</span>
+                <div><h3 id="task-notices-t">有內容通知還沒看</h3><span id="task-notices-d" class="visually-hidden">送審、核准或退回，以及排程沒有發布的通知</span><span id="task-notices-a" class="task__action">查看</span></div>
+              </router-link>
               <div v-if="pendingPublishCount > 0" class="task">
                 <span class="task__number">{{ pendingPublishCount }}</span>
                 <div>
                   <h3>草稿尚未公開</h3>
-                  <ul v-if="pendingPublishItems.length" class="task__rows">
-                    <li v-for="item in pendingPublishItems" :key="`${item.kind}-${item.campus_key ?? ''}`">
+                  <ul v-if="pendingPublishItems.length" id="task-drafts-rows" class="task__rows">
+                    <li v-for="item in shownPendingPublish" :key="`${item.kind}-${item.campus_key ?? ''}`">
                       <router-link :to="contentEditorPath(item.kind, item.campus_key)">{{ contentItemLabel(item.kind, item.campus_key) }} <span aria-hidden="true">→</span></router-link>
                       <span>{{ pendingPublishText(item) }}</span>
                     </li>
                   </ul>
+                  <!-- 舊版 API 只有種類（沒有逐項清單）才列種類；v-else 要緊接在清單後面（2026-12-08 審查）。 -->
                   <span v-else class="task__kinds">
                     <router-link v-for="kind in pendingPublishKinds" :key="kind" :to="contentEditorPath(kind)">
                       {{ contentItemLabel(kind) }} <span aria-hidden="true">→</span>
                     </router-link>
                   </span>
+                  <el-button v-if="draftsCollapsible" class="task__more" link type="primary" size="small" :aria-expanded="draftsExpanded" aria-controls="task-drafts-rows" @click="draftsExpanded = !draftsExpanded">
+                    {{ draftsExpanded ? `只列最近 ${DRAFTS_SHOWN} 項` : `顯示全部 ${pendingPublishItems.length} 項` }}
+                  </el-button>
                 </div>
               </div>
-              <p v-if="!hasTodo && reviewsUnknown" class="dash__checking">正在讀取送審清單…</p>
-              <div v-else-if="!hasTodo" class="dash__clear"><h3>目前沒有待處理事項</h3></div>
             </div>
-          </section>
-        </aside>
-      </div>
+            <div v-if="systemTodo" class="task-group" :role="taskGroupLabels ? 'group' : undefined" :aria-labelledby="taskGroupLabels ? 'task-group-system' : undefined">
+              <p v-if="taskGroupLabels" id="task-group-system" class="task-group__label">系統</p>
+              <router-link v-if="systemAttention > 0" class="task task--urgent" to="/system-status" v-bind="taskAria('system')">
+                <span id="task-system-n" class="task__number">{{ systemAttention }}</span>
+                <div><h3 id="task-system-t">系統狀態有 {{ systemAttention }} 項要注意</h3><span id="task-system-d" class="visually-hidden">寄信設定、背景排程、轉檔、公開資料、粉專與廣告名單同步，或 Facebook 授權需要處理</span><span id="task-system-a" class="task__action">查看</span></div>
+              </router-link>
+              <router-link v-if="summary.failed_notifications > 0" class="task" to="/notifications" v-bind="taskAria('notify')">
+                <span id="task-notify-n" class="task__number">{{ summary.failed_notifications }}</span>
+                <div><h3 id="task-notify-t">通知寄送失敗</h3><span id="task-notify-d" class="visually-hidden">自動重試後仍沒送出的 Email 或 LINE 通知</span><span id="task-notify-a" class="task__action">重新寄送</span></div>
+              </router-link>
+            </div>
+            <p v-if="!hasTodo && reviewsUnknown" class="dash__checking">正在讀取送審清單…</p>
+            <div v-else-if="!hasTodo" class="dash__clear"><h3>目前沒有待處理事項</h3></div>
+          </div>
+        </section>
 
+        <section v-if="weekCampuses.length" class="panel dash__week" aria-labelledby="week-title">
+          <div class="panel__head"><h2 id="week-title">本週五校</h2><span class="hint">今天起 7 天</span></div>
+          <table>
+            <thead><tr><th scope="col">校區</th><th scope="col">已預約</th><th scope="col">還可約</th><th scope="col"><span class="visually-hidden">前往</span></th></tr></thead>
+            <tbody>
+              <tr v-for="row in weekCampuses" :key="row.campus_key" :class="{ 'is-off': row.mode !== 'slots' }">
+                <th scope="row">{{ campusLabel(row.campus_key) }}</th>
+                <td class="num">{{ row.mode === 'slots' || row.booked ? row.booked : '—' }}</td>
+                <!-- 自選場次但這 7 天已經沒有名額（2026-11-26）：0 用警示色，不必逐列比數字才看得出來。 -->
+                <td :class="{ num: row.open !== null, 'is-short': row.mode === 'slots' && row.open === 0 }">{{ row.open !== null ? row.open : weekModeText(row) }}</td>
+                <td>
+                  <router-link v-if="row.mode === 'slots'" :to="`/visit-calendar?campus=${row.campus_key}`">場次</router-link>
+                  <router-link v-else-if="canOpen('/booking')" to="/booking">{{ weekBookingLinkText(row) }}</router-link>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+      </aside>
+
+      <!-- 常用在桌機排在今天名單下面（2026-11-26）：原本在整張板子下面，要處理一長就被推出第一屏。
+           DOM 仍在最後，鍵盤順序是名單 → 要處理 → 本週五校 → 常用；單欄時照 DOM 排在最下面。 -->
       <nav class="dash__links" aria-label="常用">
         <span class="hint">常用</span>
         <router-link v-for="link in shortcuts" :key="link.title" :to="link.to">{{ link.title }}</router-link>
       </nav>
-    </template>
+    </div>
     <!-- 第一次標記到場後一直掛著：RecordDialog 在打開的那一刻（open 變 true，或掛上時已是 true）才把 record 帶進表單。 -->
     <RecordDialog
       v-if="canHandleVisits && arrivalFormMounted"
@@ -608,17 +658,27 @@ const hasTodo = computed(() => {
 
 <style scoped>
 .dash__intro { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 20px; }
-.dash__head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.dash__head { display: flex; align-items: baseline; gap: 4px 14px; flex-wrap: wrap; }
 .dash__title { font-size: var(--text-3xl); outline: none; scroll-margin-top: calc(var(--top-h) + 16px); }
 .dash__date { color: var(--ink-3); font-size: var(--text-base); }
 .dash__sum { margin-top: 6px; color: var(--ink-2); }
+/* inline-block：放不下時整段一起換行，不從「還／沒標記」中間折。 */
+.dash__sum-alert { display: inline-block; color: var(--brand-gold-ink); font-weight: 600; }
 .dash__primary { display: inline-flex; align-items: center; justify-content: center; gap: 20px; flex-shrink: 0; min-height: 44px; padding: 0 18px; border-radius: var(--radius); background: var(--el-color-primary); color: var(--surface); font-weight: 500; }
 .dash__primary-count { min-width: 24px; margin-left: -12px; padding: 0 7px; border-radius: 999px; background: var(--surface); color: var(--el-color-primary); font-size: var(--text-sm); font-weight: 600; line-height: 22px; text-align: center; }
 .dash__primary:hover { background: var(--el-color-primary-dark-2); text-decoration: none; }
+/* 更新時間跟在日期後面，用細分隔點和日期分開。 */
+.dash__updated { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.dash__updated::before { content: '・'; content: '・' / ''; color: var(--line-strong); margin-right: 2px; }
+.dash__updated .hint.is-failed { color: var(--el-color-warning-dark-2); }
 
-.dash__board { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }
-.dash__main { display: grid; gap: 28px; min-width: 0; }
-.dash__rail { display: grid; gap: 20px; min-width: 0; }
+/* 桌機兩欄：左欄今天的名單＋常用，右欄要處理與本週五校跨兩列。
+   第二列用 1fr：右欄比左欄長時，多出來的高度給第二列的空白，常用仍緊接在名單下面。
+   右欄隨頁寬在 340–400px 之間（2026-11-26 第二輪）：固定 340 時名單那欄留一大片白，
+   要處理的標題卻常折成兩行、把動作擠到角落。 */
+.dash__board { display: grid; grid-template-columns: minmax(0, 1fr) clamp(340px, 34%, 400px); grid-template-rows: auto 1fr; gap: 24px; align-items: start; }
+.dash__main { grid-column: 1; grid-row: 1; display: grid; gap: 28px; min-width: 0; }
+.dash__rail { grid-column: 2; grid-row: 1 / span 2; display: grid; gap: 24px; min-width: 0; }
 .panel__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--line); }
 .panel__head h2 { font-size: var(--text-lg); }
 .dash__tasks .panel__head { padding: 0 0 10px; border-bottom: 0; }
@@ -637,12 +697,21 @@ const hasTodo = computed(() => {
 .today__attendance .el-button + .el-button { margin-left: 0; }
 .today .is-ongoing { background: var(--el-color-success-light-9); }
 .today .is-ongoing .today__phase { color: var(--status-live-ink); font-weight: 500; }
+/* 結束了還沒標記：整列淡暖色底（同草稿／待注意的暖黃），一眼找到要按「到了／沒來」的列。 */
+.today .is-ended { background: var(--el-color-warning-light-9); }
 .today .is-ended .today__time time, .today .is-ended .today__phase { color: var(--brand-gold-ink); }
+.today .is-ended .today__phase { font-weight: 500; }
+/* 淡綠、淡暖底上的電話連結用深一階的操作色：預設的 --el-color-primary 壓在進行中的淡綠底只有 4.41:1
+   （axe 實測，13px 的字要 4.5:1）。 */
+.today .is-ongoing .today__meta a, .today .is-ended .today__meta a { color: var(--admin-accent-hover); }
 .today .is-done .today__phase { color: var(--status-live-ink); }
 .today .is-done .today__time time, .today .is-no_show .today__time time, .today .is-done .today__name, .today .is-no_show .today__name { color: var(--ink-3); }
+/* 現在線：高度 0、不推動列，只在兩列之間畫一條操作色的線，左邊一顆「現在 14:20」。 */
+.today__now { position: relative; height: 0; border-top: 2px solid var(--el-color-primary); z-index: 1; }
+.today__now span { position: absolute; top: -11px; left: 12px; padding: 0 8px; border-radius: 999px; background: var(--el-color-primary); color: var(--surface); font-size: var(--text-xs); font-weight: 600; line-height: 20px; }
+.today__now + .today__row { border-top: 0; }
 .today__empty { margin: 0; padding: 20px; color: var(--ink-2); }
 .today__empty a { margin-left: 8px; }
-
 
 /* 本週五校：小表，數字靠右。 */
 .dash__week table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
@@ -651,28 +720,37 @@ const hasTodo = computed(() => {
 .dash__week th[scope="row"], .dash__week th:first-child { text-align: left; font-weight: 600; }
 .dash__week th + th, .dash__week td + td { padding-left: 8px; }
 .dash__week .is-off td { color: var(--ink-3); }
+.dash__week td.is-short { color: var(--el-color-warning-dark-2); font-weight: 600; }
 
-/* 要處理：一列一件，數字、標題、查看。 */
+/* 要處理：分組（參觀預約、官網內容、系統），一列一件。
+   第一行是數字、標題、動作（動作固定靠右）；說明與子清單在下面，和標題左緣對齊。 */
+.task-group + .task-group { border-top: 1px solid var(--line); }
+.task-group__label { padding: 10px 16px 0; font-size: var(--text-xs); font-weight: 600; color: var(--ink-3); }
 .task { display: flex; gap: 12px; align-items: flex-start; padding: 12px 16px; color: var(--ink); }
 .task + .task { border-top: 1px solid var(--line); }
-.task > div { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.task-group__label + .task { padding-top: 8px; }
+/* 標題一行約 20px，數字方塊 28px：下移 4px 讓標題和數字置中對齊。 */
+.task > div { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 4px 12px; padding-top: 4px; }
+.task > div > * { grid-column: 1 / -1; }
+.task > div > h3 { grid-column: 1; grid-row: 1; }
+.task > div > .task__action { grid-column: 2; grid-row: 1; justify-self: end; white-space: nowrap; }
 a.task:hover { text-decoration: none; background: var(--surface-2); }
 .task--urgent .task__number { background: var(--el-color-warning-light-9); color: var(--brand-gold-ink); }
 .task__number { flex-shrink: 0; display: grid; place-items: center; min-width: 28px; height: 28px; padding: 0 6px; border-radius: var(--radius); background: var(--el-color-primary-light-9); color: var(--admin-accent-hover); font-weight: 600; font-size: var(--text-sm); }
-.task h3 { font-size: var(--text-base); font-weight: 500; flex: 1 1 auto; }
-.task p { flex-basis: 100%; order: 1; color: var(--ink-2); font-size: var(--text-sm); line-height: 1.6; max-width: 60ch; }
-.task__sub { color: var(--ink-3); font-size: var(--text-sm); }
+.task h3 { font-size: var(--text-base); font-weight: 500; }
+.task p { color: var(--ink-2); font-size: var(--text-sm); line-height: 1.6; max-width: 60ch; }
 .task__action { color: var(--el-color-primary); font-weight: 500; font-size: var(--text-sm); }
-.task__kinds, .task__rows { flex-basis: 100%; order: 2; }
-.task__kinds { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 6px; }
+.task__kinds { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 2px; }
 .task__kinds a, .task__rows a { color: var(--el-color-primary); font-weight: 500; font-size: var(--text-sm); }
-.task__rows { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
-.task__rows li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+/* 子清單一項兩行：連結在上、狀態在下（2026-11-26 第二輪）。原本排同一行、放不下才折，
+   同一張清單裡有的一行、有的兩行，看不出哪句狀態屬於哪一項。 */
+.task__rows { list-style: none; margin: 2px 0 0; padding: 0; display: grid; gap: 6px; }
+.task__rows li { display: grid; justify-items: start; }
 .task__rows li > span { color: var(--ink-3); font-size: var(--text-sm); overflow-wrap: anywhere; min-width: 0; }
+/* 「顯示全部 N 項」和上面的連結同一個字級與粗細，貼左、不留按鈕預設的高度。 */
+.task__more.el-button { justify-self: start; height: auto; min-height: 24px; margin-top: 2px; padding: 0; font-size: var(--text-sm); font-weight: 500; }
 .task__rows li > span.is-live { color: var(--el-color-danger); }
-.task__retry { margin-top: 8px; order: 3; }
-.dash__updated { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0 4px; }
-.dash__updated .hint.is-failed { color: var(--el-color-warning-dark-2); }
+.task__retry { justify-self: start; margin-top: 4px; }
 /* 背景重讀時保留舊資料，只淡一點表示正在更新。 */
 .dash__task-list { transition: opacity 180ms var(--ease-out); }
 .dash__task-list.is-refreshing { opacity: .6; }
@@ -681,22 +759,43 @@ a.task:hover { text-decoration: none; background: var(--surface-2); }
 .dash__checking { padding: 16px; color: var(--ink-3); }
 
 /* 常用：一列文字連結。 */
-.dash__links { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 28px; }
+.dash__links { grid-column: 1; grid-row: 2; display: flex; flex-wrap: wrap; gap: 8px 20px; padding-top: 4px; }
 .dash__links .hint { flex-basis: 100%; }
 .dash__links a { font-weight: 500; }
 
-@media (max-width: 1100px) { .dash__board { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1100px) {
+  .dash__board { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  .dash__main, .dash__rail, .dash__links { grid-column: auto; grid-row: auto; }
+}
 @media (max-width: 720px) {
   .dash__intro { flex-direction: column; gap: 14px; }
   .dash__primary { width: 100%; }
   .dash__title { font-size: var(--text-2xl); }
-  .today__row { grid-template-columns: 72px minmax(0, 1fr); gap: 8px 12px; padding: 14px 16px; }
+  .today__row { grid-template-columns: 72px minmax(0, 1fr); gap: 4px 12px; padding: 14px 16px; }
+  /* 電話是 44px 高的點擊範圍，校區要和它置中對齊：原本校區貼上緣、電話在中間，看起來像錯開的兩行。 */
+  .today__meta { align-items: center; margin-top: 0; }
   .today__meta a { display: inline-flex; align-items: center; min-height: 44px; }
+  /* 有電話的列：44px 點擊範圍裡上下各有約 12px 空白，列自己的下留白收掉，才不會下面比上面空一截。 */
+  .today__row:has(.today__meta a) { padding-bottom: 4px; }
   /* 手機：按鈕換到名字下面一整列，各占一半、44px 高。 */
   .today__attendance { grid-column: 1 / -1; }
   .today__attendance .el-button { flex: 1 1 0; min-height: 44px; }
+  .today__row:has(.today__meta a) .today__attendance { margin-bottom: 10px; }
   .task { padding: 12px 14px; }
-  .task__kinds a, .task__rows a, a.task__action { display: inline-flex; align-items: center; min-height: 44px; }
+  .task-group__label { padding-inline: 14px; }
+  /* inline-flex 會吃掉文字和箭頭之間的空白，用 gap 補回來（桌機是行內文字，空白還在）。 */
+  .task__kinds a, .task__rows a, a.task__action { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; }
+  /* 連結 44px 高、字在中間：狀態往上收，緊跟自己的連結，不會像下一項的開頭。 */
+  .task__rows { gap: 2px; }
+  .task__rows li > span { margin-top: -10px; }
+  .task__more.el-button { min-height: 44px; margin-top: 0; }
   .dash__links a { display: inline-flex; align-items: center; min-height: 44px; }
+  /* 手機：更新時間自成一行，不要行首的分隔點。 */
+  .dash__updated { flex-basis: 100%; }
+  .dash__updated::before { display: none; }
+  /* 44px 點擊範圍用負邊距收回去，這一行才不會比標題還高（上下都是不能點的文字，不會疊到別的按鈕）。 */
+  .dash__updated .el-button { min-height: 44px; margin-block: -12px; }
+  /* 標題列上的連結維持 44px 點擊範圍，但不撐高標題列，標題才和數字對齊。 */
+  .task > div > a.task__action { margin-block: -12px; }
 }
 </style>

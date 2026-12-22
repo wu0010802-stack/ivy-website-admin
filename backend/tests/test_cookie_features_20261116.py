@@ -32,7 +32,13 @@ SAMPLE = {
     "o": {"v": "opp_AbC.123-x", "t": 1_794_787_200_000},
     "b": {"v": "IwAR0abc_DEF-123", "t": 1_794_787_200_000},
 }
-SAMPLE_COOKIE = base64.urlsafe_b64encode(json.dumps(SAMPLE, separators=(",", ":")).encode()).decode().rstrip("=")
+
+
+def _encode(data: dict) -> str:
+    return base64.urlsafe_b64encode(json.dumps(data, separators=(",", ":")).encode()).decode().rstrip("=")
+
+
+SAMPLE_COOKIE = _encode(SAMPLE)
 SAMPLE_COOKIE_EXPECTED = (
     "eyJ2IjoxLCJmIjp7InMiOiJmYWNlYm9vayIsImQiOiIyMDI2LTExLTEwIn0sImwiOnsicyI6ImFkcyIsImQiOiIyMDI2LTExLTE2IiwiYyI6"
     "ImNoYXRncHQtZml2ZS1jYW1wdXNlcyJ9LCJvIjp7InYiOiJvcHBfQWJDLjEyMy14IiwidCI6MTc5NDc4NzIwMDAwMH0sImIiOnsidiI6Ikl3"
@@ -141,7 +147,10 @@ async def test_dnt_or_gpc_skips_site_source(app, admin_client, public_client, db
 @pytest.mark.asyncio
 async def test_submission_records_click_ids_for_configured_platforms(app, admin_client, public_client, db_session):
     _enable_platforms(app)
-    public_client.cookies.set(attribution.SITE_COOKIE, SAMPLE_COOKIE)
+    # 這裡走真的預約 API、用真的現在時間，oppref 只收 30 天內的（OPPREF_MAX_AGE）。樣本的時間戳固定在
+    # 2026-11-16，2026-12-16 起就過期、這條每天都紅，所以點擊時間換成現在（2026-12-16）。
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    public_client.cookies.set(attribution.SITE_COOKIE, _encode({**SAMPLE, "o": {**SAMPLE["o"], "t": now_ms}}))
     public_client.cookies.set("_ga", "GA1.1.555.666")
     public_client.cookies.set("_fbc", "fb.1.1763251200000.click")
     booked = await book_slot(admin_client, public_client)
@@ -414,3 +423,30 @@ async def test_last_touch_falls_back_to_direct(admin_client, public_client, db_s
     await book_slot(admin_client, public_client)
     last = (await admin_client.get(f"{API}/admin/analytics/booking-attribution", params={"touch": "last"})).json()
     assert [row["source"] for row in last["rows"]] == ["direct"]
+
+
+@pytest.mark.asyncio
+async def test_decision_delay_uses_taipei_booking_day_and_keeps_missing_data(admin_client, db_session):
+    from tests.analytics_fixtures import add_case, taipei
+    from datetime import date
+
+    booking_day = date(2026, 11, 18)
+    for gap in (0, 1, 3, 4, 7, 8, -1, None):
+        key = await add_case(db_session, created_at=taipei(booking_day, 0, 5), status="cancelled")
+        if gap is not None:
+            await db_session.execute(update(VisitRequest).where(VisitRequest.id == key).values(
+                first_touch_source="facebook", first_touch_on=booking_day - timedelta(days=gap),
+                last_touch_source="search",
+            ))
+    await db_session.commit()
+    response = await admin_client.get(f"{API}/admin/analytics/booking-attribution", params={
+        "campus_key": "yihua", "from": booking_day.isoformat(), "to": booking_day.isoformat(),
+    })
+    assert response.status_code == 200, response.text
+    report = response.json()
+    assert report["delays"] == {
+        "same_day": 1, "days_1_3": 2, "days_4_7": 2, "days_8_30": 1, "days_31_plus": 0, "unrecorded": 2,
+    }
+    assert [(row["first"], row["last"], row["cases"]) for row in report["source_paths"]] == [
+        ("facebook", "search", 7), ("unrecorded", "unrecorded", 1),
+    ]

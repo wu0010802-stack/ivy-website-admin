@@ -3,7 +3,7 @@ from __future__ import annotations
 import unicodedata
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 from pydantic import AfterValidator, BaseModel, EmailStr, Field, field_validator
 from pydantic_core import PydanticCustomError
@@ -68,6 +68,8 @@ ExistingPassword = Annotated[str, Field(max_length=PASSWORD_MAX_CHARS)]
 class LoginRequest(BaseModel):
     email: EmailStr
     password: ExistingPassword
+    # 「記住這台裝置」（2026-11-19）：登入保持 30 天（沒用也不登出）；沒勾是關瀏覽器就登出、最長 12 小時。
+    remember: bool = False
 
 
 class FeatureFlags(BaseModel):
@@ -105,20 +107,67 @@ class UserOut(BaseModel):
     is_active: bool
     campus_keys: list[str]
     # 總管理者逐人給的明確授權："content.shared"（編輯全站共用內容）、
-    # "booking.export"（個資匯出）。
+    # "booking.export"（個資匯出）、"admissions.stats"（負責校區的招生統計）。
     capabilities: list[str] = Field(default_factory=list)
     # 角色＋授權算出來的實際 capability，後台據此隱藏做不到的操作；真正的
     # 檢查仍在各端點。
     effective_capabilities: list[str]
     google_linked: bool
+    # 登記了幾組 Passkey（指紋／Face ID 登入）。
+    passkey_count: int = 0
     line_linked: bool
+    # 最後一次成功登入的時間；只有使用者清單（GET /admin/users）會帶，其他回應為 null。
+    # null 也可能是從沒登入過。後台用來找出久未使用的帳號。
+    last_login_at: datetime | None = None
 
     model_config = {"from_attributes": True}
+
+
+class PermissionRowOut(BaseModel):
+    """權限表的一項（app/auth/permissions.py 的 permission_table）。"""
+
+    key: str
+    # 擁有這一項的角色。
+    roles: list[Role]
+    # 不是 null 時：總管理者以外的角色還要被逐人授予這一項（UserOut.capabilities）才算有。
+    grant: str | None = None
 
 
 class AuthProviders(BaseModel):
     google: bool
     line: bool
+    # 指紋／Face ID（Passkey）登入能不能用：有設後台網址就能用，不需要另外的金鑰。
+    passkey: bool = False
+
+
+class PasskeyOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    # 有沒有同步到雲端（iCloud 鑰匙圈、Google 密碼管理工具）。
+    backed_up: bool
+    created_at: datetime
+    last_used_at: datetime | None = None
+
+
+class PasskeyOptions(BaseModel):
+    """WebAuthn 的建立／取得參數（PublicKeyCredentialCreationOptions／RequestOptions 的 JSON 形式），
+    前端轉成二進位後交給 navigator.credentials。"""
+
+    public_key: dict[str, Any]
+
+
+class PasskeyRegisterVerify(BaseModel):
+    # navigator.credentials.create() 的結果（JSON 形式）；內容由 WebAuthn 驗證，不在這裡逐欄檢查。
+    credential: dict[str, Any]
+    name: str | None = Field(default=None, max_length=60)
+
+
+class PasskeyLoginOptionsRequest(BaseModel):
+    remember: bool = False
+
+
+class PasskeyLoginVerify(BaseModel):
+    credential: dict[str, Any]
 
 
 class LineLinkStart(BaseModel):

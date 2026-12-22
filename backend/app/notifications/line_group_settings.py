@@ -19,6 +19,10 @@ STAFF_KINDS: tuple[str, ...] = (
     "visit_request_rescheduled",
     "visit_request_cancelled",
 )
+# 不是案件通知、預設不開的種類（2026-11-20）：stats_health＝官網統計異常（app/operations/stats_health.py），
+# 只推給開了它的總部群組。weekly_report／monthly_report＝總部群組的週報、月報（2026-11-26，app/notifications/line_reports.py）。
+EXTRA_KINDS: tuple[str, ...] = ("stats_health", "weekly_report", "monthly_report")
+GROUP_KINDS: tuple[str, ...] = (*STAFF_KINDS, *EXTRA_KINDS)
 
 
 @dataclass(frozen=True)
@@ -98,6 +102,11 @@ async def campuses_served(db: AsyncSession, target_id: str, *, require_verified:
         )
     ).scalars().all()
     return list(keys) or None
+
+
+async def is_hq_group(db: AsyncSession, target_id: str) -> bool:
+    """這個群組是不是總部群組（總管理者在後台指定）。統計、額度這類只給總部的指令用（2026-11-25）。"""
+    return bool(await db.scalar(select(LineGroupSetting.is_hq).where(LineGroupSetting.target_id == target_id)))
 
 
 async def digest_targets(db: AsyncSession) -> list[tuple[GroupTarget, list[str]]]:

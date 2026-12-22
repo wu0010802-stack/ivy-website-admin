@@ -2,9 +2,9 @@
 import { WEEKDAY_LABELS, monthCells, monthOf, monthTitle, shiftMonth } from '~/utils/visit-month'
 import { taipeiDate, visitDateLabel } from '~/utils/visit-form'
 
-// 預約日期月曆（2026-10-02 取代 40 多個選項的原生下拉）：只有開放場次的日子可以選，
-// 每格寫當天還有幾場。一天一個原生 radio，鍵盤方向鍵、表單驗證與讀螢幕都照原生行為；
-// 沒開放的日子只是數字，不進 tab 順序。
+// 預約日期月曆（2026-10-02 取代 40 多個選項的原生下拉）：只有開放場次的日子可以選。
+// 一天一個原生 radio，鍵盤方向鍵、表單驗證與讀螢幕都照原生行為；沒開放的日子只是數字，不進 tab 順序。
+// 2026-12-07 使用者要求：格子裡不寫當天還有幾場，場次列也不寫還剩幾組；counts 只用來判斷那天有沒有開放。
 const props = defineProps<{
   modelValue: string
   /** 每個開放日期還能選的場次數；沒有出現的日子不能選 */
@@ -58,11 +58,10 @@ watch(() => props.modelValue, (date) => { if (date && monthOf(date) !== month.va
         <label v-else-if="counts[cell]" class="visit-day is-open">
           <input
             type="radio" name="visitDate" :value="cell" :checked="modelValue === cell" required
-            :aria-label="`${visitDateLabel(cell)}，${counts[cell]} 場可預約`" :aria-invalid="cell === invalidCell ? 'true' : undefined"
+            :aria-label="`${visitDateLabel(cell)}，可預約`" :aria-invalid="cell === invalidCell ? 'true' : undefined"
             @change="emit('update:modelValue', cell)"
           >
           <span class="visit-day-number" :class="{ 'is-today': cell === today }">{{ dayNumber(cell) }}</span>
-          <small>{{ counts[cell] }} 場</small>
         </label>
         <span v-else class="visit-day" aria-hidden="true"><span class="visit-day-number" :class="{ 'is-today': cell === today }">{{ dayNumber(cell) }}</span></span>
       </template>
@@ -89,11 +88,9 @@ watch(() => props.modelValue, (date) => { if (date && monthOf(date) !== month.va
 .visit-day:not(.is-open) .is-today::after {content:'';position:absolute;bottom:7px;left:50%;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:currentColor}
 .visit-day.is-open {border:1px solid color-mix(in oklch,var(--visit-ink) 32%,var(--visit-surface));background:var(--visit-surface);color:var(--visit-ink);cursor:pointer;transition:background-color .2s,border-color .2s,color .2s}
 .visit-day.is-open .visit-day-number {font-weight:600}
-.visit-day.is-open small {font-size:var(--fs-xs);color:var(--visit-muted)}
 /* 透明 radio 蓋滿整格：點哪裡都是點它本身（不靠 label 轉送），焦點框畫在格子上。 */
 .visit-day>input {position:absolute;inset:0;z-index:1;width:100%;height:100%;margin:0;opacity:0;cursor:inherit}
 .visit-day.is-open:has(input:checked) {border-color:var(--visit-ink);background:var(--visit-ink);color:var(--visit-bg)}
-.visit-day.is-open:has(input:checked) small {color:inherit}
 .visit-day.is-open:has(input:focus-visible) {outline:3px solid var(--leaf);outline-offset:2px}
 /* 紅框畫在整個月曆外圍（outline 不佔版面，出現時格子不位移）；同文字欄位的錯誤邊框色。 */
 .visit-date-picker.is-invalid .visit-month-grid {outline:1px solid var(--error);outline-offset:6px;border-radius:14px}

@@ -56,6 +56,9 @@ node scripts/page-font-chars.cjs   # 先收集各頁用字（預設讀正式站�
 uv run --no-project --with 'fonttools[woff]==4.63.0' python scripts/subset-critical-fonts.py [--zip PATH]
 ```
 
+收字腳本只連指定的網站：第三方統計一律擋下，讀場次由腳本自己回假資料，不在後台「場次使用情況」留下查詢紀錄。
+後台關閉中的頁面沿用字表裡原本的字；`--check` 只比對、不寫檔（2026-12-22）。
+
 沒重跑 `page-font-chars.cjs` 不會缺字：新出現的字落在依字頻切的 common 分片，只是那一頁會多抓幾片。
 
 重跑會核對每片 cmap、每字字寬與 halt 值跟官方 OTF 一致，並拿凍結原型的 `assets/fonts/lineseed-bd.woff`／

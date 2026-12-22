@@ -162,6 +162,31 @@ class AreaTrendsBirthPeriodOut(BaseModel):
     marriages: int | None
 
 
+class AreaTrendsFlowCompareOut(BaseModel):
+    """一種每月流量（出生、結婚、全年齡淨遷入）拿來比的數字（2026-12-07 同比環比）：prev_12m＝近 12 個月的前 12 個月
+    （同比）；last_3m、prev_3m＝近 3 個月與再往前 3 個月（環比，單一里的單月數字太小不比單月）；year_ago_3m＝去年同 3 個月。
+    那段期間的月份在表裡不齊、這一列在那段期間沒有資料是 null；prev_12m、year_ago_3m 在前一年里界調整過的列也是 null。"""
+
+    prev_12m: int | None
+    last_3m: int | None
+    prev_3m: int | None
+    year_ago_3m: int | None
+
+
+class AreaTrendsCompareOut(BaseModel):
+    """同比環比的素材（2026-12-07）。children＝2–5 歲、infants＝0–1 歲：month_ago 是上月、year_ago 是去年同月
+    同一個年齡層的人數（「這一年淨增」比的是同一批孩子，這裡比的是同一個年齡層）；和這一年淨增一樣，
+    算不出來（缺那個月的年齡、遷入遷出不足以判斷里界）是 null。五校並排（kids_only）全是 null。"""
+
+    children_month_ago: int | None
+    children_year_ago: int | None
+    infants_month_ago: int | None
+    infants_year_ago: int | None
+    births: AreaTrendsFlowCompareOut
+    marriages: AreaTrendsFlowCompareOut
+    migration: AreaTrendsFlowCompareOut
+
+
 class AreaTrendsBaselineOut(BaseModel):
     """本校半徑內（里界面積重心在圈內）的合計；里界調整合併的組整組算進來（含半徑外的組員）。
     children＝本月 2–5 歲；kids_net＝這一年淨增、kids_base＝一年前 1–4 歲（只加算得出的列）；
@@ -171,6 +196,10 @@ class AreaTrendsBaselineOut(BaseModel):
     # 里界調整合併組帶進來、在半徑外的里數（children、kids_net 等都含它們）；沒有是 0。
     villages_outside: int = 0
     children: int | None
+    # 0–1 歲（同 children：有人口資料的列相加，沒有是 null）。
+    infants: int | None
+    # 同比環比：2–5 歲、0–1 歲要有孩子數的每一列都比得出來才有合計；流量直接加總半徑內所有代碼。
+    compare: AreaTrendsCompareOut
     kids_net: int | None
     kids_base: int | None
     births_12m: int | None
@@ -217,6 +246,9 @@ class AreaTrendsVillageOut(BaseModel):
     # 本校到里界面積重心的直線距離，取整到 100 m；合併組取組內最近的里。
     distance_m: int
     children: int | None
+    # 本月 0–1 歲（同 children：合併組整組相加；沒有人口資料是 null）。
+    infants: int | None
+    compare: AreaTrendsCompareOut
     kids_net: int | None
     kids_base: int | None
     kids_level: Literal["up2", "up1", "flat", "down1", "down2", "few", "unknown"]

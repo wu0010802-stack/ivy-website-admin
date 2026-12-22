@@ -104,6 +104,7 @@ export function actionLabel(key: string, label?: string | null): string | null {
 export const SOURCE_LABELS: Record<string, string> = {
   direct: '直接進站（輸入網址、書籤、看不出來源）',
   search: '搜尋引擎',
+  ai: 'AI 助理（ChatGPT、Gemini、Perplexity 等）',
   facebook: 'Facebook',
   instagram: 'Instagram',
   line: 'LINE',
@@ -121,7 +122,11 @@ export function formatDuration(ms: number): string {
 }
 
 export function formatShare(rate: number | null | undefined): string {
-  return rate === null || rate === undefined ? '—' : `${Math.round(rate * 100)}%`
+  if (rate == null) return '—'
+  const percent = rate * 100
+  if (percent > 0 && percent < 0.01) return '<0.01%'
+  if (percent > 0 && percent < 1) return `${Number(percent.toFixed(2))}%`
+  return `${Math.round(percent)}%`
 }
 
 export interface SectionGroup {

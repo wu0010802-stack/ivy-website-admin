@@ -80,10 +80,14 @@ function pictureUrl(post: FacebookPostOut): string {
 }
 
 const requests = useRequestSequence()
+// 手上這份清單是哪個頁籤、哪個來源的（2026-12-22）：換了頁籤、新的還沒回來時，不把上一個頁籤的貼文放在新頁籤底下。
+const listFor = ref('')
+const wantedList = computed(() => `${status.value}|${source.value}`)
 
 async function load() {
   if (!campus.value) return
   const request = requests.begin()
+  const wanted = wantedList.value
   loading.value = true
   loadError.value = null
   try {
@@ -92,15 +96,23 @@ async function load() {
       `/admin/facebook-posts?campus_key=${encodeURIComponent(campus.value)}&status=${status.value}${sourceQuery}`,
     )
     // 載入途中換了校區、頁籤或來源：丟掉舊的回應，不然清單會和選中的頁籤對不上。
-    if (requests.isCurrent(request)) data.value = result
+    if (requests.isCurrent(request)) {
+      data.value = result
+      listFor.value = wanted
+    }
   } catch (err) {
-    if (requests.isCurrent(request)) loadError.value = apiErrorMessage(err, '讀不到貼文，請重新載入')
+    if (requests.isCurrent(request)) {
+      loadError.value = apiErrorMessage(err, '讀不到貼文，請重新載入')
+      if (listFor.value !== wanted) data.value = null
+    }
   } finally {
     if (requests.isCurrent(request)) loading.value = false
   }
 }
 
 watch([campus, status, source], ([key], [previous]) => {
+  // 換校區先拿掉舊校的貼文（2026-12-22，#176，同廣告名單）：不然新校讀回來之前，標題已是新校、貼文與動作卻還是舊校的。
+  if (key !== previous) data.value = null
   // 換校區就回到「全部」（那一校可能沒開 Instagram，沒有篩選可以選回來）；source 一變會再進來載入一次。
   if (previous !== undefined && key !== previous && source.value !== 'all') {
     source.value = 'all'
@@ -117,17 +129,24 @@ watch(campus, (key) => {
 }, { immediate: true })
 
 async function syncNow() {
+  const key = campus.value
   syncing.value = true
   try {
-    const result = await api.post<FacebookPostListOut>('/admin/facebook-posts/sync', { campus_key: campus.value })
-    // 回應是這校「全部來源」的未處理貼文。
-    if (status.value !== 'new') status.value = 'new'
-    if (source.value !== 'all') source.value = 'all'
-    data.value = result
+    const result = await api.post<FacebookPostListOut>('/admin/facebook-posts/sync', { campus_key: key })
+    // 同步途中換了校區：回應是舊校的，不拿來蓋現在這校的清單；提示寫出是哪一校（同廣告名單）。
+    const moved = campus.value !== key
+    const name = moved ? campusLabel(key) : ''
+    if (!moved) {
+      // 回應是這校「全部來源」的未處理貼文。
+      if (status.value !== 'new') status.value = 'new'
+      if (source.value !== 'all') source.value = 'all'
+      data.value = result
+      listFor.value = wantedList.value
+    }
     const ig = result.instagram_enabled ? result.sync?.instagram : null
-    if (result.sync?.last_error) notifyWarning(`同步失敗：${result.sync.last_error}`)
-    else ElMessage.success(`已同步，粉專最近 ${result.sync?.last_count ?? 0} 則貼文${ig && !ig.last_error ? `，Instagram 最近 ${ig.last_count ?? 0} 則貼文` : ''}`)
-    if (ig?.last_error) notifyWarning(`Instagram 同步失敗：${ig.last_error}`)
+    if (result.sync?.last_error) notifyWarning(`${name}同步失敗：${result.sync.last_error}`)
+    else ElMessage.success(`${name}已同步，粉專最近 ${result.sync?.last_count ?? 0} 則貼文${ig && !ig.last_error ? `，Instagram 最近 ${ig.last_count ?? 0} 則貼文` : ''}`)
+    if (ig?.last_error) notifyWarning(`${name ? `${name}的 ` : ''}Instagram 同步失敗：${ig.last_error}`)
   } catch (err) {
     notifyError(apiErrorMessage(err, '同步失敗，請稍後再試'))
   } finally {
@@ -251,7 +270,8 @@ function markBroken(id: string) {
           </el-radio-group>
         </div>
 
-        <p v-if="!data.posts.length" class="hint fb-none">
+        <el-skeleton v-if="listFor !== wantedList" animated :rows="4" />
+        <p v-else-if="!data.posts.length" class="hint fb-none">
           {{ status === 'new' ? '沒有未處理的貼文。' : `沒有${STATUS_LABELS[status]}的貼文。` }}
         </p>
         <ul v-else class="fb-list" :aria-busy="loading">

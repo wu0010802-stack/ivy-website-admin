@@ -5,7 +5,7 @@
 // 內容：前三章的文字與照片讀後台「常春藤環境頁」（environment_page，預設＝fixture 的 environmentPage），清單照索引對應下面的常數；
 // 第四章「五所校園」讀後台發布的各校校園探索（campuses[].tourScenes）。
 // 照片不放說明與註解（使用者 10-30）：首屏與保育主照片的圖說、照片上的便條、小路與選校提示、校園探索各景的說明句都不畫；
-// 後台欄位照舊保留。戶外廣場的「明華校」是校別標示（後台 campusLabel），照畫。
+// 2026-11-18 起，戶外廣場的校名只在後台欄位留存。
 // 2026-09-28 使用者裁定：這一頁不放預約參觀（全站共用的頁首預約鈕除外）。
 // 伺服器輸出的就是完整內容（每扇窗都是打開的）；捲動敘事在 utils/environment-windows.ts，只在瀏覽器動態載入，
 // 載入失敗、沒有 JS 或偏好減少動態時，頁面就是打開完成的樣子。桌機首屏「拱窗關著＋大標」的起始畫面由 CSS 媒體查詢成立，不等 JS。
@@ -17,7 +17,6 @@ import { pageMarkedLines, pagePhotoAlt, pagePhotoAttrs, pagePhotoStyle, pageTitl
 import { responsiveTourImage } from '~/utils/tour-image'
 import { mealBookLink } from '~/utils/meal-book'
 import { phraseChunks } from '~/utils/phrase'
-import { campusMapUrl } from '~/utils/site-links'
 import { isLivePreview } from '~/utils/draft-preview'
 import type { EnvironmentWindows } from '~/utils/environment-windows'
 
@@ -55,18 +54,18 @@ function framedPhoto(builtin: string, photo: MediaImage | undefined, desk: [numb
 }
 
 // 內建照片與它的 alt 留在這裡（後台沒換照片時用；換了照片就用後台的圖、焦點與說明，後台沒填說明則用素材庫的說明）。
-const HERO_ALT = '兩個孩子在教室裡緊緊抱在一起'
+// 2026-12-22 換照：首屏、健康把關、衣物保暖、情緒安撫、遊樂區、教室、戶外廣場換成園方雲端的照片，其餘七張只調色（定時消毒是使用者指定保留）。
+// 代號不改，後台與測試都認它；出處與裁法記在 DESIGN.md「環境頁換照」，首屏兩張的裁法在 utils/responsive-image.ts。
+const HERO_ALT = '孩子在戶外廣場笑著往前跑，頭髮被風吹了起來'
 // 2026-11-04 保育主照片換成園方雲端「外師戶外課」（2026-01-23，Canon 6090×4060，母檔 2.2:1 → 2640×1200）：
 // 取代 1477px 的絲瓜棚（桌機 Retina 只有 0.56 倍）。老師和孩子在正中，橫幅置中也不會切到頭。
 const CARE_PHOTO_ALT = '戴著聖誕帽的孩子握著小木槌，專心敲著桌上的彩色木樁'
-// 2026-11-12 改用義華 NAS「2024-02-23 車車封面＋吃湯圓reels／IMG_5755」（3984×2656，裁 x7%–93%、y14%–100% → 1600×1067），
-// 就是 ivykids.tw 首頁輪播那張；六個孩子坐在溜滑梯前揮手，取代人很小的遊戲區全景。
-const FEATURE_ALT = '孩子們在大型遊具旁溜滑梯、騎小車，一個男孩朝鏡頭走來'
+const FEATURE_ALT = '孩子們在草地上爬木製拱架，老師在一旁陪著，後面是紅磚校舍'
 const CARE = [
-  { image: 'env-care-health', alt: '老師幫戴著口罩的孩子確認身體狀況' },
+  { image: 'env-care-health', alt: '穿著小醫師白袍的孩子，拿額溫槍幫同學量額溫' },
   { image: 'env-care-meal', alt: '男孩拿著湯匙，從紅色碗裡舀飯吃' },
-  { image: 'env-care-clothes', alt: '穿著淺藍色羽絨外套的女孩站在桌邊' },
-  { image: 'env-care-comfort', alt: '大人抱著剛哭過的女孩，用手指輕輕幫她擦臉' },
+  { image: 'env-care-clothes', alt: '穿著毛背心和高領上衣的孩子，握著球棒笑得很開心' },
+  { image: 'env-care-comfort', alt: '孩子笑著緊緊抱住大人' },
   { image: 'env-care-clean', alt: '男孩站在一整排水龍頭前，雙手搓著肥皂洗手' }
 ]
 // 五件照顧的小事：大小有主次的五扇窗（桌機 12 欄排成 3＋4＋5／5＋7，手機兩欄、第五張整列）。
@@ -75,9 +74,8 @@ const CARE = [
 // 定時消毒的母檔是 2:1（1477×738，水龍頭在左三分之一、洗手的男孩在右三分之二），所以放在最寬的那一扇（2:1），整張都看得到。
 // 2026-11-12 定時消毒換成崇德校粉專 2025-05-09 的洗手照（fbid 122188786028272677，原圖 1477×1108，母檔裁 y70–808 → 1477×738）；
 // 上緣裁在 y70 是為了避開後面戴口罩的孩子，重裁時別再往上收。
-// 2026-11-10 情緒安撫換成義華 NAS「2024-12-10 照片／未命名檔案夾／5D4A2780」（6720×4480，母檔裁 x1500–6300、y600–4200 → 1600×1200），
-// 大人抱著剛哭過的女孩替她擦臉；大人是老師還是家長待園方確認，替代文字只寫「大人」。/about「情緒」那格也用這張。
-// 健康把關的母檔 2026-11-13 從 1961×934 的橫幅重裁成 747×934（4:5，同後台的裁切預覽），放 4:5 的拱窗，焦點 50%。
+// 情緒安撫照片裡的大人是老師還是家長待園方確認，替代文字只寫「大人」。
+// 健康把關的母檔就是 4:5（同後台的裁切預覽），放 4:5 的拱窗，焦點 50%。
 const CARE_LOOKS: { shape: string; color: Block; ar: number; w: number; nar: number; wide?: boolean; pos: string }[] = [
   { shape: 'sh-arch', color: 'pink', ar: 0.8, w: 279, nar: 0.8, pos: '50% 50%' },
   { shape: 'sh-circle', color: 'mustard', ar: 1, w: 381, nar: 1, pos: '58% 30%' },
@@ -85,22 +83,22 @@ const CARE_LOOKS: { shape: string; color: Block; ar: number; w: number; nar: num
   { shape: '', color: 'terra', ar: 4 / 3, w: 484, nar: 1, pos: '48% 36%' },
   { shape: '', color: 'sage', ar: 2, w: 688, nar: 2, wide: true, pos: '47% 50%' }
 ]
-// 六個空間。戶外廣場只能用明華校的照片（後台標「明華校」）。
+// 六個空間。戶外廣場使用明華校的照片。
 const SPACES = [
-  { image: 'env-space-classroom', alt: '陽光照進木地板教室，牆邊是矮櫃與小桌椅' },
+  { image: 'env-space-classroom', alt: '孩子們靠著小樹造型的牆面，坐在教室的綠色地毯上' },
   { image: 'env-space-materials', alt: '女孩坐在桌前，專心組著各式彩色操作教具' },
-  { image: 'env-space-plaza', alt: '明華校的戶外廣場上，女孩笑著往前跑，旁邊的孩子坐著看' },
+  { image: 'env-space-plaza', alt: '明華校的戶外廣場上，孩子笑著往前跑' },
   // 2026-11-03 安全角落改用園方雲端「115招生照片」的 Hape 遊戲室（推測崇德校、待確認，不標校別）；原本的球池照原檔只有 900px
   { image: 'env-space-corner', alt: '孩子在室內遊戲室笑著爬過軟墊積木，兩旁的欄杆也包著軟墊' },
   { image: 'env-space-restroom', alt: '孩子高度的洗手台，掛著一排小毛巾' },
   { image: 'env-space-animals', alt: '孩子蹲在圍欄邊，拿紅蘿蔔餵裡面的小兔子' }
 ]
 // 六個空間的窗：形狀（sh-<名>，桌機舞台上窗就在這六個形狀之間變形，見 utils/environment-windows.ts 的 stopShapes）、積木色、
-// 形狀的寬高比（算 sizes 用）、內建照片的位置。戶外廣場放在拱窗，對焦在跑步的女孩（33%）。
+// 形狀的寬高比（算 sizes 用）、內建照片的位置。戶外廣場放在拱窗，母檔裁成跑步的孩子在正中。
 const STOP_LOOKS: { sh: string; color: Block; ar: number; pos?: string }[] = [
   { sh: 'rect', color: 'terra', ar: 5 / 4 },
   { sh: 'circle', color: 'mustard', ar: 1, pos: '50% 35%' },
-  { sh: 'arch', color: 'sage', ar: 4 / 5, pos: '33% 40%' },
+  { sh: 'arch', color: 'sage', ar: 4 / 5, pos: '50% 40%' },
   { sh: 'u', color: 'pink', ar: 1, pos: '50% 38%' },
   { sh: 'dome', color: 'mist', ar: 2, pos: '50% 78%' },
   { sh: 'leaf', color: 'terra', ar: 5 / 4, pos: '68% 50%' }
@@ -141,6 +139,20 @@ const meals = computed(() => props.page.meals.map((item, i) => ({ ...item, icon:
 // 遊樂區的標題在 300px 寬的卡片裡：最長那一行的字數交給 CSS 收字級（至少當 4 個字算，短標題不會放得過大）
 const featureChars = computed(() => Math.max(4, ...pageTitleLines(props.page.feature.title).map((line) => [...line].length)))
 const dayTitle = computed(() => plainTitle(props.page.mealsDayTitle).split(/\s+/).filter(Boolean))
+// 一天五餐的欄寬（2026-11-20「盤子優先」）：正餐寬欄、水果窄欄，交給 CSS；圓點小路從第一欄中心走到最後一欄中心
+const MEAL_WEIGHT = { main: 1.25, small: 0.75 }
+const dayStyle = computed(() => {
+  const n = meals.value.length
+  if (!n) return { '--dn': n }
+  const weights = meals.value.map((item) => (item.small ? MEAL_WEIGHT.small : MEAL_WEIGHT.main))
+  const total = weights.reduce((sum, w) => sum + w, 0)
+  return {
+    '--dn': n,
+    '--cols': weights.map((w) => `minmax(0,${w}fr)`).join(' '),
+    '--rl': `${((weights[0]! / 2 / total) * 100).toFixed(3)}%`,
+    '--rr': `${((weights[n - 1]! / 2 / total) * 100).toFixed(3)}%`
+  }
+})
 
 const carePhoto = (item: (typeof careItems.value)[number]) => framedPhoto(item.image, item.photo, [item.look.w, item.look.ar], [item.look.wide ? '(100vw - 40px)' : '(50vw - 27px)', item.look.nar])
 // 六個空間：桌機寫舞台窗的寬（一般的三欄版面比它小，不會糊）；900 以下單欄，框寬＝版心
@@ -159,7 +171,6 @@ const meal = mealBookLink()
 const tours = computed(() => props.campuses
   .map((campus) => ({ campus, scenes: campus.tourScenes }))
   .filter((tour): tour is { campus: Campus; scenes: TourScene[] } => tour.scenes.length > 0))
-const sceneCount = computed(() => tours.value.reduce((sum, tour) => sum + tour.scenes.length, 0))
 const tourKeys = computed(() => tours.value.map((tour) => tour.campus.key))
 // 一開始打開哪一校（同首頁五校 CampusBoard.vue 的優先序）：網址指定 /environment?campus=<校>
 // ＞ 家長上次自己選的（cookie ivy_campus：頁首選單、首頁五校卡、預約頁選校卡都會記；SSR 就讀得到，第一個畫面就是那一校）＞ 第一校。
@@ -196,10 +207,10 @@ const lineArt = (key: string, layer: 'wash' | 'ink', sizes: string) => responsiv
 const TAB_ART_SIZES = '(max-width: 900px) 72px, 170px'
 
 const chapters = computed(() => [
-  { id: 'care', label: props.page.chapterNames[0], hint: '五顆心的照顧' },
-  { id: 'spaces', label: props.page.chapterNames[1], hint: `${SPACES.length + 1} 個孩子的空間` },
-  { id: 'meals', label: props.page.chapterNames[2], hint: `${meal.month} 月菜單` },
-  ...(tours.value.length ? [{ id: 'campuses', label: props.page.chapterNames[3], hint: `${sceneCount.value} 個校園角落` }] : [])
+  { id: 'care', label: props.page.chapterNames[0] },
+  { id: 'spaces', label: props.page.chapterNames[1] },
+  { id: 'meals', label: props.page.chapterNames[2] },
+  ...(tours.value.length ? [{ id: 'campuses', label: props.page.chapterNames[3] }] : [])
 ].map((chapter) => ({ ...chapter, color: CHAPTER_COLORS[chapter.id]! })))
 
 // ---------- 分頁（WAI-ARIA tabs：左右鍵、Home、End） ----------
@@ -300,14 +311,14 @@ watch([() => props.page, () => props.campuses], () => windows?.refresh(), { deep
                   <source :media="ENVIRONMENT_HERO_WIDE_MEDIA" :srcset="hero.wide.srcset" :sizes="hero.wide.sizes" :width="hero.wide.width" :height="hero.wide.height">
                 </template>
                 <source v-if="hero.img.avifSrcset" type="image/avif" :srcset="hero.img.avifSrcset" :sizes="hero.img.sizes">
-                <img :src="hero.img.src" :srcset="hero.img.srcset" :sizes="hero.img.sizes" :width="hero.img.width" :height="hero.img.height" :style="pagePhotoStyle('70% 38%', page.heroPhoto)" :alt="pagePhotoAlt(HERO_ALT, page.heroPhoto, page.heroPhotoAlt)" loading="eager" fetchpriority="high">
+                <img :src="hero.img.src" :srcset="hero.img.srcset" :sizes="hero.img.sizes" :width="hero.img.width" :height="hero.img.height" :style="pagePhotoStyle('50% 22%', page.heroPhoto)" :alt="pagePhotoAlt(HERO_ALT, page.heroPhoto, page.heroPhotoAlt)" loading="eager" fetchpriority="high">
               </picture>
             </div>
           </div>
         </div>
         <nav class="renv-index" aria-label="本頁章節">
           <a v-for="chapter in chapters" :key="chapter.id" class="renv-hb" :class="`c-${chapter.color}`" :href="`#${chapter.id}`" @click="onChapterLink">
-            <b class="renv-index-name">{{ chapter.label }}</b><span class="renv-index-hint">{{ chapter.hint }}</span><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow-down" /></svg>
+            <b class="renv-index-name">{{ chapter.label }}</b>
           </a>
         </nav>
       </div>
@@ -327,6 +338,8 @@ watch([() => props.page, () => props.campuses], () => windows?.refresh(), { deep
           <div class="renv-hwin">
             <div class="renv-hwin-ph">
               <ResponsivePicture v-bind="framedPhoto('env-care-teacher', page.carePhoto, [1200, 2.34], ['(100vw - 40px)', 1.5])" :style="pagePhotoStyle('60% 50%', page.carePhoto)" :alt="pagePhotoAlt(CARE_PHOTO_ALT, page.carePhoto, page.carePhotoAlt)" loading="lazy" />
+              <!-- 心形窗的色片：只在捲動敘事啟動時顯示（一顆心一欄），窗長大相連時褪成照片 -->
+              <span class="renv-hwin-tint" aria-hidden="true"><i v-for="(_, i) in page.hearts" :key="i" :class="`c-${HEART_COLORS[i % 5]}`" /></span>
             </div>
           </div>
           <!-- 愛心蓋子：只有捲動敘事啟動時才顯示（蓋在照片上，往下捲縮成小愛心落到名稱上面）；平常名稱上面的小愛心是下面那一份 -->
@@ -383,7 +396,7 @@ watch([() => props.page, () => props.campuses], () => windows?.refresh(), { deep
                   <div class="renv-ph"><ResponsivePicture v-bind="spacePhoto(space)" :style="pagePhotoStyle(space.look.pos, space.photo)" :alt="pagePhotoAlt(space.alt, space.photo, space.photoAlt)" loading="lazy" /></div>
                 </figure>
                 <div class="renv-stop-tx">
-                  <p v-if="space.campusLabel" class="renv-stop-campus">{{ space.campusLabel }}</p>
+                  <p v-if="space.campusLabel && space.image !== 'env-space-plaza'" class="renv-stop-campus">{{ space.campusLabel }}</p>
                   <h3>{{ space.title }}</h3>
                   <p class="renv-stop-text"><Phrases :text="space.text" /></p>
                 </div>
@@ -398,26 +411,27 @@ watch([() => props.page, () => props.campuses], () => windows?.refresh(), { deep
       </div>
     </section>
 
-    <!-- 幼兒餐點：營養餐點書、一天五餐（圓點小路穿過五個盤子） -->
+    <!-- 幼兒餐點：營養餐點書（右緣夾著當月的索引籤）、一天五餐（圓點小路穿過五個盤子，時間牌掛在盤緣） -->
     <section id="meals" data-track-section="meals" class="renv-section renv-meals" aria-labelledby="meals-title">
       <div class="renv-wrap renv-meals-top">
         <div>
           <p class="renv-kicker c-mustard">{{ page.chapterNames[2] }}</p>
           <h2 id="meals-title" class="renv-title"><span v-for="(line, i) in pageTitleLines(page.mealsTitle)" :key="i">{{ line }}</span></h2>
           <p class="renv-text renv-meals-p"><Phrases :text="page.mealsText" /></p>
-          <a class="renv-btn c-mustard" :href="meal.href" target="_blank" rel="noopener">{{ meal.label }}<svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow-up-right" /></svg><span class="sr-only">（另開新視窗）</span></a>
+          <a class="renv-btn c-mustard" :href="meal.href" target="_blank" rel="noopener">{{ meal.label }}<span class="sr-only">（另開新視窗）</span></a>
         </div>
         <div class="renv-book">
           <i class="is-dome" aria-hidden="true" /><i class="is-ball" aria-hidden="true" />
           <a class="renv-book-c" :href="meal.href" target="_blank" rel="noopener" tabindex="-1" aria-hidden="true">
             <ResponsivePicture v-bind="responsiveImage('env-meal-book', '(max-width: 900px) 220px, 300px')" alt="" loading="lazy" />
+            <span class="renv-book-mark">{{ meal.month }} 月</span>
           </a>
         </div>
       </div>
       <div class="renv-day">
         <div class="renv-day-in">
           <h3 class="renv-day-title"><template v-for="(part, i) in dayTitle" :key="i"><span>{{ part }}</span>{{ i < dayTitle.length - 1 ? ' ' : '' }}</template></h3>
-          <div class="renv-day-tl" :style="{ '--dn': meals.length }">
+          <div class="renv-day-tl" :style="dayStyle">
             <div class="renv-day-rail" aria-hidden="true"><i /></div>
             <ol class="renv-day-list">
               <li v-for="(item, i) in meals" :key="i" class="renv-day-i" :class="[`c-${item.color}`, { 'is-small': item.small }]">
@@ -480,13 +494,9 @@ watch([() => props.page, () => props.campuses], () => windows?.refresh(), { deep
             tabindex="0"
             :hidden="tour.campus.key !== activeKey"
           >
-            <!-- 左欄：校名＋地址（連到 Google 地圖，同預約頁的所選校園）→ 這一校的角落（按哪個哪張換到大窗）→「下一所」 -->
+            <!-- 左欄：校名、這一校的角落（按哪個哪張換到大窗）與「下一所」 -->
             <div class="renv-panel-info">
               <h3>{{ tour.campus.name }}</h3>
-              <a v-if="tour.campus.address" class="renv-tour-map" :href="campusMapUrl(tour.campus)" target="_blank" rel="noopener noreferrer" :aria-label="`${tour.campus.address}，在 Google 地圖開啟（另開分頁）`">
-                <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-map-pin" /></svg><span>{{ tour.campus.address }}</span><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow-up-right" /></svg>
-              </a>
-              <p v-else-if="tour.campus.district" class="renv-tour-district">{{ tour.campus.district }}</p>
               <ul v-if="tour.scenes.length > 1" class="renv-corners">
                 <li v-for="scene in tour.scenes" :key="scene.key">
                   <button class="renv-corner" type="button" :aria-pressed="scene.key === leadKey(tour)" @click="showScene(tour, scene.key)">

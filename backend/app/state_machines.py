@@ -19,6 +19,7 @@ from app.common.state_machine import DerivedMachine, DerivedState, StateMachine,
 from app.content.models import REVIEW_STATUSES
 from app.facebook.models import POST_STATUSES
 from app.media.models import MediaJobStatus, MediaStatus
+from app.meta_leads.models import LEAD_STATUSES
 
 
 def _labelled(values, labels: dict[str, str]) -> dict[str, str]:
@@ -68,16 +69,21 @@ OUTBOX_MESSAGE = StateMachine(
     }),
     transitions=(
         Transition(None, "pending", "app.booking.outbox:enqueue_outbox", guard="給園方的通知"),
-        Transition(None, "pending", "app.booking.outbox:enqueue_parent_email", guard="給家長的信；沒留 Email 不排"),
+        Transition(None, "pending", "app.booking.outbox:enqueue_parent_email", guard="給家長的信；沒 Email、沒綁 LINE、這校也沒開通知型訊息才不排"),
         Transition(None, "pending", "app.booking.outbox:enqueue_day_closed_email", guard="休假日通知，同一天同一案只排一次"),
+        Transition("skipped", "pending", "app.booking.outbox:enqueue_day_closed_email", guard="取消停課後同一天再停課：家長沒收到過，重新排入"),
+        Transition("failed", "pending", "app.booking.outbox:enqueue_day_closed_email", guard="同一天再按一次停課：上次寄送失敗，重新排入"),
         Transition(None, "pending", "app.notifications.reminders:_enqueue", guard="定期工作排的提醒"),
         Transition("pending", "leased", "app.workers.lease_service:claim_next",
                    guard="next_attempt_at 已到；租約過期的 leased 也會被重新認領"),
+        Transition("pending", "skipped", "app.booking.outbox:_supersede",
+                   guard="給家長的變更信試寄失敗、還在等重試時又有新的變更：作廢，另排一封馬上寄"),
         Transition("leased", "sent", "app.workers.lease_service:ack"),
-        Transition("leased", "pending", "app.workers.lease_service:fail", guard="未達重試上限：退避 10/30/60/300/900 秒"),
-        Transition("leased", "failed", "app.workers.lease_service:fail", guard="重試滿 MAX_ATTEMPTS 次"),
+        Transition("leased", "pending", "app.workers.lease_service:fail", guard="未達重試上限：間隔從 10 秒逐次拉長到 30 分鐘"),
+        Transition("leased", "failed", "app.workers.lease_service:fail",
+                   guard="拒收、金鑰失效重試滿 5 次（約 8 分鐘）；服務掛掉、連不上、當日額度用完滿 25 次（約 10 小時）"),
         Transition("leased", "skipped", "app.workers.lease_service:skip", guard="寄送當下已不適用（改期、取消、已處理）"),
-        Transition("failed", "pending", "app.workers.lease_service:requeue", guard="後台手動重新排入；呼叫端先確認是 failed",
+        Transition("failed", "pending", "app.workers.lease_service:requeue", guard="後台手動重新排入；呼叫端先確認是 failed，或試過 5 次還在自動重試的 pending",
                    effects="重試次數歸零；已送達的管道記在 notification_deliveries，重送時略過"),
     ),
     writers=("app/booking/outbox.py", "app/notifications/reminders.py", "app/workers/lease_service.py"),
@@ -248,6 +254,28 @@ FACEBOOK_PAGE_POST = StateMachine(
     writers=("app/facebook/routes.py",),
 )
 
+META_LEAD = StateMachine(
+    key="meta_lead",
+    title="廣告名單收件匣",
+    model="app.meta_leads.models:MetaLead",
+    field="status",
+    states=_labelled(LEAD_STATUSES, {"new": "未處理", "converted": "已轉成案件", "dismissed": "已略過"}),
+    transitions=(
+        Transition(None, "new", "app.meta_leads.sync:_write_leads", guard="同步只新增名單，同一筆名單再讀到就略過"),
+        Transition("new", "dismissed", "app.meta_leads.service:dismiss"),
+        Transition("dismissed", "new", "app.meta_leads.service:restore"),
+        Transition("new", "converted", "app.meta_leads.service:mark_converted",
+                   guard="後台補登成功（同一個交易，名單與案件同一校）",
+                   effects="記案件 id；清掉名單上的姓名、電話、作答"),
+        Transition("dismissed", "converted", "app.meta_leads.service:mark_converted",
+                   guard="後台補登成功（同一個交易，名單與案件同一校）",
+                   effects="記案件 id；清掉名單上的姓名、電話、作答"),
+    ),
+    writers=("app/meta_leads/service.py",),
+    notes="規格 6.2 不得自動建案：名單只在人員按「轉成參觀案件」、補登成功後才變成案件。"
+          "沒轉成案件的名單收到 WEBSITE_META_LEADS_RETENTION_DAYS 天後由 maintenance 刪除（不是狀態轉移）。",
+)
+
 MACHINES: tuple[StateMachine, ...] = (
     VISIT_REQUEST,
     OUTBOX_MESSAGE,
@@ -259,6 +287,7 @@ MACHINES: tuple[StateMachine, ...] = (
     ROSTER_STUDENT,
     AD_CONVERSION_JOB,
     FACEBOOK_PAGE_POST,
+    META_LEAD,
 )
 
 

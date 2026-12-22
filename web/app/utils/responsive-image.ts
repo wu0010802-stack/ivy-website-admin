@@ -37,16 +37,19 @@ export const HOME_HERO_SIZES = '100vw'
 export const ADMISSION_HERO_IMAGE = 'admission-hello'
 
 /**
- * 常春藤環境頁首屏照片的橫幅母檔（1960×934；後台「常春藤環境頁」顯示的內建照片也是這張）。
+ * 常春藤環境頁首屏照片的橫幅母檔（2026-12-22 起 2400×1143、2.1:1；後台「常春藤環境頁」顯示的內建照片也是這張）。
  * 2026-11-17「拱窗打開」起，901 以上的首屏是一幅橫的大畫面（桌機釘住時從右邊一扇拱窗打開成整幕），用的就是這張。
  */
 export const ENVIRONMENT_HERO_IMAGE = 'env-hero-hug'
 /**
- * 900 以下（手機、平板）首屏只有一扇直的拱窗，載入的是這張裁好的直幅（2026-11-13）：拱窗只看得到橫幅中間偏右的四成，
- * 手機 DPR3 卻要為了那四成下載整張 1960w（AVIF 93 KB）；裁好的直幅 747×934 只要 49 KB、首屏照片（LCP）少載一半。
- * 裁法：高度全留，寬＝高 × 0.8＝747，左緣＝(1960 − 747) × 0.7＝849——首屏的 object-position 70% 套在裁好的檔上，取景和裁之前一樣。
- * 換內建照片時兩張要一起換：`python3 - <<…` 依上式裁出 `env-hero-hug-arch.webp`（q96），再跑
- * `python3 scripts/optimize-site-images.py --only env-hero-hug env-hero-hug-arch`。
+ * 900 以下（手機、平板）首屏只有一扇直的拱窗，載入的是這張裁好的直幅（2026-11-13）：拱窗只看得到橫幅的一小塊，
+ * 手機 DPR3 卻要為了它下載整張橫幅（AVIF 94 KB）；裁好的直幅 800×1000 是 56 KB，首屏照片（LCP）少載四成。
+ * 2026-12-22 起直幅不從橫幅裁，改從同一張原檔另外裁：直的窗看得到孩子整個上半身，不是橫幅裡的半身特寫。
+ * 原檔是園方雲端「照片／20260123 外師戶外課／2026戶外外師課-9032.jpg」（6598×4399），範圍用原圖寬、高的比例記：
+ * - 橫幅：左 0、上 .070、寬 .82、2.1:1。桌機一開始只露出橫幅的 50%–84%（那扇小拱窗），主角的臉要落在 60%–70%；
+ *   比例不能大於 2.15:1（框最瘦的時候），否則左右會被裁、sizes 的倍率也會變。
+ * - 直幅：左 .315、上 .02、寬 .49、0.8:1。
+ * 換內建照片時兩張一起換、存成 q95 的母檔，再跑 `python3 scripts/optimize-site-images.py --only env-hero-hug env-hero-hug-arch`。
  */
 export const ENVIRONMENT_HERO_ARCH_IMAGE = 'env-hero-hug-arch'
 
@@ -86,17 +89,24 @@ export function environmentHeroWideImage() {
   return responsiveImage(ENVIRONMENT_HERO_IMAGE, environmentHeroWideSizes(environmentHeroFactor(info?.width, info?.height, ENVIRONMENT_HERO_WIDE_ASPECT)))
 }
 
+/** DPR 2.5 以上的手機：照片寬度估成七成，照片仍有 2 倍以上密度、檔案少約四成（DESIGN.md 2026-10-05、11-12）。 */
+const DENSE_PHONE_MEDIA = '(max-width: 760px) and (min-resolution: 2.5dppx)'
+const DENSE_PHONE_RATIO = 0.7
+
 /**
  * 入學資訊頁（2026-09-28 入學護照版）的首屏照片是護照左頁的 4:3 照片欄（admission-passport.css 的
  * `.ap-photo img`），object-fit: cover；原圖比 4:3 寬時左右被裁，要畫的寬度＝欄寬 × (原圖寬高比 ÷ 4/3)。
  * 桌機欄寬約 480px（護照最寬 1240、左右頁 1:1.08、頁內留白 40、相框 8＋1）；760px 以下護照只剩一頁，
  * 欄寬＝視窗 − 86px（外框 8×2、頁內 18×2、相框 9×2、護照左右留白 8×2）。頁面 <img> 與 usePageSeo 的預載共用。
+ * 2026-12-22：DPR 2.5 以上的手機把寬度估成七成（同特色教學 hero、預約頁校區卡，規則見 DESIGN.md「第三方腳本等整頁載完才載」
+ *   一節的最後第二條），390 寬 DPR3 從 1200w（56 KB）改挑 800w（32 KB）。DPR 2 與桌機照舊。
  */
 export const ADMISSION_HERO_ASPECT = 4 / 3
 export function admissionHeroImage() {
   const info = Object.hasOwn(manifest, ADMISSION_HERO_IMAGE) ? (manifest as Record<string, ImageInfo>)[ADMISSION_HERO_IMAGE] : undefined
   const factor = Number((info ? Math.max(1, info.width / info.height / ADMISSION_HERO_ASPECT) : 1).toFixed(2))
-  return responsiveImage(ADMISSION_HERO_IMAGE, `(max-width: 760px) calc((100vw - 86px) * ${factor}), ${Math.round(490 * factor)}px`)
+  const dense = Number((factor * DENSE_PHONE_RATIO).toFixed(2))
+  return responsiveImage(ADMISSION_HERO_IMAGE, `${DENSE_PHONE_MEDIA} calc((100vw - 86px) * ${dense}), (max-width: 760px) calc((100vw - 86px) * ${factor}), ${Math.round(490 * factor)}px`)
 }
 
 /**
@@ -140,12 +150,14 @@ export const ABOUT_HERO_IMAGE = 'about-hero'
  * - 901px 以上（2026-11-12）：右欄一個 6:5 的框，照片照框高畫滿、只露出右邊八成（左邊裁到木柱為止），
  *   所以要畫的寬度是框寬 × 1.25。框最寬約 695px（版心 1280、欄距 88、右欄 7/12）→ 869px，寫 880px。
  * - 900px 以下：標題底下一張和版心同寬的照片（701–900 裁成 2:1、700 以下 3:2，都是照框寬畫滿），寫「視窗 − 40px」。
+ * - 2026-12-22：DPR 2.5 以上的手機把寬度估成七成（同特色教學 hero），390 寬 DPR3 從 1200w（82 KB）改挑 800w（48 KB）。
+ *   428 寬以上的 DPR3 手機（iPhone Plus、Pro Max）算出來剛好超過 800，仍挑 1200w；再壓低會不到 2 倍密度。
  * 2026-11-11 是各寬度都和版心同寬（(max-width: 1408px) calc(100vw − 40px), 1280px）；
  * 2026-11-10 是右欄一張 4:3（母檔裁成 1600×1200），(max-width: 900px) calc(100vw − 40px), 700px；
  * 2026-11-03～11-10 是 3:2 卡紙（有卡紙框），calc(100vw − 68px), 560px；
  * 2026-10-30～11-02 是 2000×803 創辦人橫幅裁 4:3，calc((100vw − 60px) × 1.53), 940px。
  */
-export const ABOUT_HERO_SIZES = '(max-width: 900px) calc(100vw - 40px), 880px'
+export const ABOUT_HERO_SIZES = '(max-width: 760px) and (min-resolution: 2.5dppx) calc((100vw - 40px) * .7), (max-width: 900px) calc(100vw - 40px), 880px'
 
 export function responsiveImage(name: string, sizes = '100vw'): ResponsiveImageAttrs {
   // 只查 manifest 自己的鍵：CMS 代號若是 `__proto__`、`constructor`，

@@ -32,11 +32,11 @@ export const ROLE_LABELS: Record<Role, string> = {
 // 新增帳號時給總管理者看的角色說明（規格 7 權限表，2026-09-25 業主裁定
 // 接待人員可以處理案件）。要跟 backend/app/auth/permissions.py 一致。
 export const ROLE_DESCRIPTIONS: Record<Role, string> = {
-  super_admin: '管理全部校區、使用者、全站內容與設定。',
-  campus_admin: '處理指定校區的內容、預約設定、時段與參觀案件。匯出家長個資要另外授權。',
+  super_admin: '管理全部校區、使用者、全站內容與設定，看成效統計。',
+  campus_admin: '處理指定校區的內容、預約設定、時段與參觀案件。匯出家長個資、看招生統計要另外授權。',
   editor: '編輯指定校區的內容與素材；不能發布，改好送審，由校區管理者發布。看不到家長個資。',
   reception: '處理指定校區的參觀案件：記聯絡紀錄、排入既有時段、補登、改期、取消與完成。不能新增時段、改預約設定或官網內容。',
-  readonly: '查看指定校區的內容與官網瀏覽、速度統計；看不到家長個資。',
+  readonly: '查看指定校區的內容；看不到家長個資。',
 }
 
 export const ROLE_ORDER: Role[] = ['campus_admin', 'editor', 'reception', 'readonly', 'super_admin']
@@ -210,6 +210,16 @@ export function staffWithEmail(person: StaffPerson | null | undefined): string {
   const name = person?.display_name?.trim()
   const email = staffEmail(person)
   return name && email ? `${name}（${email}）` : name || email
+}
+
+/** 「解除綁定並登出」與重設密碼會一起清掉的快速登入：Google／LINE 綁定，2026-11-27 起還有 Passkey
+ * （後端 service.clear_external_logins；2026-12-08 審查補上 Passkey）。都沒有回空字串。 */
+export function clearableLoginsText(user: { google_linked: boolean; line_linked: boolean; passkey_count?: number }): string {
+  const linked = user.google_linked || user.line_linked
+  const passkey = (user.passkey_count ?? 0) > 0
+  if (linked && passkey) return 'Google／LINE 綁定與 Passkey'
+  if (passkey) return 'Passkey'
+  return linked ? 'Google／LINE 綁定' : ''
 }
 
 type StaffFieldPrefix = 'actor' | 'created_by' | 'updated_by' | 'submitted_by'
@@ -462,9 +472,15 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'line.group.visit_attend': '在 LINE 群組標記已到場',
   'line.group.visit_no_show': '在 LINE 群組標記未到場',
   'line.group.recruitment_field': '填寫招生欄位（LINE 群組）',
+  // 2026-11-27：總部群組在統計異常卡片按「知道了」（docs/specs/2026-11-27-line-card-buttons-design.md §4）。
+  'line.group.stats_health_mute': '統計異常先不提醒（LINE 群組）',
   'line.parent_account.update': '更新家長 LINE 通知帳號',
   'line.parent.link': '家長開啟 LINE 通知',
+  // 2026-11-28：後台改官方帳號的圖文選單（docs/specs/2026-11-28-line-apis-design.md §4.4）。
+  'line.rich_menu.update': '更新 LINE 圖文選單',
   'line.parent.unlink': '家長關閉 LINE 通知',
+  // 2026-11-25：家長在 LINE「我的預約」確定取消（docs/specs/2026-11-25-line-more-features-design.md §8）。
+  'line.parent.cancel': '家長在 LINE 取消預約',
   'user.create': '新增帳號',
   'user.set_active': '變更帳號啟用狀態',
   'user.set_scope': '變更負責校區',
@@ -507,6 +523,10 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'facebook_post.import': 'Facebook 貼文轉成消息草稿',
   'facebook_post.dismiss': '略過 Facebook 貼文',
   'facebook_post.restore': '放回 Facebook 貼文',
+  'meta_leads.sync': '同步廣告名單',
+  'meta_lead.dismiss': '略過廣告名單',
+  'meta_lead.restore': '放回廣告名單',
+  'meta_ads.sync': '更新 Meta 廣告花費',
   'user.link_google': '綁定 Google 登入',
   'user.unlink_google': '解除 Google 登入綁定',
   'user.login_google': 'Google 登入',
@@ -518,6 +538,10 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'user.login_locked': '帳號密碼登入暫停（連續錯誤）',
   'user.login_line': 'LINE 登入',
   'user.login_line_failed': 'LINE 登入失敗',
+  'user.add_passkey': '登記指紋／臉部辨識登入',
+  'user.remove_passkey': '刪除指紋／臉部辨識登入',
+  'user.login_passkey': '指紋／臉部辨識登入',
+  'user.login_passkey_failed': '指紋／臉部辨識登入失敗',
   'user.logout': '登出',
   'user.clear_external_logins': '解除外部登入綁定',
   'visit_schedule.update': '更新每週開放規則',
@@ -575,6 +599,9 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'enrolled_roster.clear': '清除在籍資料',
   'ad_spend.upsert': '填寫廣告花費',
   'ad_spend.delete': '刪除廣告花費',
+  // 搜尋需求（Keyword Planner，2026-11-25）
+  'search_keyword.create': '新增搜尋需求關鍵字',
+  'search_keyword.delete': '刪除搜尋需求關鍵字',
   'enrollment_history.import': '匯入歷年註冊',
 }
 
@@ -598,6 +625,8 @@ export const AUDIT_REASON_LABELS: Record<string, string> = {
   wrong_password: '密碼錯誤',
   not_linked: '沒有綁定這個 Google／LINE 帳號的後台帳號',
   failed: '驗證未完成或逾時',
+  unknown_credential: '這組指紋／臉部辨識沒有登記在任何帳號（可能已被刪除）',
+  invalid: '指紋／臉部辨識的驗證沒有通過',
   // 以下三個是 2026-10-06 以前 Google 用 Email 自動綁定時的原因，舊紀錄還會出現。
   unverified_email: 'Google 帳號 Email 未驗證',
   unsupported_account: '不是 Gmail 或 Google Workspace 帳號',
@@ -613,6 +642,8 @@ export const AUDIT_REASON_LABELS: Record<string, string> = {
   link_expired: '連結已過期',
   link_used: '連結已經用過',
   link_revoked: '連結已作廢（寄了新連結、密碼已變更或帳號停用）',
+  // 官方帳號被移出 LINE 群組後又被拉回，系統解除原本的校區綁定（line.campus_target.update，2026-11-19）。
+  line_group_rejoined: '官方帳號被移出群組後又被拉回，需重新設定',
 }
 
 export function auditReasonLabel(reason: string): string {
@@ -655,6 +686,8 @@ export const VISIT_EVENT_LABELS: Record<string, string> = {
   // 排除標記（2026-10-15）：測試或重複的案件不算進統計；原因類別在 after.reason，說明在歷程的 reason。
   excluded: '標記為排除',
   exclusion_removed: '取消排除',
+  // 2026-11-25：家長在 LINE 參觀提醒按「會準時到」（同一場次只記第一次）。
+  attendance_confirmed: '家長回覆會準時到',
 }
 
 export function visitEventLabel(eventType: string): string {
@@ -662,12 +695,14 @@ export function visitEventLabel(eventType: string): string {
 }
 
 // 歷程是誰做的：後台人員另外顯示帳號；家長沒有帳號、系統是定期工作；
-// LINE 群組是園方在群組卡片上按已到場／未到場（2026-11-17，對不到後台帳號）。
+// LINE 群組是園方在群組卡片上按已到場／未到場（2026-11-17，對不到後台帳號）；
+// 家長（LINE）是家長在 LINE 一對一按會準時到、從「我的預約」取消（2026-11-25）。
 export const VISIT_EVENT_SOURCE_LABELS: Record<string, string> = {
   staff: '園方人員',
   parent: '家長',
   system: '系統自動',
   line_group: 'LINE 群組',
+  line_parent: '家長（LINE）',
 }
 
 // 家長資料被改的欄位名（歷程 details_updated 與稽核 visit_request.update_details 都只記欄位名，不記內容）。
@@ -742,6 +777,9 @@ export const AUDIT_TARGET_LABELS: Record<string, string> = {
   contact_phrases: '聯絡片語',
   facebook_page: 'Facebook 粉專',
   facebook_post: 'Facebook 貼文',
+  meta_lead: '廣告名單',
+  meta_lead_page: 'Meta 名單同步',
+  meta_ad_account: 'Meta 廣告帳號',
   line_group: 'LINE 群組',
   line_verification_code: 'LINE 群組驗證碼',
   recruitment_visit: '招生訪視',
@@ -752,8 +790,13 @@ export const AUDIT_TARGET_LABELS: Record<string, string> = {
   roster_snapshot: '結算紀錄',
   enrolled_roster: '在籍清冊',
   ad_spend: '廣告花費',
+  search_keyword: '搜尋需求關鍵字',
   enrollment_history: '歷年註冊',
   error_group: '錯誤回報',
+  // 2026-11-27：統計異常「知道了」（line.group.stats_health_mute）。
+  stats_health: '官網統計異常提醒',
+  // 2026-11-28：圖文選單（line.rich_menu.update）對的是官方帳號。
+  line_account: 'LINE 官方帳號',
 }
 
 // 招生漏斗階段（後端 app/admissions/constants.py STAGE_LABELS，園務原文）。
@@ -1240,10 +1283,12 @@ export function configChangeLines(
     .map((key) => `${AUDIT_FIELD_LABELS[key] ?? BOOKING_CONFIG_FIELD_LABELS[key] ?? key}：${valueLabel(key, before[key])} → ${valueLabel(key, after[key])}`)
 }
 
-// 總管理者逐人授予的授權（後端 GRANTABLE_CAPABILITIES）。
+// 總管理者逐人授予的授權（後端 GRANTABLE_CAPABILITIES）。稽核紀錄與「我的帳號」用；
+// 權限對照表另有一份（permissionLabels.ts，字略有不同），兩邊的 key 由 permissionLabels.test.ts 對齊。
 export const GRANT_LABELS: Record<string, string> = {
   'content.shared': '全站內容',
   'booking.export': '匯出個資',
+  'admissions.stats': '招生統計',
 }
 
 export function grantLabels(codes: readonly unknown[]): string {
@@ -1273,6 +1318,7 @@ export const REFERRAL_SOURCE_LABELS: Record<string, string> = { friends_family: 
 export const TOUCH_SOURCE_LABELS: Record<string, string> = {
   direct: '直接進站',
   search: '搜尋引擎',
+  ai: 'AI 助理',
   facebook: 'Facebook',
   instagram: 'Instagram',
   line: 'LINE',

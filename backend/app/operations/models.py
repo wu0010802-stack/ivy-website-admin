@@ -8,6 +8,7 @@ from sqlalchemy import JSON, Boolean, CheckConstraint, Date, DateTime, Enum, Flo
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.campuses.models import CAMPUS_KEYS
 from app.db import Base
 
 
@@ -283,7 +284,8 @@ class RetentionRun(Base):
 # 內容興趣統計的來源分類：瀏覽器只回報這幾種代碼，不回報來源網址。要和
 # web/shared/engagement.ts 的 ENGAGEMENT_SOURCES 一致（web 測試會比對），後台
 # admin/src/api/engagement.ts 的 SOURCE_LABELS 也要有中文。
-ENGAGEMENT_SOURCES = ("direct", "search", "facebook", "instagram", "line", "youtube", "ads", "other")
+# ai（2026-11-20）：ChatGPT、Perplexity、Gemini、Copilot 等 AI 助理的回答裡點進來（不是廣告；廣告一律算 ads）。
+ENGAGEMENT_SOURCES = ("direct", "search", "ai", "facebook", "instagram", "line", "youtube", "ads", "other")
 # 單次瀏覽的停留上限（30 分鐘）；分頁開著不動不會一直累計，瀏覽器端也只算有操作的時間。
 ENGAGEMENT_MAX_ACTIVE_MS = 1_800_000
 ENGAGEMENT_MAX_KEYS = 24
@@ -298,6 +300,17 @@ ENGAGEMENT_READ_ACTION = "read_end"
 ENGAGEMENT_FORM_STEPS = ("form_date", "form_slot", "form_contact", "form_submit")
 ENGAGEMENT_FORM_NO_SLOTS = "form_no_slots"
 ENGAGEMENT_FORM_INVALID = "form_invalid"
+# 校區去向統計：只有帶版本標記的瀏覽才能區分「沒有點」與舊頁面未記錄。
+ENGAGEMENT_CAMPUS_TRACKING = "campus_tracking"
+ENGAGEMENT_FORM_AVAILABLE = "form_slots_available"
+ENGAGEMENT_CONTACT_AFTER_EMPTY = "contact_after_empty"
+ENGAGEMENT_CONTACT_ACTIONS = tuple(
+    f"contact_{channel}_{campus}" for campus in CAMPUS_KEYS for channel in ("phone", "line")
+)
+ENGAGEMENT_CAMPUS_ACTIONS = frozenset((
+    ENGAGEMENT_CAMPUS_TRACKING, ENGAGEMENT_FORM_AVAILABLE, ENGAGEMENT_CONTACT_AFTER_EMPTY,
+    ENGAGEMENT_FORM_NO_SLOTS, ENGAGEMENT_BOOKED_ACTION, *ENGAGEMENT_CONTACT_ACTIONS,
+))
 # 入學試算查到的班別（入學資訊頁，只記班別不記生日）。順序同官網的分班表，
 # 要和 web/app/utils/engagement.ts 的 CLASS_ACTIONS 一致（web 測試會比對）。
 ENGAGEMENT_CLASS_ACTIONS = ("class_young", "class_toddler", "class_small", "class_middle", "class_big", "class_school")
@@ -335,6 +348,13 @@ class EngagementVisit(Base):
     sections: Mapped[dict[str, int]] = mapped_column(JSONB, nullable=False)
     actions: Mapped[dict[str, int]] = mapped_column(JSONB, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # 進站當天＝False、跨台北日回訪＝True；舊資料或無 cookie＝NULL。
+    returning: Mapped[bool | None] = mapped_column(nullable=True)
+    # 同一瀏覽器的匿名代號（2026-11-19，docs/specs/2026-11-19-cookie-stats-design.md §4～6）：ivy_src 裡的隨機碼
+    # 經 HMAC 後的前 32 個十六進位字元。只在這張表、跟著 90 天清掉；不寫進預約案件。沒有 cookie／DNT＝NULL。
+    browser_key: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    # 造訪開始時 ivy_campus 記住的校區（§7）；沒有＝NULL。
+    campus_pref: Mapped[str | None] = mapped_column(String(32), nullable=True)
     # 這是這次造訪的第幾頁（從 1 起算），用來看進站頁、離開頁與瀏覽順序。2026-11-11 第二輪加，
     # 之前的紀錄與還開著舊版頁面的瀏覽器是 NULL。
     seq: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -343,3 +363,102 @@ class EngagementVisit(Base):
     # 這次瀏覽的第幾次回報：晚到的舊回報不能把區塊與互動蓋回舊值（回報是 fire-and-forget，
     # 切到背景、換頁、關分頁的幾筆可能不照順序到）。沒帶的舊版頁面照舊以後到的為準。
     rev: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class EngagementMonthly(Base):
+    """內容興趣的每月彙總（2026-11-20，docs/specs/2026-11-20-analytics-more-design.md §1）。
+
+    engagement_visits 只留 90 天，明年的招生季就沒辦法和今年同月比；這張表每天把「整個月的紀錄都還在」的月份
+    重算一次（刪掉那個月再寫），紀錄開始被清之後就不再動，留下來的是那個月完整時的數字。只有計數與中位數，
+    沒有任何訪客資料，不清。
+
+    kind／key：total（key 空字串，另外記 first_day、last_day）、device（mobile／desktop）、source（來源代碼）、
+    page（頁面代碼，各校頁併成一列）、returning（new／returning／unknown）、form（預約表單走到哪一步）。"""
+
+    __tablename__ = "engagement_monthly"
+
+    month: Mapped[date] = mapped_column(Date, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(16), primary_key=True)
+    key: Mapped[str] = mapped_column(String(32), primary_key=True)
+    sessions: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    visits: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    booked_sessions: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # total＝每次造訪停留的中位數；page＝這頁每次瀏覽停留的中位數。其他 kind 是 NULL。
+    median_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # 只有 total 有：這個月實際算到哪幾天（月初碰到成效統計起算日、本月還沒過完）。
+    first_day: Mapped[date | None] = mapped_column(Date, nullable=True)
+    last_day: Mapped[date | None] = mapped_column(Date, nullable=True)
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+# 找不到的網址從哪裡來（2026-11-20 §4）：none＝沒有來源網址（書籤、打字、App 內開啟）、internal＝站內連結、
+# search＝搜尋引擎、external＝其他網站；crawler＝搜尋引擎或 AI 爬蟲自己來抓（官網伺服器看 User-Agent 記的）。
+NOT_FOUND_REFS = ("none", "internal", "search", "external", "crawler")
+NOT_FOUND_PATH_MAX = 160
+NOT_FOUND_RETENTION_DAYS = 90
+# 一天最多記這麼多個不同的網址：亂打的網址灌不爆這張表，滿了只累加已經有的。
+NOT_FOUND_DAILY_PATHS = 300
+# 掃描程式試探設定檔的網址（crawler_service.is_probe_path）另有上限，不佔上面的名額（2026-12-08 審查：
+# 掃描一輪就上百個，原本會把當天的名額用完，之後真的壞連結記不進來）。統計頁只列這類的次數與網址數。
+NOT_FOUND_DAILY_PROBE_PATHS = 100
+
+
+class NotFoundDaily(Base):
+    """官網 404：台北日 × 網址路徑 × 從哪裡來 → 次數（2026-11-20 §4）。只存路徑（不含 ?query 與 #），
+    看舊網站（Wix）的連結落在哪些不存在的網址、要補哪些轉址。保留 90 天。"""
+
+    __tablename__ = "not_found_daily"
+    __table_args__ = (
+        UniqueConstraint("day", "path", "ref", name="uq_not_found_daily_bucket"),
+        CheckConstraint(f"ref IN {NOT_FOUND_REFS!r}", name="ck_not_found_daily_ref"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    day: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    path: Mapped[str] = mapped_column(String(NOT_FOUND_PATH_MAX), nullable=False)
+    ref: Mapped[str] = mapped_column(String(16), nullable=False)
+    hits: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+# 爬蟲抓的是哪一類網址（2026-11-20 §7）：公開頁的頁面代碼（同瀏覽統計），加上 robots、sitemap、llms 三個檔案，
+# 其他（含 404）算 other。
+CRAWLER_PAGE_MAX = 16
+
+
+class CrawlerHitDaily(Base):
+    """搜尋引擎與 AI 爬蟲抓官網的次數：台北日 × 爬蟲 × 頁面 × 回應類別（2xx／3xx／4xx／5xx）→ 次數
+    （2026-11-20 §7）。官網伺服器看 User-Agent 認（自稱的，沒有反查 DNS），每分鐘彙總送一次。只有計數，不清。"""
+
+    __tablename__ = "crawler_hits_daily"
+    __table_args__ = (UniqueConstraint("day", "bot", "page", "status_class", name="uq_crawler_hits_daily_bucket"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    day: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    bot: Mapped[str] = mapped_column(String(32), nullable=False)
+    page: Mapped[str] = mapped_column(String(CRAWLER_PAGE_MAX), nullable=False)
+    # 回應類別 2xx／3xx／4xx／5xx（不是狀態機，欄位名避開 status：tests/test_state_machines.py 守門）。
+    status_class: Mapped[str] = mapped_column(String(3), nullable=False)
+    hits: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class StatsHealthRun(Base):
+    """統計健康檢查已經推到某個總部 LINE 群組（2026-11-20 §2）：同一天的異常每個群組只推一次。"""
+
+    __tablename__ = "stats_health_runs"
+
+    target_id: Mapped[str] = mapped_column(
+        ForeignKey("line_groups.target_id", ondelete="CASCADE"), primary_key=True
+    )
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class StatsHealthMute(Base):
+    """總部群組在統計異常卡片按了「知道了」（2026-11-27，docs/specs/2026-11-27-line-card-buttons-design.md §4）：
+    這種問題到 muted_until（含）為止不推 LINE。暫停的是問題，不是群組；後台成效統計頁照常顯示。"""
+
+    __tablename__ = "stats_health_mutes"
+
+    issue_key: Mapped[str] = mapped_column(String(32), primary_key=True)
+    muted_until: Mapped[date] = mapped_column(Date, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

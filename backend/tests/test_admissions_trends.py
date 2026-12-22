@@ -163,6 +163,11 @@ def _by_key(body: dict) -> dict[str, dict]:
     return {row["key"]: row for row in body["villages"]}
 
 
+def _core(row: dict) -> dict:
+    """去掉同比環比（infants、compare，另在 test_admissions_trends_compare.py 測）：這裡的整列比對只看原本的欄位。"""
+    return {key: value for key, value in row.items() if key not in ("infants", "compare")}
+
+
 def _school(name: str, *, partial: bool = False, free_zone: bool = False) -> dict:
     """一列對到的國小（測試用的校名都只有一所）。"""
     (school,) = [school for school in sd.schools().values() if school.name == name]
@@ -200,7 +205,7 @@ async def test_trends_one_km(admin_client, db_session, located_campus):
     assert body["sources"]["new_homes"] == {"latest": None, "seasons": [], "unplaced": 0, "note": ""}
     assert body["sources"]["presale"] == {"version": None, "unplaced": 0, "note": ""}
     rows = _by_key(body)
-    assert rows[BENYANG] == {
+    assert _core(rows[BENYANG]) == {
         "key": BENYANG, "district": "三民區", "village": "本揚里", "codes": [BENYANG], "merged": False,
         "distance_m": 300, "children": 120, "kids_net": 20, "kids_base": 100, "kids_level": "up2",
         # 每月出生 2 位；每月遷入 10 − 遷出 4 ＋ 住址變更入 2 − 出 1＝7 人。
@@ -212,7 +217,7 @@ async def test_trends_one_km(admin_client, db_session, located_campus):
     assert (rows[BAOYE]["kids_net"], rows[BAOYE]["kids_level"]) == (0, "flat")
     assert (rows[BAOGUO]["kids_net"], rows[BAOGUO]["kids_level"]) == (-20, "down2")
     # 沒有任何資料的近鄰里：數字是 null，不是 0。
-    assert rows[BAOHUA] | {"distance_m": 0} == {
+    assert _core(rows[BAOHUA]) | {"distance_m": 0} == {
         "key": BAOHUA, "district": "三民區", "village": "寶華里", "codes": [BAOHUA], "merged": False, "distance_m": 0,
         "children": None, "kids_net": None, "kids_base": None, "kids_level": "unknown",
         "births_12m": None, "marriages_12m": None, "migration_net_12m": None, "income_median": None, "income_boundary_changed": False,
@@ -245,7 +250,7 @@ async def test_boundary_adjusted_villages_are_merged_with_the_old_codes(admin_cl
     await _seed(db_session)
     group = _by_key(await _get(admin_client))[f"group:三民區:{BENSHANG}"]
     # 本上里 115-07 調整過、舊里 115-07 起不見了：同區合併成一列，數字整組相加（舊里只有一年前有孩子）。
-    assert group == {
+    assert _core(group) == {
         "key": f"group:三民區:{BENSHANG}", "district": "三民區", "village": "本上里", "codes": [BENSHANG, OLD_CODE],
         "merged": True, "distance_m": 500, "children": 40, "kids_net": 40 - 44, "kids_base": 44, "kids_level": "down1",
         "births_12m": 0, "marriages_12m": None, "migration_net_12m": 0, "income_median": None, "income_boundary_changed": False,
@@ -270,7 +275,7 @@ async def test_small_routine_adjustments_do_not_merge(admin_client, db_session, 
 async def test_baseline_sums_rows_and_compares_births_with_the_same_months(admin_client, db_session, located_campus):
     await _seed(db_session)
     baseline = (await _get(admin_client))["baseline"]
-    assert baseline == {
+    assert _core(baseline) == {
         "villages": 12,
         "villages_outside": 0,
         "children": 120 + 100 + 80 + 40,

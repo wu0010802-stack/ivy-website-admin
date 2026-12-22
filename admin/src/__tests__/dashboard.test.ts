@@ -120,6 +120,172 @@ describe('總覽＝今天的行程板', () => {
   })
 })
 
+// 2026-11-26 總覽 UI/UX 優化：結構照 10-06 行程板，修現況截圖看到的問題。
+describe('總覽優化（2026-11-26）', () => {
+  it('「現在」線畫在第一組還沒開始的參觀前面，報讀器不唸；「N 組結束了還沒標記」加粗', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(new Date('2026-11-26T14:20:00+08:00').getTime())
+    const list = [
+      visit({ id: 'ended', start_time: '11:00:00', end_time: '12:00:00' }),
+      visit({ id: 'now', parent_name: '黃媽媽', start_time: '14:00:00', end_time: '15:00:00' }),
+      visit({ id: 'later', parent_name: '張爸爸', start_time: '15:30:00', end_time: '16:30:00' }),
+    ]
+    const wrapper = await mountDashboard({ ...base(), today_visits: 3, today_visit_list: list, week_campuses: week() })
+    const items = wrapper.findAll('.today > li')
+    const line = items.findIndex(li => li.classes('today__now'))
+    expect(line).toBeGreaterThan(-1)
+    expect(items[line]!.attributes('aria-hidden')).toBe('true')
+    expect(items[line]!.text()).toBe('現在 14:20')
+    expect(items[line + 1]!.text()).toContain('張爸爸')
+    expect(items[line - 1]!.text()).toContain('黃媽媽')
+    // 名單列數不受影響。
+    expect(wrapper.findAll('.today li.today__row')).toHaveLength(3)
+    expect(wrapper.get('.dash__sum-alert').text()).toBe('1 組結束了還沒標記')
+    expect(wrapper.get('.dash__sum').text()).toBe('義華 3 組，1 組結束了還沒標記')
+  })
+
+  it('全部還沒開始、或全部已經開始時不畫「現在」線', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(new Date('2026-11-26T08:00:00+08:00').getTime())
+    const list = [visit({ id: 'a', start_time: '10:00:00' }), visit({ id: 'b', start_time: '15:00:00', end_time: '16:00:00' })]
+    const early = await mountDashboard({ ...base(), today_visits: 2, today_visit_list: list })
+    expect(early.find('.today__now').exists()).toBe(false)
+    vi.spyOn(Date, 'now').mockReturnValue(new Date('2026-11-26T18:00:00+08:00').getTime())
+    const late = await mountDashboard({ ...base(), today_visits: 2, today_visit_list: list })
+    expect(late.find('.today__now').exists()).toBe(false)
+  })
+
+  it('更新時間與重新整理在日期旁（管整頁），不在要處理的標題列', async () => {
+    const wrapper = await mountDashboard({ ...base(), pending_follow_up: 1, week_campuses: week() })
+    const updated = wrapper.get('.dash__head .dash__updated')
+    expect(updated.text()).toContain('更新於')
+    expect(updated.text()).toContain('重新整理')
+    expect(wrapper.get('.dash__tasks').text()).not.toContain('更新於')
+  })
+
+  it('要處理在本週五校前面；常用在整張板子最後（鍵盤順序）', async () => {
+    const wrapper = await mountDashboard({ ...base(), pending_follow_up: 1, week_campuses: week() })
+    const rail = wrapper.get('.dash__rail').element
+    expect(rail.firstElementChild?.classList.contains('dash__tasks')).toBe(true)
+    expect(rail.lastElementChild?.classList.contains('dash__week')).toBe(true)
+    expect(wrapper.get('.dash__board').element.lastElementChild?.classList.contains('dash__links')).toBe(true)
+  })
+
+  it('要處理只有一類時不寫組名；兩類以上分組寫「參觀預約」「官網內容」「系統」', async () => {
+    const single = await mountDashboard({ ...base(), pending_follow_up: 2, awaiting_attendance: 1 })
+    expect(single.find('.task-group__label').exists()).toBe(false)
+    expect(single.find('.task-group[role="group"]').exists()).toBe(false)
+
+    const mixed = await mountDashboard({
+      ...base(), pending_follow_up: 2, failed_notifications: 1, system_attention: 1,
+      pending_publish_items: [{ kind: 'home_hero', campus_key: null, latest_version: 2, published_version: 1, updated_at: null }],
+    })
+    const groups = mixed.findAll('.task-group')
+    expect(groups.map(g => g.get('.task-group__label').text())).toEqual(['參觀預約', '官網內容', '系統'])
+    for (const group of groups) {
+      expect(group.attributes('role')).toBe('group')
+      expect(group.attributes('aria-labelledby')).toBe(group.get('.task-group__label').attributes('id'))
+    }
+    // 系統組：要注意的狀態在寄送失敗前面。
+    expect(groups[2]!.findAll('.task h3').map(h => h.text())).toEqual(['系統狀態有 1 項要注意', '通知寄送失敗'])
+    expect(groups[1]!.text()).toContain('草稿尚未公開')
+  })
+
+  it('本週五校：自選場次但還可約 0 用警示色；電話這類已開放的方式寫「設定」不寫「開放」', async () => {
+    const rows = week().map(row => (row.campus_key === 'minghua' ? { ...row, open: 0 } : row))
+    const wrapper = await mountDashboard({ ...base(), week_campuses: rows })
+    const tr = wrapper.findAll('.dash__week tbody tr')
+    expect(tr[1]!.findAll('td')[1]!.classes()).toContain('is-short')
+    expect(tr[0]!.findAll('td')[1]!.classes()).not.toContain('is-short')
+    expect(tr[2]!.get('a').text()).toBe('開放')
+    expect(tr[3]!.get('a').text()).toBe('設定')
+    expect(tr[3]!.get('a').attributes('href')).toBe('/booking')
+  })
+})
+
+// 2026-11-26 第二輪：前一輪上線後再看截圖（假 API，1440／1280／1120／820／390／375／360）修的問題。
+describe('總覽優化第二輪（2026-11-26）', () => {
+  it('摘要句：兩校以上先寫「共 N 組：」，各校照五校順序排，不跟今天誰先來', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(new Date('2026-11-26T08:00:00+08:00').getTime())
+    const list = [
+      visit({ id: 'a', campus_key: 'renwu', start_time: '09:00:00', end_time: '10:00:00' }),
+      visit({ id: 'b', campus_key: 'minghua', start_time: '10:00:00', end_time: '11:00:00' }),
+      visit({ id: 'c', campus_key: 'yihua', start_time: '14:00:00', end_time: '15:00:00' }),
+      visit({ id: 'd', campus_key: 'yihua', start_time: '16:00:00', end_time: '17:00:00' }),
+    ]
+    const wrapper = await mountDashboard({ ...base(), today_visits: 4, today_visit_list: list })
+    expect(wrapper.get('.dash__sum').text()).toBe('共 4 組：義華 2 組、明華 1 組、仁武 1 組')
+  })
+
+  it('摘要句：只有一校時不寫「共」', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(new Date('2026-11-26T08:00:00+08:00').getTime())
+    const wrapper = await mountDashboard({ ...base(), today_visits: 2, today_visit_list: [visit({ id: 'a' }), visit({ id: 'b', start_time: '15:00:00', end_time: '16:00:00' })] })
+    expect(wrapper.get('.dash__sum').text()).toBe('義華 2 組')
+  })
+
+  const drafts = (count: number) => ['home_hero', 'home_about', 'curriculum_page', 'about_page', 'environment_page', 'site_footer', 'home_news', 'site_meta']
+    .slice(0, count)
+    .map(kind => ({ kind, campus_key: null, latest_version: 2, published_version: 1, updated_at: null }))
+
+  it('草稿尚未公開超過 4 項：先列最近 3 項，按「顯示全部 N 項」展開、再按收回；數字仍是全部', async () => {
+    const wrapper = await mountDashboard({ ...base(), pending_publish: 8, pending_publish_items: drafts(8) })
+    const task = wrapper.findAll('.task').find(t => t.text().includes('草稿尚未公開'))!
+    expect(task.get('.task__number').text()).toBe('8')
+    expect(task.findAll('.task__rows li')).toHaveLength(3)
+    expect(task.findAll('.task__rows a').map(a => a.attributes('href'))).toEqual(['/content/home-hero', '/content/home-about', '/content/curriculum-page'])
+    const more = task.get('button.task__more')
+    expect(more.text()).toBe('顯示全部 8 項')
+    expect(more.attributes('aria-expanded')).toBe('false')
+    expect(more.attributes('aria-controls')).toBe(task.get('.task__rows').attributes('id'))
+
+    await more.trigger('click')
+    expect(task.findAll('.task__rows li')).toHaveLength(8)
+    expect(more.text()).toBe('只列最近 3 項')
+    expect(more.attributes('aria-expanded')).toBe('true')
+
+    await more.trigger('click')
+    expect(task.findAll('.task__rows li')).toHaveLength(3)
+  })
+
+  it('草稿尚未公開 4 項以內直接全列，不為了藏一列多一顆鈕', async () => {
+    const wrapper = await mountDashboard({ ...base(), pending_publish: 4, pending_publish_items: drafts(4) })
+    expect(wrapper.findAll('.task__rows li')).toHaveLength(4)
+    expect(wrapper.find('.task__more').exists()).toBe(false)
+  })
+
+  // 2026-12-08 審查：v-else 原本接在「顯示全部」鈕後面，4 項以內又多列一次種類連結（正式 API 兩個欄位都給）。
+  it('有逐項清單時不再另列種類連結；舊版 API 只有種類才列種類', async () => {
+    const items = drafts(2)
+    const both = await mountDashboard({ ...base(), pending_publish: 2, pending_publish_items: items, pending_publish_kinds: items.map(i => i.kind) })
+    const task = both.findAll('.task').find(t => t.text().includes('草稿尚未公開'))!
+    expect(task.findAll('.task__rows li')).toHaveLength(2)
+    expect(task.find('.task__kinds').exists()).toBe(false)
+    expect(task.findAll('a')).toHaveLength(2)
+
+    const kindsOnly = await mountDashboard({ ...base(), pending_publish: 2, pending_publish_kinds: ['home_hero', 'home_about'] })
+    const old = kindsOnly.findAll('.task').find(t => t.text().includes('草稿尚未公開'))!
+    expect(old.find('.task__rows').exists()).toBe(false)
+    expect(old.findAll('.task__kinds a').map(a => a.attributes('href'))).toEqual(['/content/home-hero', '/content/home-about'])
+  })
+
+  it('素材問題的狀態字：「官網上」「草稿」和數字之間有空白', async () => {
+    const wrapper = await mountDashboard({
+      ...base(),
+      content_media_issues: [
+        { kind: 'campus_profile', campus_key: 'minghua', missing: 1, not_ready: 0, live: true },
+        { kind: 'home_hero', campus_key: null, missing: 0, not_ready: 2, live: false },
+      ],
+    })
+    const notes = wrapper.findAll('.task__rows li > span').map(span => span.text())
+    expect(notes).toEqual(['官網上 1 個已刪除', '草稿 2 個還沒處理好'])
+  })
+
+  it('「重新整理」是操作色的文字連結鈕，不是和內文同色的字', async () => {
+    const wrapper = await mountDashboard({ ...base(), pending_follow_up: 1 })
+    const refresh = wrapper.get('.dash__updated button')
+    expect(refresh.text()).toBe('重新整理')
+    expect(refresh.classes()).toEqual(expect.arrayContaining(['is-link', 'el-button--primary']))
+  })
+})
+
 // ---- 併自 shellDashboard20261002.test.ts（2026-10-20 依功能整併測試檔）----
 // 2026-10-02 後台 UX 稽核：外殼與總覽（dashboard-1、dashboard-3、dashboard-4、nav-1、nav-2、shell-1）。
 describe('2026-10-02 外殼與總覽稽核', () => {
@@ -192,6 +358,26 @@ describe('2026-10-02 外殼與總覽稽核', () => {
       const missing = await mountAt('/no-such-page', AdminLayout)
       expect(missing.find('.top__group').exists()).toBe(false)
       expect(missing.get('.top').text()).not.toContain('管理後台')
+    })
+  })
+
+  describe('頁首：有未讀通知鈕時讓出寬度給頁名（2026-11-26）', () => {
+    it('有通知鈕時頁首標成 is-crowded，「查看」另包一層（手機視覺隱藏、報讀照舊唸「查看官網」）', async () => {
+      vi.spyOn(api, 'get').mockImplementation(async path => (path === '/admin/dashboard' ? { my_unread_notifications: 2 } : {}) as never)
+      const wrapper = await mountAt('/account', AdminLayout)
+      expect(wrapper.find('.top__alert').exists()).toBe(true)
+      expect(wrapper.get('header.top').classes()).toContain('is-crowded')
+      const site = wrapper.get('a.top__site')
+      expect(site.get('.top__site-verb').text()).toBe('查看')
+      expect(site.text()).toBe('查看官網')
+    })
+
+    it('沒有通知鈕時不收窄', async () => {
+      vi.spyOn(api, 'get').mockResolvedValue({} as never)
+      const wrapper = await mountAt('/account', AdminLayout)
+      expect(wrapper.find('.top__alert').exists()).toBe(false)
+      expect(wrapper.get('header.top').classes()).not.toContain('is-crowded')
+      expect(wrapper.get('a.top__site').text()).toBe('查看官網')
     })
   })
 
@@ -322,9 +508,11 @@ describe('2026-09-28 總覽跟著時間走（F）', () => {
       vi.setSystemTime(new Date('2026-09-29T15:59:10Z')) // 台北 23:59
       const get = vi.spyOn(api, 'get').mockResolvedValue(summary({ today_visits: 3 }) as never)
       const wrapper = await mountDashboard()
-      const todayVisits = () => wrapper.get('.dash__sum').text()
+      // 沒有名單（只有總數）時摘要句不寫，件數在名單位置的空狀態（2026-11-26）。
+      const todayVisits = () => wrapper.get('.today__empty').text()
       expect(wrapper.find('.dash__date').text()).toBe('9月29日星期二')
-      expect(todayVisits()).toBe('3 組')
+      expect(wrapper.find('.dash__sum').exists()).toBe(false)
+      expect(todayVisits()).toContain('今天有 3 組參觀')
 
       // 30 秒後還是同一天：只有時鐘走，不重讀。
       vi.advanceTimersByTime(30_000)
@@ -337,7 +525,7 @@ describe('2026-09-28 總覽跟著時間走（F）', () => {
       await flushPromises()
       expect(dashboardCalls(get)).toBe(2)
       expect(wrapper.find('.dash__date').text()).toBe('9月30日星期三')
-      expect(todayVisits()).toBe('1 組')
+      expect(todayVisits()).toContain('今天有 1 組參觀')
       expect(wrapper.text()).toContain('更新於 00:00')
 
       // 同一天之內不再自動重讀（不是輪詢）。
@@ -406,8 +594,8 @@ describe('2026-09-28 總覽跟著時間走（F）', () => {
         return Promise.resolve([]) as never
       })
       const wrapper = await mountDashboard()
-      // 彙總已經回來（參觀數字先出現），待審清單還在路上。
-      expect(wrapper.find('.dash__sum').exists()).toBe(true)
+      // 彙總已經回來（今天的參觀先出現），待審清單還在路上。
+      expect(wrapper.find('.today__empty').exists()).toBe(true)
       expect(wrapper.text()).not.toContain('目前沒有待處理事項')
       expect(wrapper.text()).toContain('正在讀取送審清單')
       resolveReviews([{ kind: 'home_hero', campus_key: null, revision_id: 'rv1', submitted_by_email: null }])

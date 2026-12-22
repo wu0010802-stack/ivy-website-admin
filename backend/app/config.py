@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from dataclasses import dataclass
+from datetime import date
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -21,11 +23,19 @@ _FORBIDDEN_DB_NAMES = {"ivymanagement"}
 _PLACEHOLDER_SECRET_MARKERS = ("change-me", "changeme", "change_me", "example", "placeholder")
 
 
-# 可以設 LINE 官方帳號的鍵：main＝園方群組推播用的帳號（WEBSITE_LINE_MESSAGING_*），其餘是五校各自的帳號
-# （WEBSITE_LINE_<校>_*，2026-11-16 docs/specs/2026-11-16-line-integrations-design.md §2）。順序＝後台顯示順序。
+# 可以設 LINE 官方帳號的鍵：main＝園方群組推播用的帳號（WEBSITE_LINE_MESSAGING_*），hq＝總部／品牌帳號
+# （WEBSITE_LINE_HQ_*，2026-11-25 通知型訊息用，docs/specs/2026-11-25-line-notification-messages-research.md），
+# 其餘是五校各自的帳號（WEBSITE_LINE_<校>_*，2026-11-16 docs/specs/2026-11-16-line-integrations-design.md §2）。
+# 順序＝後台顯示順序。main 與 hq 每校都能選來發家長通知；校區帳號只能用在自己那校。
 LINE_MAIN_ACCOUNT = "main"
+LINE_HQ_ACCOUNT = "hq"
+LINE_SHARED_ACCOUNT_KEYS = (LINE_MAIN_ACCOUNT, LINE_HQ_ACCOUNT)
 LINE_CAMPUS_ACCOUNT_KEYS = ("yihua", "minghua", "chongde", "international", "renwu")
-LINE_ACCOUNT_KEYS = (LINE_MAIN_ACCOUNT, *LINE_CAMPUS_ACCOUNT_KEYS)
+# 有自己 webhook 網址（/line/webhook/<鍵>）、只處理一對一事件的帳號。
+LINE_ONE_TO_ONE_ACCOUNT_KEYS = (LINE_HQ_ACCOUNT, *LINE_CAMPUS_ACCOUNT_KEYS)
+LINE_ACCOUNT_KEYS = (LINE_MAIN_ACCOUNT, *LINE_ONE_TO_ONE_ACCOUNT_KEYS)
+# LIFF ID：channel ID（數字）-英數（2026-11-28）。
+LINE_LIFF_ID_RE = re.compile(r"[0-9]{6,20}-[A-Za-z0-9]{4,32}")
 
 
 @dataclass(frozen=True, repr=False)
@@ -50,6 +60,24 @@ class GoogleServiceAccount:
 
     def __repr__(self) -> str:
         return "GoogleServiceAccount(…)"
+
+
+@dataclass(frozen=True, repr=False)
+class OAuthClient:
+    """OAuth 用戶端（ID＋密鑰）與一把 refresh token。repr 不印任何內容。"""
+
+    client_id: str
+    client_secret: str
+    refresh_token: str
+
+    def __repr__(self) -> str:
+        return "OAuthClient(…)"
+
+    @property
+    def fingerprint(self) -> str:
+        """換了任何一個值就換一份快取；只留雜湊，記憶體裡的快取鍵也不放 refresh token 本身。"""
+        raw = f"{self.client_id}\n{self.client_secret}\n{self.refresh_token}".encode()
+        return hashlib.sha256(raw).hexdigest()
 
 
 def parse_google_service_account(raw: str) -> GoogleServiceAccount | None:
@@ -125,6 +153,12 @@ class Settings(BaseSettings):
     # 各校自己的 LINE 官方帳號（2026-11-16）：家長通知、「我的預約」、好友數。和上面的園方群組推播帳號分開設，
     # 同一校兩個都設才算有；webhook 網址是 /api/website/v1/line/webhook/<校>（後台 LINE 通知頁會列出）。
     # 沒設的校區，家長通知只能選用上面那個帳號或關閉（後台 LINE 通知頁）。
+    # 總部／品牌帳號（2026-11-25）：每校都能選來發家長通知；webhook 是 /api/website/v1/line/webhook/hq。
+    line_hq_channel_secret: str | None = Field(default=None, repr=False)
+    line_hq_access_token: str | None = Field(default=None, repr=False)
+    # LINE 已核准開通「通知型訊息（範本型）」的帳號鍵，逗號分隔（例：hq）。沒列的帳號不會呼叫通知型訊息 API
+    # （沒開通時 LINE 回 403）。列了之後還要在後台 LINE 通知頁替各校打開，才會真的送。
+    line_pnp_accounts: str | None = None
     line_yihua_channel_secret: str | None = Field(default=None, repr=False)
     line_yihua_access_token: str | None = Field(default=None, repr=False)
     line_minghua_channel_secret: str | None = Field(default=None, repr=False)
@@ -169,6 +203,30 @@ class Settings(BaseSettings):
     # （docs/specs/2026-11-12-external-integrations-design.md §2）。預設關；要先有 Facebook 同步，
     # 而且 Page token 要有 instagram_basic（見 deploy/README.md）。
     instagram_enabled: bool = False
+    # Meta 名單型廣告（即時表單）→ 後台「廣告名單」收件匣（docs/specs/2026-11-26-meta-lead-inbox-design.md）。
+    # 沿用上面的 token 與粉專清單；token 要再有 leads_retrieval、pages_manage_ads。預設關，開了要先有 Facebook 同步。
+    meta_leads_enabled: bool = False
+    # 2026-11-26（docs/specs/2026-11-26-line-group-reports-design.md §5）：五校粉專由不同的 FB 帳號管理，
+    # 一把 token 換不到別校的 Page token。各校可以另外放自己粉專的 Page token（要出自同一個 App，
+    # appsecret_proof 才對得上）；沒放的校區沿用 facebook_access_token。粉專貼文與名單都吃這個設定。
+    facebook_yihua_access_token: str | None = Field(default=None, repr=False)
+    facebook_minghua_access_token: str | None = Field(default=None, repr=False)
+    facebook_chongde_access_token: str | None = Field(default=None, repr=False)
+    facebook_international_access_token: str | None = Field(default=None, repr=False)
+    facebook_renwu_access_token: str | None = Field(default=None, repr=False)
+    # 只拉名單的粉專清單（格式同 facebook_pages）。有設就以這份為準，沒設沿用 facebook_pages；
+    # 這樣加校區拉名單時，不會連帶把那校的粉專貼文也同步進消息草稿。
+    meta_leads_pages: str | None = None
+    meta_leads_sync_seconds: int = Field(default=60, ge=60, le=3600)
+    # 沒轉成案件的名單（新的、略過的）收到幾天後刪除。
+    meta_leads_retention_days: int = Field(default=90, ge=30, le=365)
+    # Meta 廣告活動的花費與成效（docs/specs/2026-11-29-meta-ad-campaigns-design.md）。粉專權杖讀不到廣告花費，
+    # 所以另外一把：用戶（或系統用戶）權杖，要有 ads_read，而且看得到下面的廣告帳號。不沿用 facebook_access_token，
+    # 這把到期（用戶權杖 60 天）也不影響粉專貼文與名單。帳號清單是逗號分隔的廣告帳號 ID（純數字，前面帶 act_ 也收）。
+    # 兩個都設才啟用；只設一個當成沒設、不擋啟動（變數分次設的時候別人的部署不會掛掉）。
+    meta_ads_access_token: str | None = Field(default=None, repr=False)
+    meta_ad_accounts: str | None = None
+    meta_ads_sync_seconds: int = Field(default=3600, ge=600, le=86400)
     # Google Search Console（2026-11-12，docs/specs/2026-11-12-external-integrations-design.md §3）：
     # 服務帳戶金鑰整份 JSON ＋ 資源（sc-domain:網域 或 https://網址前置）。兩個都設才啟用、只設一個拒絕啟動。
     # JSON 在啟動時驗證；任何錯誤訊息都不帶內容。
@@ -178,6 +236,27 @@ class Settings(BaseSettings):
     ga4_property_id: str | None = None
     # CrUX（Chrome 使用者體驗報告）API 金鑰（§4）：沒設就不查。查的網站是 public_origin（沒設用 admin_origin）。
     crux_api_key: str | None = Field(default=None, repr=False)
+    # Google 商家檔案與 Keyword Planner（2026-11-25，docs/specs/2026-11-25-business-profile-keyword-planner-design.md）：
+    # 兩者都要 Google 帳號的 OAuth 授權（商家檔案的管理員、廣告帳戶的使用者都只能是 Google 帳號），共用一組 OAuth 用戶端
+    # （ID＋密鑰），各自一把 refresh token。用戶端要建在「商家檔案 API 已核准」的那個 Google Cloud 專案。
+    google_api_client_id: str | None = None
+    google_api_client_secret: str | None = Field(default=None, repr=False)
+    # 商家檔案：管理員帳號授權（scope business.manage）的 refresh token ＋「校區=地點ID」逗號分隔（先只有義華）。
+    # 兩個都設才啟用、只設一個拒絕啟動；啟用時 OAuth 用戶端也要設。
+    gbp_refresh_token: str | None = Field(default=None, repr=False)
+    gbp_locations: str | None = None
+    # Keyword Planner：可讀廣告帳戶的 Google 帳號授權（scope adwords）的 refresh token ＋ 廣告帳戶編號，兩個都設才啟用；
+    # 經管理員帳戶存取時再設 login customer id（管理員帳戶編號）。
+    # 存取等級（要 Basic 以上才能用 Keyword Planner）2026-09-09 起綁在 OAuth 用戶端所屬的 Google Cloud 專案，
+    # 開發者權杖 Google 已不看；只有用舊版 API 時才需要設，設了才送。
+    google_ads_refresh_token: str | None = Field(default=None, repr=False)
+    google_ads_customer_id: str | None = None
+    google_ads_login_customer_id: str | None = None
+    google_ads_developer_token: str | None = Field(default=None, repr=False)
+    google_ads_api_version: str = Field(default="v26", pattern=r"^v\d{2,3}$")
+    # 兩者共用的背景迴圈多久醒來一次（秒）；要不要真的向 Google 要資料由同步自己判斷（商家檔案一天一次、
+    # 關鍵字一週一次，新加的關鍵字下一輪就抓）。
+    google_sync_seconds: int = Field(default=3600, ge=600, le=86400)
     # 到場、預繳回傳廣告平台（2026-11-16，docs/specs/2026-11-16-cookie-features-design.md §2）：每家都是
     # 「ID＋伺服器端金鑰」兩個都設才啟用、只設一個拒絕啟動；都沒設就不記點擊識別碼、不建待送工作。
     # GA4 Measurement Protocol：評估 ID（G-XXXX）＋ API 密鑰（GA4 管理 → 資料串流 → Measurement Protocol API 密鑰）。
@@ -196,6 +275,16 @@ class Settings(BaseSettings):
     line_tag_id: str | None = None
     line_capi_token: str | None = Field(default=None, repr=False)
     line_capi_test: bool = False
+    # LIFF（2026-11-28，docs/specs/2026-11-28-line-apis-design.md §7）：家長在 LINE App 裡開預約頁時，預約當下就把這筆
+    # 預約綁到他的 LINE。LIFF ID 形如 1234567890-AbcdEfgh（LINE Developers 的 LIFF app 或 LINE MINI App），和官網的
+    # NUXT_PUBLIC_LINE_LIFF_ID 同一個值。驗 ID token 用的 channel ID 預設取 LIFF ID「-」前面那段，不同時才另外設。
+    # LIFF 所屬的 channel 要和各校官方帳號在同一個 provider（userId 依 provider 發）。
+    line_liff_id: str | None = None
+    line_liff_channel_id: str | None = None
+    # 園務系統定期拉官網招生資料用的唯讀同步端點（2026-11-20，docs/specs/2026-11-20-ivy-management-sync-api.md）：
+    # JSON 物件「校區代號 → 金鑰的 SHA-256 十六進位字串（64 個 hex）」，例 {"yihua":"<64 hex>"}。env 只放雜湊、
+    # 不放金鑰明文；沒設或空物件＝功能關閉（路由不掛，404）。啟動時驗證並正規化成小寫 hex；任何錯誤訊息都不帶內容。
+    ivy_sync_key_hashes: str | None = Field(default=None, repr=False)
     # API 內建定期工作（排程發布、補時段、通知、清限流計數）的間隔秒數。
     # 沒設定時 production 每 60 秒一輪，其他環境關閉；設 0 明確關閉。
     background_jobs_interval_seconds: int | None = None
@@ -254,6 +343,10 @@ class Settings(BaseSettings):
     telemetry_daily_cap: int = Field(default=20_000, ge=1, le=10_000_000)
     analytics_clicks_global_per_minute: int = Field(default=120, ge=1, le=100_000)
     analytics_clicks_daily_cap: int = Field(default=5_000, ge=1, le=10_000_000)
+    # 後台成效統計（瀏覽與速度、內容興趣）從哪一天（台北）起算（2026-11-20）。網域 11-11 才切到新站，
+    # 之前只有內部的人與自動化驗證在看；11-12 /about 上線驗證又灌進約 250 次造訪。這天以前的紀錄
+    # 照留、不刪，只是不列入統計。測試設成 None（不限），免得以「今天往前 N 天」種資料的測試隨日期失效。
+    analytics_stats_start: date | None = date(2026, 11, 13)
 
     @field_validator(
         "google_client_id", "google_client_secret", "google_redirect_uri",
@@ -342,6 +435,7 @@ class Settings(BaseSettings):
 
     @field_validator(
         "line_messaging_channel_secret", "line_messaging_access_token",
+        "line_hq_channel_secret", "line_hq_access_token", "line_pnp_accounts",
         "line_yihua_channel_secret", "line_yihua_access_token",
         "line_minghua_channel_secret", "line_minghua_access_token",
         "line_chongde_channel_secret", "line_chongde_access_token",
@@ -350,9 +444,14 @@ class Settings(BaseSettings):
         "turnstile_site_key", "turnstile_secret_key", "migration_database_url",
         "vapid_public_key", "vapid_private_key", "vapid_subject",
         "facebook_access_token", "facebook_app_secret",
+        "facebook_yihua_access_token", "facebook_minghua_access_token", "facebook_chongde_access_token",
+        "facebook_international_access_token", "facebook_renwu_access_token",
         "google_sc_service_account_json", "google_sc_property", "crux_api_key", "ga4_property_id",
-        "ga4_measurement_id", "ga4_api_secret", "meta_pixel_id", "meta_capi_token",
+        "ga4_measurement_id", "ga4_api_secret", "meta_pixel_id", "meta_capi_token", "meta_ads_access_token",
         "openai_pixel_id", "openai_capi_key", "line_tag_id", "line_capi_token",
+        "line_liff_id", "line_liff_channel_id",
+        "google_api_client_id", "google_api_client_secret", "gbp_refresh_token", "gbp_locations",
+        "google_ads_developer_token", "google_ads_refresh_token", "google_ads_customer_id", "google_ads_login_customer_id",
     )
     @classmethod
     def _normalize_line_messaging(cls, value: str | None) -> str | None:
@@ -385,12 +484,78 @@ class Settings(BaseSettings):
             raise ValueError("WEBSITE_GA4_PROPERTY_ID 應為 GA4 資源編號（純數字）")
         return value
 
-    @field_validator("facebook_pages")
+    @field_validator("gbp_locations")
     @classmethod
-    def _parse_facebook_pages(cls, value: str | None) -> str | None:
+    def _parse_gbp_locations(cls, value: str | None) -> str | None:
+        """正規化成「key=id,key=id」：校區要是已知校區，地點 ID 全數字（也收 locations/<ID> 的寫法），同一校不能出現兩次。"""
+        if value is None:
+            return None
+        from app.campuses.models import CAMPUS_KEYS  # 延後匯入，理由同 _parse_ivy_sync_key_hashes
+
+        pairs: dict[str, str] = {}
+        for raw in value.split(","):
+            raw = raw.strip()
+            if not raw:
+                continue
+            match = re.fullmatch(r"([a-z]+)\s*=\s*(?:locations/)?(\d{5,32})", raw)
+            if match is None:
+                raise ValueError("WEBSITE_GBP_LOCATIONS 格式是「校區=地點ID」逗號分隔，例 yihua=12345678901234567890")
+            key, location_id = match.groups()
+            if key not in CAMPUS_KEYS:
+                raise ValueError("WEBSITE_GBP_LOCATIONS 含有不認得的校區代號")
+            if key in pairs:
+                raise ValueError(f"WEBSITE_GBP_LOCATIONS 的 {key} 出現兩次")
+            pairs[key] = location_id
+        return ",".join(f"{k}={v}" for k, v in pairs.items()) or None
+
+    @field_validator("google_ads_customer_id", "google_ads_login_customer_id")
+    @classmethod
+    def _normalize_google_ads_customer(cls, value: str | None) -> str | None:
+        """Google Ads 介面上寫成 582-345-1021；API 要不含連字號的 10 碼。"""
+        if value is None:
+            return None
+        digits = value.replace("-", "").replace(" ", "")
+        if re.fullmatch(r"[0-9]{10}", digits) is None:
+            raise ValueError("Google Ads 帳戶編號應為 10 碼數字（可寫成 123-456-7890）")
+        return digits
+
+    @field_validator("ivy_sync_key_hashes", mode="before")
+    @classmethod
+    def _parse_ivy_sync_key_hashes(cls, value: object) -> str | None:
+        """正規化成排序過的緊湊 JSON（hex 一律小寫）；空白、空物件視為未設定。
+        校區必須是已知校區、值必須是 64 個 hex。訊息一律不帶輸入內容（那是金鑰的雜湊）。"""
+        if value is None:
+            return None
+        if isinstance(value, str):
+            if not value.strip():
+                return None
+            try:
+                value = json.loads(value)
+            except ValueError:
+                raise ValueError("WEBSITE_IVY_SYNC_KEY_HASHES 必須是 JSON 物件（校區代號 → SHA-256 十六進位字串）") from None
+        if not isinstance(value, dict):
+            raise ValueError("WEBSITE_IVY_SYNC_KEY_HASHES 必須是 JSON 物件（校區代號 → SHA-256 十六進位字串）")
+        if not value:
+            return None
+        # 延後匯入：app.campuses.models 經 app.db 匯入本模組，頂層匯入會循環。
+        from app.campuses.models import CAMPUS_KEYS
+
+        normalized: dict[str, str] = {}
+        for campus, digest in value.items():
+            if campus not in CAMPUS_KEYS:
+                raise ValueError("WEBSITE_IVY_SYNC_KEY_HASHES 含有不認得的校區代號")
+            if not isinstance(digest, str) or re.fullmatch(r"[0-9a-fA-F]{64}", digest) is None:
+                raise ValueError(f"WEBSITE_IVY_SYNC_KEY_HASHES 的 {campus} 必須是 64 個十六進位字元（金鑰的 SHA-256）")
+            normalized[campus] = digest.lower()
+        return json.dumps(normalized, sort_keys=True, separators=(",", ":"))
+
+    @field_validator("facebook_pages", "meta_leads_pages")
+    @classmethod
+    def _parse_facebook_pages(cls, value: str | None, info) -> str | None:
         """正規化成「key=id,key=id」；校區代號小寫英文、粉專 ID 全數字，同一校不能出現兩次。"""
         if value is None or not value.strip():
             return None
+        name = f"WEBSITE_{info.field_name.upper()}"
         pairs: dict[str, str] = {}
         for raw in value.split(","):
             raw = raw.strip()
@@ -398,12 +563,29 @@ class Settings(BaseSettings):
                 continue
             match = re.fullmatch(r"([a-z][a-z0-9_-]{0,31})\s*=\s*(\d{5,32})", raw)
             if match is None:
-                raise ValueError("WEBSITE_FACEBOOK_PAGES 格式是「校區=粉專ID」逗號分隔，例 yihua=1234567890")
+                raise ValueError(f"{name} 格式是「校區=粉專ID」逗號分隔，例 yihua=1234567890")
             key, page_id = match.groups()
             if key in pairs:
-                raise ValueError(f"WEBSITE_FACEBOOK_PAGES 的 {key} 出現兩次")
+                raise ValueError(f"{name} 的 {key} 出現兩次")
             pairs[key] = page_id
         return ",".join(f"{k}={v}" for k, v in pairs.items()) or None
+
+    @field_validator("meta_ad_accounts")
+    @classmethod
+    def _parse_meta_ad_accounts(cls, value: str | None) -> str | None:
+        """正規化成「id,id」：廣告帳號 ID 全數字（前面的 act_ 拿掉），重複的只留一個。"""
+        if value is None or not value.strip():
+            return None
+        accounts: list[str] = []
+        for raw in value.split(","):
+            raw = raw.strip().removeprefix("act_")
+            if not raw:
+                continue
+            if re.fullmatch(r"\d{5,32}", raw) is None:
+                raise ValueError("WEBSITE_META_AD_ACCOUNTS 格式是廣告帳號 ID 逗號分隔，例 1234567890123456")
+            if raw not in accounts:
+                accounts.append(raw)
+        return ",".join(accounts) or None
 
     @field_validator("s3_bucket", "s3_endpoint_url", "s3_region", "s3_access_key_id", "s3_secret_access_key")
     @classmethod
@@ -486,6 +668,24 @@ class Settings(BaseSettings):
         return accounts
 
     @property
+    def line_liff_client_id(self) -> str | None:
+        """驗 LIFF ID token 用的 channel ID；沒設 LIFF 回 None。"""
+        if not self.line_liff_id:
+            return None
+        return self.line_liff_channel_id or self.line_liff_id.split("-", 1)[0]
+
+    @property
+    def line_liff_url(self) -> str | None:
+        """在 LINE 裡開 LIFF app 的網址（後面可以接路徑）；沒設 LIFF 回 None。"""
+        return f"https://liff.line.me/{self.line_liff_id}" if self.line_liff_id else None
+
+    @property
+    def line_pnp_account_keys(self) -> frozenset[str]:
+        """WEBSITE_LINE_PNP_ACCOUNTS 列的帳號鍵（LINE 已開通通知型訊息）。"""
+        raw = self.line_pnp_accounts or ""
+        return frozenset(part.strip().lower() for part in raw.split(",") if part.strip())
+
+    @property
     def background_jobs_interval(self) -> int:
         """0 代表不在 API 程序內跑定期工作。本機開發與測試預設關閉，避免
         背景自己動資料；正式站預設開啟，因為沒有另外的排程在呼叫 CLI。"""
@@ -519,6 +719,36 @@ class Settings(BaseSettings):
         return parse_google_service_account(self.google_sc_service_account_json)
 
     @property
+    def gbp_enabled(self) -> bool:
+        """商家檔案同步：refresh token、地點、OAuth 用戶端都有（model_validator 保證前兩個有就有第三個）。"""
+        return bool(self.gbp_refresh_token and self.gbp_locations and self.google_api_client_id)
+
+    @property
+    def gbp_oauth(self) -> OAuthClient | None:
+        if not self.gbp_enabled:
+            return None
+        assert self.google_api_client_id and self.google_api_client_secret and self.gbp_refresh_token
+        return OAuthClient(self.google_api_client_id, self.google_api_client_secret, self.gbp_refresh_token)
+
+    @property
+    def google_ads_oauth(self) -> OAuthClient | None:
+        if not self.google_ads_enabled:
+            return None
+        assert self.google_api_client_id and self.google_api_client_secret and self.google_ads_refresh_token
+        return OAuthClient(self.google_api_client_id, self.google_api_client_secret, self.google_ads_refresh_token)
+
+    @property
+    def gbp_location_ids(self) -> dict[str, str]:
+        """校區 → 地點 ID（格式已在 _parse_gbp_locations 驗過）。"""
+        if not self.gbp_locations:
+            return {}
+        return dict(pair.split("=", 1) for pair in self.gbp_locations.split(","))
+
+    @property
+    def google_ads_enabled(self) -> bool:
+        return bool(self.google_ads_refresh_token and self.google_ads_customer_id and self.google_api_client_id)
+
+    @property
     def crux_enabled(self) -> bool:
         return bool(self.crux_api_key)
 
@@ -544,11 +774,50 @@ class Settings(BaseSettings):
         return self.instagram_enabled and self.facebook_enabled
 
     @property
+    def meta_leads_sync_enabled(self) -> bool:
+        """開關開著而且 Facebook 同步也啟用（model_validator 保證兩者同時成立）。"""
+        return self.meta_leads_enabled and self.facebook_enabled
+
+    @property
+    def meta_ad_account_ids(self) -> list[str]:
+        """要抓花費的廣告帳號 ID（格式已在 _parse_meta_ad_accounts 驗過）。"""
+        return self.meta_ad_accounts.split(",") if self.meta_ad_accounts else []
+
+    @property
+    def meta_ads_enabled(self) -> bool:
+        """權杖與廣告帳號都設了才抓 Meta 廣告花費。"""
+        return bool(self.meta_ads_access_token and self.meta_ad_accounts)
+
+    @property
     def facebook_page_ids(self) -> dict[str, str]:
         """校區 → 粉專 ID（格式已在 _parse_facebook_pages 驗過）。"""
         if not self.facebook_pages:
             return {}
         return dict(pair.split("=", 1) for pair in self.facebook_pages.split(","))
+
+    @property
+    def meta_leads_page_ids(self) -> dict[str, str]:
+        """拉名單的校區 → 粉專 ID：有設 meta_leads_pages 用它，沒設沿用 facebook_pages。"""
+        if not self.meta_leads_pages:
+            return self.facebook_page_ids
+        return dict(pair.split("=", 1) for pair in self.meta_leads_pages.split(","))
+
+    def facebook_token_for(self, campus_key: str | None) -> str | None:
+        """這校粉專要用的 token：有放這校自己的就用，沒有沿用共用的那把。"""
+        own = getattr(self, f"facebook_{campus_key}_access_token", None) if campus_key else None
+        return own or self.facebook_access_token
+
+    @property
+    def ivy_sync_hashes(self) -> dict[str, str]:
+        """校區 → 金鑰的 SHA-256（小寫 hex；格式已在 _parse_ivy_sync_key_hashes 驗過）。"""
+        if not self.ivy_sync_key_hashes:
+            return {}
+        return dict(json.loads(self.ivy_sync_key_hashes))
+
+    @property
+    def ivy_sync_enabled(self) -> bool:
+        """園務同步端點有沒有開：至少一個校區設了金鑰雜湊。"""
+        return bool(self.ivy_sync_hashes)
 
     @property
     def turnstile_enabled(self) -> bool:
@@ -642,9 +911,36 @@ class Settings(BaseSettings):
             raise ValueError(
                 "Search Console 必須同時設定 WEBSITE_GOOGLE_SC_SERVICE_ACCOUNT_JSON 與 WEBSITE_GOOGLE_SC_PROPERTY"
             )
+        if bool(self.google_api_client_id) != bool(self.google_api_client_secret):
+            raise ValueError(
+                "Google API 的 OAuth 用戶端必須同時設定 WEBSITE_GOOGLE_API_CLIENT_ID 與 WEBSITE_GOOGLE_API_CLIENT_SECRET"
+            )
+        if bool(self.gbp_refresh_token) != bool(self.gbp_locations):
+            raise ValueError("Google 商家檔案必須同時設定 WEBSITE_GBP_REFRESH_TOKEN 與 WEBSITE_GBP_LOCATIONS")
+        if self.gbp_refresh_token and not self.google_api_client_id:
+            raise ValueError(
+                "Google 商家檔案要搭配 OAuth 用戶端：請設定 WEBSITE_GOOGLE_API_CLIENT_ID 與 WEBSITE_GOOGLE_API_CLIENT_SECRET"
+            )
+        ads = (self.google_ads_refresh_token, self.google_ads_customer_id)
+        if any(ads) and not all(ads):
+            raise ValueError("Keyword Planner 必須同時設定 WEBSITE_GOOGLE_ADS_REFRESH_TOKEN 與 WEBSITE_GOOGLE_ADS_CUSTOMER_ID")
+        if all(ads) and not self.google_api_client_id:
+            raise ValueError(
+                "Keyword Planner 要搭配 OAuth 用戶端：請設定 WEBSITE_GOOGLE_API_CLIENT_ID 與 WEBSITE_GOOGLE_API_CLIENT_SECRET"
+            )
+        if (self.google_ads_login_customer_id or self.google_ads_developer_token) and not all(ads):
+            raise ValueError(
+                "WEBSITE_GOOGLE_ADS_LOGIN_CUSTOMER_ID、WEBSITE_GOOGLE_ADS_DEVELOPER_TOKEN 要搭配 "
+                "WEBSITE_GOOGLE_ADS_REFRESH_TOKEN 與 WEBSITE_GOOGLE_ADS_CUSTOMER_ID"
+            )
         if self.instagram_enabled and not self.facebook_enabled:
             raise ValueError(
                 "WEBSITE_INSTAGRAM_ENABLED 要搭配 Facebook 粉專同步："
+                "請同時設定 WEBSITE_FACEBOOK_ACCESS_TOKEN 與 WEBSITE_FACEBOOK_PAGES"
+            )
+        if self.meta_leads_enabled and not self.facebook_enabled:
+            raise ValueError(
+                "WEBSITE_META_LEADS_ENABLED 要搭配 Facebook 粉專同步："
                 "請同時設定 WEBSITE_FACEBOOK_ACCESS_TOKEN 與 WEBSITE_FACEBOOK_PAGES"
             )
         if bool(self.turnstile_site_key) != bool(self.turnstile_secret_key):
@@ -653,11 +949,23 @@ class Settings(BaseSettings):
             raise ValueError(
                 "LINE 推播必須同時設定 WEBSITE_LINE_MESSAGING_CHANNEL_SECRET 與 WEBSITE_LINE_MESSAGING_ACCESS_TOKEN"
             )
-        for key in LINE_CAMPUS_ACCOUNT_KEYS:
+        for key in LINE_ONE_TO_ONE_ACCOUNT_KEYS:
             secret, token = self._line_pair(key)
             if bool(secret) != bool(token):
                 env = f"WEBSITE_LINE_{key.upper()}"
                 raise ValueError(f"LINE 官方帳號必須同時設定 {env}_CHANNEL_SECRET 與 {env}_ACCESS_TOKEN")
+        # 通知型訊息：列的帳號要是認得的鍵、而且金鑰設好了（打錯字不默默當沒開）。
+        configured = self.line_accounts
+        for key in self.line_pnp_account_keys:
+            if key not in LINE_ACCOUNT_KEYS:
+                raise ValueError(f"WEBSITE_LINE_PNP_ACCOUNTS 有不認得的帳號鍵：{key}（可用：{', '.join(LINE_ACCOUNT_KEYS)}）")
+            if key not in configured:
+                raise ValueError(f"WEBSITE_LINE_PNP_ACCOUNTS 列了 {key}，但這個帳號的 Channel secret 與 access token 還沒設定")
+        # LIFF：格式打錯不默默當沒開（官網前端的同名變數用同一條規則）。
+        if self.line_liff_id and not LINE_LIFF_ID_RE.fullmatch(self.line_liff_id):
+            raise ValueError("WEBSITE_LINE_LIFF_ID 格式不符：應該像 1234567890-AbcdEfgh")
+        if self.line_liff_channel_id and (not self.line_liff_id or not self.line_liff_channel_id.isdigit()):
+            raise ValueError("WEBSITE_LINE_LIFF_CHANNEL_ID 要是純數字，而且要搭配 WEBSITE_LINE_LIFF_ID")
         if bool(self.vapid_public_key) != bool(self.vapid_private_key):
             raise ValueError("手機推播必須同時設定 WEBSITE_VAPID_PUBLIC_KEY 與 WEBSITE_VAPID_PRIVATE_KEY")
         # 回傳廣告平台（2026-11-16）：ID 與金鑰成對；ID 格式和官網前端的同名變數一樣嚴格，打錯不會默默送到別的帳戶。

@@ -1,10 +1,13 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { ApiError, CSRF_INVALID_DETAIL, api, setCsrfToken } from '../api/client'
+import { signInWithPasskey } from '../api/passkey'
 import type { FeatureFlags, LoginResponse, MeResponse, UserOut } from '../api/types'
 import { announceSignedIn } from '../composables/sessionChannel'
 import { resetVisitStaff } from '../composables/useVisitStaff'
 import { claimVisitNoteDrafts, clearVisitNoteDrafts } from '../composables/visitNoteDraft'
+import { forgetLastUser, rememberSignedIn } from '../composables/lastSignIn'
+import { markStaffBrowser } from '../utils/staffBrowser'
 import { useOpenRequestsStore } from './openRequests'
 
 export const useAuthStore = defineStore('auth', () => {
@@ -31,19 +34,37 @@ export const useAuthStore = defineStore('auth', () => {
    */
   const previousUserId = ref<string | null>(null)
 
-  async function login(email: string, password: string): Promise<void> {
+  /** remember＝登入頁勾了「記住這台裝置」：後端給 30 天的 session 與 cookie（2026-11-19）。 */
+  async function login(email: string, password: string, remember = false): Promise<void> {
     isLoading.value = true
     try {
-      const result = await api.post<LoginResponse>('/auth/login', {
+      adoptLogin(await api.post<LoginResponse>('/auth/login', {
         email,
         password,
-      })
-      user.value = result.user
-      features.value = result.features ?? { admissions: false, password_reset_email: false }
-      csrfToken.value = result.csrf_token
-      setCsrfToken(result.csrf_token)
-      forgetPreviousUser(result.user.id)
-      announceSignedIn()
+        remember,
+      }))
+    } finally {
+      isLoading.value = false
+    }
+  }
+
+  function adoptLogin(result: LoginResponse) {
+    user.value = result.user
+    features.value = result.features ?? { admissions: false, password_reset_email: false }
+    csrfToken.value = result.csrf_token
+    setCsrfToken(result.csrf_token)
+    forgetPreviousUser(result.user.id)
+    // 指紋／臉部辨識登入也記成「密碼」：回訪時畫密碼欄，下面一樣有指紋登入的按鈕。
+    rememberSignedIn(result.user, 'password')
+    announceSignedIn()
+    markStaffBrowser()
+  }
+
+  /** 指紋／臉部辨識登入（Passkey，2026-11-27）：不用打 Email，瀏覽器列出這台裝置上的 Passkey。 */
+  async function loginWithPasskey(remember = false): Promise<void> {
+    isLoading.value = true
+    try {
+      adoptLogin(await signInWithPasskey(remember))
     } finally {
       isLoading.value = false
     }
@@ -109,6 +130,8 @@ export const useAuthStore = defineStore('auth', () => {
     previousUserId.value = outcome === 'session-changed' ? signedInAs : null
     // 主動登出才清案件草稿；逾時被導回登入（只走 clearSession）要留著讓人接著寫。
     clearVisitNoteDrafts()
+    // 登入頁的回訪者也一樣：主動登出（共用電腦下班）就忘掉是誰，逾時回來才一鍵接著用。
+    forgetLastUser()
     return outcome
   }
 
@@ -133,7 +156,10 @@ export const useAuthStore = defineStore('auth', () => {
       setCsrfToken(result.csrf_token)
       sessionMaxExpiresAt.value = result.session_max_expires_at ?? null
       forgetPreviousUser(result.user.id)
+      rememberSignedIn(result.user)
       announceSignedIn()
+      // 官網看到這個記號就不把這台瀏覽器算進成效統計（utils/staffBrowser.ts）。
+      markStaffBrowser()
       return 'restored'
     } catch (error) {
       user.value = null
@@ -171,5 +197,5 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  return { user, features, csrfToken, isLoading, sessionMaxExpiresAt, logoutPending, previousUserId, login, logout, restoreSession, refreshSession, clearSession, expireSession }
+  return { user, features, csrfToken, isLoading, sessionMaxExpiresAt, logoutPending, previousUserId, login, loginWithPasskey, logout, restoreSession, refreshSession, clearSession, expireSession }
 })

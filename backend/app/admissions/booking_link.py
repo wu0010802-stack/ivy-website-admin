@@ -57,15 +57,14 @@ def contact_fields(
     child_name: str | None,
     child_birthdate: date | None,
     *,
-    today: date,
+    school_year: int,
 ) -> dict:
     """家長與孩子四個欄位轉成招生訪視的欄位（規格 6.1 第 1 點的前半）：
 
     - child_name：孩子姓名截到 50 字；沒填寫「（未填姓名）」。
     - birthday：生日原值。
-    - grade：有生日時依 today 所在學年換算（範圍外為 None）。
+    - grade：有生日時依 school_year（入學那一年）換算（範圍外為 None），同後台手動新增的「生日 × 入學學年」。
     - phone、contact_name：家長手機與稱呼（稱呼截到 50 字）。"""
-    school_year, _ = academic.current_term(today)
     return {
         "contact_name": _cut(parent_name, constants.LEN_CONTACT),
         "phone": _cut(phone, constants.LEN_PHONE),
@@ -84,6 +83,8 @@ def fields_from_visit_request(visit_request, *, today: date, slot_date: date | N
     - notes：「家長想了解：」＋想了解的事；沒填為 None。
     - target_school_year／target_semester：家長在預約表單選的預計入學時間（2026-10-15 規格 X4，
       expected_start.resolve_term）；沒選或「還不確定」是 today 所在學期（同園務建立時補當前學期）。
+      grade 依這個入學學年換算（2026-12-22）：原本用 today 的學年，選下學年入學的孩子會低一班，
+      招生統計、編班表與缺額統計的「下學年 8 月入園」都跟著錯（11-14 規格 §6：班別是下學年的班別）。
     家長 Email 不複製（園務招生沒有 Email 欄位）。"""
     visit_date = slot_date or today
     school_year, semester = start_rules.resolve_term(visit_request.expected_start, visit_date=visit_date, today=today)
@@ -96,7 +97,7 @@ def fields_from_visit_request(visit_request, *, today: date, slot_date: date | N
             visit_request.phone,
             visit_request.child_name,
             visit_request.child_birthdate,
-            today=today,
+            school_year=school_year,
         ),
         "source": _cut(sources, constants.LEN_SOURCE),
         "notes": f"{NOTES_PREFIX}{questions}" if questions else None,
@@ -174,8 +175,8 @@ async def sync_from_visit_request(
 
     old／new 各有 parent_name、phone、child_name、child_birthdate 四個鍵（預約改之前
     與改之後的值）。判斷「仍是當初的值」＝招生現值等於 old 套 contact_fields 的結果；
-    轉換用建立那筆訪視當天的台北日期（visit.created_at），年級才會和當初換算的學年一致，
-    不會因為過了 8/1 換學年就把沒動過的年級誤判成改過。
+    年級依訪視的入學學年換算。2026-12-22 以前建立的訪視是用建立當天的學年換算的，
+    那個值也算「沒被改過」，不會把舊資料誤判成招生端改過。
 
     年級是從生日換算出來的：生日沒有同步（招生端改過生日）時年級也不動，免得招生那筆
     出現「生日是 A、年級卻依 B 換算」；年級鎖住（已註冊且沒有 provisional_grade，見
@@ -191,15 +192,17 @@ async def sync_from_visit_request(
     )
     if visit is None:
         return [], []
-    created_on = today_local(visit.created_at)
-    before = contact_fields(**old, today=created_on)
-    after = contact_fields(**new, today=created_on)
+    created_year, _ = academic.current_term(today_local(visit.created_at))
+    school_year = visit.target_school_year or created_year
+    before = contact_fields(**old, school_year=school_year)
+    after = contact_fields(**new, school_year=school_year)
+    legacy_grade = contact_fields(**old, school_year=created_year)["grade"]
     synced: list[str] = []
     skipped: list[str] = []
     for field in _SYNCED_FIELDS:
         if before[field] == after[field]:
             continue
-        untouched = getattr(visit, field) == before[field]
+        untouched = getattr(visit, field) == before[field] or (field == "grade" and visit.grade == legacy_grade)
         if field == "grade" and "birthday" in skipped:
             untouched = False
         if field == "grade" and records.grade_locked(visit):

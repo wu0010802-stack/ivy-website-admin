@@ -11,6 +11,8 @@ geo_dataset_status.last_error（不含地址）並保留使用中的版本。
 兩種用法：
 - 背景（app/workers/geo_loop.py，每天一次）：門牌、各里人口超過 30 天沒確認過，幼兒園與托嬰超過 7 天
   （providers.PROVIDER_REFRESH_AFTER）才去看來源；門牌先找最新月份，月份和使用中的一樣就不下載。
+  戶政司的月資料（各里人口、出生、結婚、遷入遷出）使用中的月份比上個月舊時改成一天看一次（MONTHLY_RECHECK_AFTER，
+  2026-12-07）：新月份在次月公布，公布後隔天就換上，不必等滿 30 天。
 - 手動（`python -m app.cli geo-sync`）：可加 --force 立刻重抓；或用 --doorplates-file／
   --kindergartens-file／--babycare-file／--population-file／--births-file／--marriages-file／--migration-file／--income-file／
   --new-homes-file／--presale-file／--presale-parcels-file／--kindergarten-penalties-file／--kindergarten-evaluations-file／
@@ -122,6 +124,10 @@ logger = logging.getLogger("app.admissions.geo.sync")
 KCG_BASE = "https://data.kcg.gov.tw"
 KCG_SEARCH_URL = f"{KCG_BASE}/dataset?keyword={quote('門牌坐標資料')}"
 REFRESH_AFTER = timedelta(days=30)
+# 戶政司的月資料（各里人口、出生、結婚、遷入遷出）在次月公布。使用中的月份比上個月舊＝新月份隨時會出：這段期間
+# 一天看一次來源（2026-12-07；背景迴圈一天一輪，留 4 小時餘裕，免得差幾秒就要多等一天），已經是上個月的資料才照 30 天。
+# 每次只多問「最新月份有沒有資料」那一兩頁。
+MONTHLY_RECHECK_AFTER = timedelta(hours=20)
 # 全市約 76 萬個基礎門牌；下載到的檔案少於這個數字多半是平台給了殘缺檔，不換版。
 MIN_DOORPLATE_ROWS = 500_000
 USER_AGENT = "Mozilla/5.0 (compatible; ivy-website-geo-sync/1.0)"
@@ -596,6 +602,20 @@ def _due(status: GeoDatasetStatus | None, now: datetime, interval: timedelta = R
     return last is None or now - last >= interval
 
 
+def _newer_month_expected(status: GeoDatasetStatus | None, now: datetime) -> bool:
+    """月資料使用中的月份（label「115-09」）比上個月（台北）舊：新的月份可能已經公布。"""
+    if status is None or status.active_version is None or status.label is None:
+        return False
+    if _LABEL.fullmatch(status.label) is None:
+        return False
+    return status.label < series_io.label_of(recent_months(1, now)[0])
+
+
+def _monthly_due(status: GeoDatasetStatus | None, now: datetime) -> bool:
+    """各里人口：30 天看一次；新月份可能已經公布時一天看一次（MONTHLY_RECHECK_AFTER）。"""
+    return _due(status, now) or (_newer_month_expected(status, now) and _due(status, now, MONTHLY_RECHECK_AFTER))
+
+
 def _provider_due(status: GeoDatasetStatus | None, now: datetime) -> bool:
     """幼兒園、托嬰（規格 P10）：每 7 天看一次來源；基準日還是空的（還沒用異動比對的程式同步過，
     例如既有的幼兒園資料）立刻到期，上線後第一輪就補上設立日與基準。"""
@@ -648,6 +668,12 @@ def _error_text(exc: Exception) -> str:
     return f"下載或匯入失敗：{type(exc).__name__}"
 
 
+def _unexpected(exc: BaseException) -> bool:
+    """要不要把堆疊寫進日誌。來源連不上、逾時是對方的事，堆疊四十行都是 httpx 內部、每次部署都一樣（門牌與評鑑
+    的來源擋境外連線）；一行原因就夠。解析、資料庫這類自己的錯誤才需要堆疊（2026-12-22）。"""
+    return not isinstance(exc, httpx.TransportError)
+
+
 async def sync_doorplates(
     session_factory: async_sessionmaker[AsyncSession],
     settings: Settings,
@@ -697,7 +723,7 @@ async def sync_doorplates(
         logger.info("門牌資料已更新：%s，%s 筆，略過 %s 列", label, count, parser.skipped)
         return "updated", parser.skipped
     except Exception as exc:  # noqa: BLE001 - 一種資料失敗不擋其他
-        logger.warning("門牌資料同步失敗：%s", _error_text(exc), exc_info=True)
+        logger.warning("門牌資料同步失敗：%s", _error_text(exc), exc_info=_unexpected(exc))
         await _record(session_factory, "doorplates", now=now, error=_error_text(exc))
         return "failed", 0
 
@@ -752,7 +778,7 @@ async def sync_kindergartens(
         )
         return "updated", report.skipped
     except Exception as exc:  # noqa: BLE001
-        logger.warning("幼兒園資料同步失敗：%s", _error_text(exc), exc_info=True)
+        logger.warning("幼兒園資料同步失敗：%s", _error_text(exc), exc_info=_unexpected(exc))
         await _record(session_factory, "kindergartens", now=now, error=_error_text(exc))
         return "failed", 0
 
@@ -788,7 +814,7 @@ async def sync_babycare(
         )
         return "updated", report.skipped
     except Exception as exc:  # noqa: BLE001
-        logger.warning("托嬰名單同步失敗：%s", _error_text(exc), exc_info=True)
+        logger.warning("托嬰名單同步失敗：%s", _error_text(exc), exc_info=_unexpected(exc))
         await _record(session_factory, "babycare", now=now, error=_error_text(exc))
         return "failed", 0
 
@@ -837,7 +863,7 @@ async def sync_babycare_details(
             after = f"{seconds // 60} 分鐘" if seconds >= 60 else f"{seconds} 秒"
             logger.warning("托嬰明細超過 %s，這一輪先停：已更新 %s 所，其餘下一輪再抓", after, updated)
         else:
-            logger.warning("托嬰明細同步中止：%s", _error_text(exc), exc_info=True)
+            logger.warning("托嬰明細同步中止：%s", _error_text(exc), exc_info=_unexpected(exc))
     logger.info("托嬰明細已更新：%s 所，失敗 %s 所", updated, failed)
     return updated
 
@@ -983,7 +1009,7 @@ async def sync_kindergarten_fees(
         )
         return "updated", len(fetched)
     except Exception as exc:  # noqa: BLE001
-        logger.warning("幼兒園收費同步失敗：%s", _error_text(exc), exc_info=True)
+        logger.warning("幼兒園收費同步失敗：%s", _error_text(exc), exc_info=_unexpected(exc))
         await _record(session_factory, "kindergarten_fees", now=now, error=_error_text(exc))
         return "failed", 0
 
@@ -1207,9 +1233,10 @@ async def sync_kindergarten_evaluations(
         return "failed", 0
 
 
-def recent_months(count: int = POPULATION_LOOKBACK_MONTHS) -> list[str]:
-    """今天（台北）的上一個月起往回 count 個月的民國年月「11509」，新到舊。這個月的資料要到下個月才公布。"""
-    today = today_local()
+def recent_months(count: int = POPULATION_LOOKBACK_MONTHS, now: datetime | None = None) -> list[str]:
+    """今天（台北；給了 now 就是那個時刻的日期）的上一個月起往回 count 個月的民國年月「11509」，新到舊。
+    這個月的資料要到下個月才公布。"""
+    today = today_local(now) if now is not None else today_local()
     year, month = today.year - 1911, today.month
     months = []
     for _ in range(count):
@@ -1364,7 +1391,7 @@ async def sync_population(
     只寫進年齡歷史、不動使用中的人口，結果是 "history"（2026-10-14 起不再當錯誤：一年前的月份要靠這條匯入）。
     人口的月份取自資料本身，舊檔不能讓五校共用的人口倒退；確定要退回就加 force。網路來源連 force 也不退。"""
     status = await _status(session_factory, "population")
-    if not files and (client is None or (not force and not _due(status, now))):
+    if not files and (client is None or (not force and not _monthly_due(status, now))):
         return "skipped", 0
     active = status.label if status is not None and status.active_version is not None else None
     try:
@@ -1400,7 +1427,7 @@ async def sync_population(
         logger.info("各里人口已更新：%s，%s 個里，略過 %s 列", batch.label, len(batch.rows), batch.skipped)
         return "updated", batch.skipped
     except Exception as exc:  # noqa: BLE001 - 一種資料失敗不擋其他
-        logger.warning("各里人口同步失敗：%s", _error_text(exc), exc_info=True)
+        logger.warning("各里人口同步失敗：%s", _error_text(exc), exc_info=_unexpected(exc))
         await _record(session_factory, "population", now=now, error=_error_text(exc))
         return "failed", 0
 
@@ -1444,7 +1471,7 @@ async def sync_age_history(
             changed = True
         return "updated" if changed else "skipped"
     except Exception as exc:  # noqa: BLE001
-        logger.warning("一年前的各里人口回補失敗：%s", _error_text(exc), exc_info=True)
+        logger.warning("一年前的各里人口回補失敗：%s", _error_text(exc), exc_info=_unexpected(exc))
         await _record(session_factory, "population", now=now, error=f"一年前的人口：{_error_text(exc)}")
         return "failed"
 
@@ -1473,12 +1500,14 @@ async def _copy_population_to_history(db: AsyncSession, month: str) -> None:
 def _series_due(status: GeoDatasetStatus | None, now: datetime, backfill_pending: bool = False) -> bool:
     """只看 checked_at（整輪回補做完才記）：回補到一半失敗時 synced_at 是新的、checked_at 沒動，
     下一輪（背景迴圈一天一次）就接著補，不必等 30 天。backfill_pending（表裡最舊月份比視窗起點晚 2 個月以上）
-    時不管 checked_at 一律到期：部署把保留月數從 25 拉到 72 後，確認時間才剛記過也要馬上續補。"""
+    時不管 checked_at 一律到期：部署把保留月數從 25 拉到 72 後，確認時間才剛記過也要馬上續補。
+    表裡最新的月份比上個月舊（新月份可能已經公布）時一天看一次（MONTHLY_RECHECK_AFTER，2026-12-07）。"""
     if backfill_pending:
         return True
     if status is None or status.checked_at is None:
         return True
-    return now - status.checked_at >= REFRESH_AFTER
+    since = now - status.checked_at
+    return since >= REFRESH_AFTER or (since >= MONTHLY_RECHECK_AFTER and _newer_month_expected(status, now))
 
 
 async def _backfill_pending(session_factory: async_sessionmaker[AsyncSession], series: series_io.Series) -> bool:
@@ -1608,7 +1637,7 @@ async def sync_series(
             logger.info("%s已更新：最新 %s，這一輪寫入 %s 個月份", series.name, latest, written)
         return ("updated" if written else "skipped"), written
     except Exception as exc:  # noqa: BLE001 - 一種資料失敗不擋其他
-        logger.warning("%s同步失敗：%s", series.name, _error_text(exc), exc_info=True)
+        logger.warning("%s同步失敗：%s", series.name, _error_text(exc), exc_info=_unexpected(exc))
         await _record(session_factory, series.dataset, now=now, error=_error_text(exc))
         return "failed", written
 
@@ -1702,7 +1731,7 @@ async def sync_income(
         logger.info("各里所得已更新：%s 年度，%s 個里，略過 %s 列", year, len(batch.rows), batch.skipped)
         return "updated", batch.skipped
     except Exception as exc:  # noqa: BLE001 - 一種資料失敗不擋其他
-        logger.warning("各里所得同步失敗：%s", _error_text(exc), exc_info=True)
+        logger.warning("各里所得同步失敗：%s", _error_text(exc), exc_info=_unexpected(exc))
         await _record(session_factory, "income", now=now, error=_error_text(exc))
         return "failed", 0
 
@@ -1795,7 +1824,7 @@ async def sync_new_homes(
             logger.info("新成屋已更新：最新 %s，這一輪寫入 %s 季", latest, written)
         return ("updated" if written else "skipped"), written
     except Exception as exc:  # noqa: BLE001 - 一種資料失敗不擋其他
-        logger.warning("新成屋同步失敗：%s", _error_text(exc), exc_info=True)
+        logger.warning("新成屋同步失敗：%s", _error_text(exc), exc_info=_unexpected(exc))
         await _record(session_factory, "new_homes", now=now, error=_error_text(exc))
         return "failed", written
 
@@ -1814,7 +1843,7 @@ async def sync_presale_parcels(
         logger.info("地號座標已匯入：%s 列（有座標 %s 列）", len(rows), located)
         return "updated", len(rows)
     except Exception as exc:  # noqa: BLE001 - 一種資料失敗不擋其他
-        logger.warning("地號座標匯入失敗：%s", _error_text(exc), exc_info=True)
+        logger.warning("地號座標匯入失敗：%s", _error_text(exc), exc_info=_unexpected(exc))
         await _record(session_factory, "presale_buildcases", now=now, error=f"地號座標：{_error_text(exc)}")
         return "failed", 0
 
@@ -1855,7 +1884,7 @@ async def sync_presale(
         logger.info("預售建案已更新：%s 案（%s），壞行 %s、非高雄 %s", written, label, batch.failed, batch.skipped)
         return "updated", written
     except Exception as exc:  # noqa: BLE001 - 一種資料失敗不擋其他
-        logger.warning("預售建案同步失敗：%s", _error_text(exc), exc_info=True)
+        logger.warning("預售建案同步失敗：%s", _error_text(exc), exc_info=_unexpected(exc))
         await _record(session_factory, "presale_buildcases", now=now, error=_error_text(exc))
         return "failed", 0
 
@@ -1930,7 +1959,7 @@ async def sync_elementary(
             logger.info("國小一年級人數已更新：這一輪寫入 %s 個學年", written)
         return ("updated" if written else "skipped"), written
     except Exception as exc:  # noqa: BLE001 - 一種資料失敗不擋其他
-        logger.warning("國小一年級人數同步失敗：%s", _error_text(exc), exc_info=True)
+        logger.warning("國小一年級人數同步失敗：%s", _error_text(exc), exc_info=_unexpected(exc))
         await _record(session_factory, "elementary", now=now, error=_error_text(exc))
         return "failed", written
 
@@ -2186,14 +2215,14 @@ async def run_geo_sync(
         try:
             new_homes_rematched = await new_homes_io.rematch(session_factory)
         except Exception as exc:  # noqa: BLE001
-            logger.warning("新成屋重比失敗：%s", _error_text(exc), exc_info=True)
+            logger.warning("新成屋重比失敗：%s", _error_text(exc), exc_info=_unexpected(exc))
             await _record(session_factory, "new_homes", now=now, error=f"重比失敗：{_error_text(exc)}")
             new_homes_rematched = 0
         # 預售建案：門牌換版的案重比；這一輪匯入了地號座標就全部重比（P9）。失敗只記在 presale_buildcases。
         try:
             presale_rematched = await presale_io.rematch(session_factory, everything=presale_parcels == "updated")
         except Exception as exc:  # noqa: BLE001
-            logger.warning("預售建案重比失敗：%s", _error_text(exc), exc_info=True)
+            logger.warning("預售建案重比失敗：%s", _error_text(exc), exc_info=_unexpected(exc))
             await _record(session_factory, "presale_buildcases", now=now, error=f"重比失敗：{_error_text(exc)}")
             presale_rematched = 0
         # 附近園所異動與裁罰通知：仍在 _exclusive 鎖內（兩個同步不會同時檢查）；自己開 session、自己 commit，失敗不擋同步。

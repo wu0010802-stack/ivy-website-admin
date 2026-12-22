@@ -10,8 +10,9 @@ sha256 釘在 ZIP_SHA256。預設讀 output/fonts-src/LINE_Seed_TW.zip（output/
 1. critical：fixture 的 hero 標語＋五校名（保底）∪ web/app/generated/first-screen-chars.json 的
    union（首屏 Bold 用字）與 extraBoldUnion（首屏 ExtraBold 用字）。改首屏文案後先重跑
    scripts/first-screen-chars.cjs 再跑這裡。只有首屏用得到的字重會預載它（nuxt.config.ts 讀
-   font-manifest.json 的 preload）；2026-09-25 沒有任何首屏文字是 ExtraBold（studio.css 的
-   .studio-hero h1 最後被 font-weight:700 蓋過），所以只預載 Bold。
+   font-manifest.json 的 preload）。2026-09-30 起首頁標語的關鍵字（.hero-key）是 ExtraBold，
+   所以兩個字重的 critical 都預載（2026-12-21 前量測檔沒重跑，ExtraBold 要等 hydration 後
+   才有宣告，正式站實測關鍵字在約 0.8 秒時換字、寬度 197.3 → 189.5 px）。
 2. page：web/app/generated/page-font-chars.json（scripts/page-font-chars.cjs 從正式站收集的各頁用字）
    扣掉 critical，依「哪幾頁的哪個字重用到」分組（cluster()）：同一批頁面一起用到的字切在同一片，
    內頁只抓自己用到的幾片。2026-10-05 以前依字頻切，每頁都要抓 4 片共約 160 KB 的 site 分片、
@@ -25,7 +26,8 @@ sha256 釘在 ZIP_SHA256。預設讀 output/fonts-src/LINE_Seed_TW.zip（output/
    每片目標約 40 KB、上限 60 KB。
 
 首屏用得到的字重（Bold）的 critical、page 與 site 宣告在 web/app/assets/css/font-subsets.css（併進 inline CSS，
-和原本 critical／remaining 是同一批字，既有頁面的行為不變）；其餘分片與 ExtraBold 全部寫進帶雜湊的
+和原本 critical／remaining 是同一批字，既有頁面的行為不變），ExtraBold 只有首屏 critical 那一條也在 inline；
+其餘分片與 ExtraBold 的其他分片全部寫進帶雜湊的
 subsets/lineseed-extended-*.css，由 web/app/plugins/title-font-slices.client.ts 在執行時掛上：不阻塞渲染，
 也不讓每頁 HTML 多幾十 KB 的 unicode-range。這兩支產出是 LINE Seed TW 唯一的 @font-face 來源，
 styles.css 不能再另外宣告（兩份都留時瀏覽器會重複下載，2026-09-22 線上實測過）。
@@ -396,7 +398,10 @@ def main() -> None:
             url = f'{PUBLIC_URL}/{filename}'
             ranges = unicode_range(codepoints | ({0x20} if kind == 'critical' else set()))
             rule = f"@font-face{{font-family:'{FAMILY}';font-weight:{source.weight};font-display:swap;src:url({url}) format('woff2');unicode-range:{ranges}}}"
-            inline = on_first_screen and kind in ('critical', 'page', 'site')
+            # Bold 是全站標題字重：critical、page、site 都 inline。ExtraBold 首屏只有首頁標語的關鍵字
+            # （.studio-hero .hero-key，2026-09-30 起）：只 inline＋預載 critical 一條，其餘留在 extended，
+            # 不讓每一頁的 inline CSS 多一倍（2026-12-21 實測 8.3 → 16.0 KB）。
+            inline = on_first_screen and (kind == 'critical' or (source.weight == 700 and kind in ('page', 'site')))
             (inline_rules if inline else extended_rules).append(rule)
             summary['bytes'] += len(data)
             summary['largest'] = max(summary['largest'], len(data))

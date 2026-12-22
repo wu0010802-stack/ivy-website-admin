@@ -5,13 +5,19 @@ import { notifyError, notifyWarning } from '../composables/notify'
 import { api, ApiError } from '../api/client'
 import { apiErrorMessage } from '../api/errors'
 import { formatDateTime } from '../api/labels'
-import type { LineAccountOut, LineGroupOut, LineSettingsOut, LineVerificationCodeOut } from '../api/types'
+import type { LineAccountOut, LineAccountWithMenu, LineGroupOut, LineSettingsOut, LineVerificationCodeOut } from '../api/types'
 import PageHeader from '../components/PageHeader.vue'
+import LineGroupMembersDialog from '../components/LineGroupMembersDialog.vue'
+import LineRichMenuControl from '../components/LineRichMenuControl.vue'
+import LineWebhookCheck from '../components/LineWebhookCheck.vue'
 
 type LineTarget = LineSettingsOut['targets'][number]
 type ParentCampus = NonNullable<LineSettingsOut['parent_campuses']>[number]
 
 const MAIN_ACCOUNT = 'main'
+// 總部／品牌帳號（2026-11-25）：和 main 一樣每校都能選。
+const HQ_ACCOUNT = 'hq'
+const SHARED_ACCOUNTS = [MAIN_ACCOUNT, HQ_ACCOUNT]
 
 const data = ref<LineSettingsOut | null>(null)
 // loading＝第一次載入（顯示骨架）；refreshing＝已經有內容時重新整理，內容留在
@@ -106,30 +112,51 @@ async function load(options: { announce?: boolean } = {}) {
 
 // 兩校幾乎同時改群組：各自的 PUT 回應都是整份設定，先送出、較晚回來的那份可能不含
 // 另一校剛生效的修改，直接套用會讓畫面顯示舊的群組。同時只有一個在處理才直接用回應；
-// 有重疊（或失敗）就等全部回來後重讀一次。
-let assignsInFlight = 0
-let reloadAfterAssigns = false
+// 有重疊（或失敗）就等全部回來後重讀一次。群組開關、家長通知帳號的回應同樣是整份設定，走同一套
+// （2026-12-22）：原本只有選群組有擋，連點兩個開關時，先送出、較晚回來的那份會把第二個開關畫回去。
+// 有重疊時每一列都要等到重讀完才解鎖：群組開關送的是整組設定，照還沒更新的畫面再按一次，會把剛存好的另一個開關改回去。
+let writesInFlight = 0
+let reloadAfterWrites = false
+let reloading = false
+let settled: Promise<void> = Promise.resolve()
+let markSettled = () => {}
+
+async function saveSettings(send: () => Promise<LineSettingsOut>, success: string, options: { reloadOnError?: boolean } = {}) {
+  if (writesInFlight === 0 && !reloading) settled = new Promise((resolve) => { markSettled = resolve })
+  writesInFlight += 1
+  if (writesInFlight > 1 || reloading) reloadAfterWrites = true
+  try {
+    const result = await send()
+    if (!reloadAfterWrites) data.value = result
+    ElMessage.success(success)
+  } catch (err) {
+    notifyError(errorMessage(err, '更新失敗'))
+    if (options.reloadOnError) reloadAfterWrites = true
+  } finally {
+    writesInFlight -= 1
+    // 重讀途中又有人存，就再讀一次；都存完、畫面也是最新的才放行。
+    if (writesInFlight === 0 && !reloading) {
+      while (reloadAfterWrites && writesInFlight === 0) {
+        reloadAfterWrites = false
+        reloading = true
+        await load()
+        reloading = false
+      }
+      if (writesInFlight === 0) markSettled()
+    }
+    await settled
+  }
+}
 
 async function assign(campusKey: string, campusName: string, targetId: string | null) {
   if (saving.value[campusKey]) return
   saving.value = { ...saving.value, [campusKey]: true }
-  assignsInFlight += 1
-  if (assignsInFlight > 1) reloadAfterAssigns = true
-  try {
-    const result = await api.put<LineSettingsOut>(`/admin/line/campus-targets/${campusKey}`, { target_id: targetId })
-    if (!reloadAfterAssigns) data.value = result
-    ElMessage.success(targetId ? `已設定${campusName}的通知群組，請按「送測試訊息」確認群組收得到` : `${campusName}已停止 LINE 通知`)
-  } catch (err) {
-    notifyError(errorMessage(err, '更新失敗'))
-    reloadAfterAssigns = true
-  } finally {
-    assignsInFlight -= 1
-    if (assignsInFlight === 0 && reloadAfterAssigns) {
-      reloadAfterAssigns = false
-      await load()
-    }
-    saving.value = { ...saving.value, [campusKey]: false }
-  }
+  await saveSettings(
+    () => api.put<LineSettingsOut>(`/admin/line/campus-targets/${campusKey}`, { target_id: targetId }),
+    targetId ? `已設定${campusName}的通知群組，請按「送測試訊息」確認群組收得到` : `${campusName}已停止 LINE 通知`,
+    { reloadOnError: true },
+  )
+  saving.value = { ...saving.value, [campusKey]: false }
 }
 
 // --- 每個群組的通知開關（2026-11-17）-------------------------------------------------------
@@ -152,18 +179,29 @@ async function saveGroupSettings(group: LineGroupOut, patch: Partial<GroupSettin
     ...patch,
   }
   groupSaving.value = { ...groupSaving.value, [group.target_id]: true }
-  try {
-    data.value = await api.put<LineSettingsOut>(`/admin/line/groups/${encodeURIComponent(group.target_id)}`, body)
-    ElMessage.success('已更新群組的通知設定')
-  } catch (err) {
-    notifyError(errorMessage(err, '更新失敗'))
-  } finally {
-    groupSaving.value = { ...groupSaving.value, [group.target_id]: false }
-  }
+  await saveSettings(
+    () => api.put<LineSettingsOut>(`/admin/line/groups/${encodeURIComponent(group.target_id)}`, body),
+    '已更新群組的通知設定',
+  )
+  groupSaving.value = { ...groupSaving.value, [group.target_id]: false }
 }
 
+// 官網統計異常（2026-11-20，backend/app/operations/stats_health.py）：只有總部群組有這個開關，預設不開。
+// 不是案件通知，所以不放進 GROUP_KIND_OPTIONS；切其他開關時也要把它帶著，不然會被洗掉。
+const STATS_HEALTH_KIND = 'stats_health'
+// 週報、月報（2026-11-26，backend/app/notifications/line_reports.py）：同樣只有總部群組有開關。
+const HQ_REPORT_KINDS = [
+  { value: 'weekly_report', label: '每週一週報', test: 'weekly-report' },
+  { value: 'monthly_report', label: '每月 1 日月報', test: 'monthly-report' },
+]
+const ALL_GROUP_KINDS = [
+  ...GROUP_KIND_OPTIONS.map(option => option.value),
+  STATS_HEALTH_KIND,
+  ...HQ_REPORT_KINDS.map(option => option.value),
+]
+
 function toggleKind(group: LineGroupOut, kind: string, on: boolean) {
-  const kinds = GROUP_KIND_OPTIONS.map(option => option.value).filter(value => value === kind ? on : group.kinds.includes(value))
+  const kinds = ALL_GROUP_KINDS.filter(value => value === kind ? on : group.kinds.includes(value))
   return saveGroupSettings(group, { kinds })
 }
 
@@ -180,8 +218,12 @@ async function sendTest(campusKey: string, campusName: string) {
   }
 }
 
-async function copyWebhook(url = data.value?.webhook_url) {
-  if (!url) return
+// 網址一律由呼叫端明確傳入、不用預設參數：模板寫成 @click="copyWebhook" 時，ElButton 會把點擊事件當
+// 第一個參數傳進來，預設值不會套用，剪貼簿就收到「[object PointerEvent]」卻照樣顯示已複製（2026-11-26）。
+// <el-*> 在型別上未宣告（vite.config.ts 的 dts: false），vue-tsc 不檢查它的事件處理函式，參數型別擋不住
+// 這種寫法，所以執行時再確認拿到的是字串：不是就不複製，也不跳成功訊息。
+async function copyWebhook(url: string | null | undefined) {
+  if (typeof url !== 'string' || !url) return
   try {
     await navigator.clipboard.writeText(url)
     ElMessage.success('已複製 Webhook 網址')
@@ -194,11 +236,14 @@ async function copyWebhook(url = data.value?.webhook_url) {
 const accounts = computed(() => data.value?.accounts ?? [])
 const parentCampuses = computed(() => data.value?.parent_campuses ?? [])
 const campusNames = computed(() => Object.fromEntries((data.value?.targets ?? []).map(target => [target.campus_key, target.campus_name])))
-const campusAccounts = computed(() => accounts.value.filter(account => account.key !== MAIN_ACCOUNT))
+const campusAccounts = computed(() => accounts.value.filter(account => !SHARED_ACCOUNTS.includes(account.key)))
+const pnpAccounts = computed(() => accounts.value.filter(account => account.pnp_available))
 const parentSaving = ref<Record<string, boolean>>({})
 
 function accountRole(account: LineAccountOut): string {
-  return account.key === MAIN_ACCOUNT ? '園方群組推播帳號' : `${campusNames.value[account.key] ?? account.key}的官方帳號`
+  if (account.key === MAIN_ACCOUNT) return '園方群組推播帳號'
+  if (account.key === HQ_ACCOUNT) return '總部官方帳號'
+  return `${campusNames.value[account.key] ?? account.key}的官方帳號`
 }
 
 function accountName(account: LineAccountOut): string {
@@ -218,24 +263,55 @@ function quotaText(account: LineAccountOut): string {
   return quota.limit === null ? `本月已用 ${quota.used} 則（沒有設上限）` : `本月已用 ${quota.used} ／ ${quota.limit} 則`
 }
 
-// 這校能選的帳號：園方群組推播帳號，或這校自己的帳號（別校的帳號不能用）。
+// 這校能選的帳號：園方群組推播帳號、總部帳號，或這校自己的帳號（別校的帳號不能用）。
 function parentOptions(row: ParentCampus): { value: string; label: string }[] {
   return accounts.value
-    .filter(account => account.key === MAIN_ACCOUNT || account.key === row.campus_key)
-    .map(account => ({ value: account.key, label: account.key === MAIN_ACCOUNT ? `園方群組推播帳號（${account.display_name ?? '未命名'}）` : `本校官方帳號（${account.display_name ?? '未命名'}）` }))
+    .filter(account => SHARED_ACCOUNTS.includes(account.key) || account.key === row.campus_key)
+    .map(account => {
+      const name = account.display_name ?? '未命名'
+      const role = account.key === MAIN_ACCOUNT ? '園方群組推播帳號' : account.key === HQ_ACCOUNT ? '總部官方帳號' : '本校官方帳號'
+      return { value: account.key, label: `${role}（${name}）` }
+    })
 }
 
-async function assignParent(row: ParentCampus, accountKey: string | null) {
+// 這校選的帳號已開通 LINE 通知型訊息（WEBSITE_LINE_PNP_ACCOUNTS）才能打開。
+function pnpAvailable(row: ParentCampus): boolean {
+  return Boolean(row.account_key && accounts.value.some(account => account.key === row.account_key && account.pnp_available))
+}
+
+async function saveParent(row: ParentCampus, accountKey: string | null, pnpEnabled: boolean, success: string) {
   if (parentSaving.value[row.campus_key]) return
   parentSaving.value = { ...parentSaving.value, [row.campus_key]: true }
-  try {
-    data.value = await api.put<LineSettingsOut>(`/admin/line/parent-accounts/${row.campus_key}`, { account_key: accountKey })
-    ElMessage.success(accountKey ? `${row.campus_name}已開啟家長 LINE 通知` : `${row.campus_name}已關閉家長 LINE 通知`)
-  } catch (err) {
-    notifyError(errorMessage(err, '更新失敗'))
-  } finally {
-    parentSaving.value = { ...parentSaving.value, [row.campus_key]: false }
-  }
+  await saveSettings(
+    () => api.put<LineSettingsOut>(`/admin/line/parent-accounts/${row.campus_key}`, { account_key: accountKey, pnp_enabled: pnpEnabled }),
+    success,
+  )
+  parentSaving.value = { ...parentSaving.value, [row.campus_key]: false }
+}
+
+function assignParent(row: ParentCampus, accountKey: string | null) {
+  // 換到沒開通通知型訊息的帳號：一併關掉（後端也會拒絕）。
+  const keepPnp = Boolean(row.pnp_enabled && accountKey && accounts.value.some(account => account.key === accountKey && account.pnp_available))
+  return saveParent(row, accountKey, keepPnp, accountKey ? `${row.campus_name}已開啟家長 LINE 通知` : `${row.campus_name}已關閉家長 LINE 通知`)
+}
+
+function togglePnp(row: ParentCampus, on: boolean) {
+  return saveParent(row, row.account_key ?? null, on, on ? `${row.campus_name}已開啟 LINE 通知型訊息` : `${row.campus_name}已關閉 LINE 通知型訊息`)
+}
+
+// --- 圖文選單、檢查連線、群組成員（2026-11-28）------------------------------------------------
+// 圖文選單改完回的是整份設定，直接取代頁面資料；這時還有別的開關在存，就等它們存完一起重讀。
+function replaceSettings(next: LineSettingsOut) {
+  if (writesInFlight) reloadAfterWrites = true
+  else data.value = next
+}
+
+const membersGroup = ref<LineGroupOut | null>(null)
+const membersOpen = ref(false)
+
+function showMembers(group: LineGroupOut) {
+  membersGroup.value = group
+  membersOpen.value = true
 }
 
 onMounted(() => load())
@@ -268,7 +344,7 @@ onMounted(() => load())
               在 LINE Developers 的 Messaging API 設定貼上 Webhook 網址，並開啟「Use webhook」：
               <span v-if="data.webhook_url" class="webhook">
                 <code>{{ data.webhook_url }}</code>
-                <el-button @click="copyWebhook">複製</el-button>
+                <el-button @click="copyWebhook(data.webhook_url)">複製</el-button>
               </span>
               <template v-else>
                 <span class="field-help">（網址還無法產生，請技術人員檢查部署設定）</span>
@@ -284,6 +360,10 @@ onMounted(() => load())
             <li>替每校選擇已驗證的群組，按「送測試訊息」確認群組真的收到。</li>
           </ol>
           <p class="field-help">推播會使用官方帳號每月的訊息則數：推到群組時，群組裡有幾個人就算幾則。</p>
+          <!-- 第 3～5 步每一步的畫面：使用小技巧的圖文教學（tips.ts 的 line-group-setup）。 -->
+          <p class="guide-link">
+            <router-link :to="{ path: '/tips', hash: '#tip-line-group-setup' }" data-test="line-guide-link">看圖文教學：讓學校的 LINE 群組收到參觀通知</router-link>
+          </p>
         </div>
       </section>
 
@@ -309,11 +389,14 @@ onMounted(() => load())
               <p class="account-list__quota" :class="{ 'is-warning': account.quota?.warning || account.quota_error_status !== null && account.quota_error_status !== undefined }">
                 {{ quotaText(account) }}<template v-if="account.quota?.warning">，快用完了：用完後群組與家長都收不到 LINE 通知，到月底才恢復。</template>
               </p>
+              <el-tag v-if="account.pnp_available" type="success" size="small" class="account-list__pnp">已開通通知型訊息</el-tag>
               <span v-if="account.key !== 'main' && account.webhook_url" class="webhook">
                 <span class="group-list__meta">Webhook</span>
                 <code>{{ account.webhook_url }}</code>
                 <el-button size="small" @click="copyWebhook(account.webhook_url)">複製</el-button>
               </span>
+              <LineWebhookCheck :account-key="account.key" :account-name="accountName(account)" />
+              <LineRichMenuControl :account="account as LineAccountWithMenu" :account-name="accountName(account)" @updated="replaceSettings" />
             </li>
           </ul>
           <p class="field-help">則數依 LINE 官方帳號後台的方案計算（輕用量每月 200 則）。回覆家長的訊息（例如「我的預約」）不算則數。</p>
@@ -357,6 +440,7 @@ onMounted(() => load())
                   <el-tag v-else type="warning" effect="plain">未驗證</el-tag>
                 </span>
                 <span v-if="group.left_at" class="group-list__meta">{{ formatDateTime(group.left_at) }}</span>
+                <el-button v-else size="small" :aria-label="`看${groupLabel(group)}的成員`" :data-test="`line-group-members-${group.target_id}`" @click="showMembers(group)">看成員</el-button>
               </div>
               <div v-if="group.verified_at && !group.left_at" class="group-switches" :data-test="`line-group-settings-${group.target_id}`">
                 <el-switch
@@ -393,10 +477,31 @@ onMounted(() => load())
                   :data-test="`line-group-${group.target_id}-hq`"
                   @change="(value: unknown) => saveGroupSettings(group, { is_hq: Boolean(value) })"
                 />
+                <el-switch
+                  v-if="group.is_hq"
+                  :model-value="group.kinds.includes(STATS_HEALTH_KIND)"
+                  :disabled="groupSaving[group.target_id]"
+                  active-text="官網統計異常"
+                  :aria-label="`${groupLabel(group)}：官網統計異常`"
+                  :data-test="`line-group-${group.target_id}-stats-health`"
+                  @change="(value: unknown) => toggleKind(group, STATS_HEALTH_KIND, Boolean(value))"
+                />
+                <template v-if="group.is_hq">
+                  <el-switch
+                    v-for="option in HQ_REPORT_KINDS"
+                    :key="option.value"
+                    :model-value="group.kinds.includes(option.value)"
+                    :disabled="groupSaving[group.target_id]"
+                    :active-text="option.label"
+                    :aria-label="`${groupLabel(group)}：${option.label}`"
+                    :data-test="`line-group-${group.target_id}-${option.test}`"
+                    @change="(value: unknown) => toggleKind(group, option.value, Boolean(value))"
+                  />
+                </template>
               </div>
             </li>
           </ul>
-          <p class="field-help">總部群組會收到所有校區的通知；其他群組只收到各校自己選定的群組通知。官方帳號被移出群組後，該群組不會再收到通知；要恢復請重新把它拉進群組。</p>
+          <p class="field-help">總部群組會收到所有校區的通知；其他群組只收到各校自己選定的群組通知。總部群組另外可以開「官網統計異常」：官網的瀏覽、內容興趣、預約來源或 GA4 的數字突然不見時，每天早上 9 點後提醒一次；在提醒卡片按「知道了」，同樣的問題 3 天內先不提醒。也可以開「每週一週報」（上週各校的預約、到場、預繳，和前一週比較）與「每月 1 日月報」（上個月各校的預約、到場率、預繳），都是早上 9 點後推一則；在群組輸入「週報」「月報」可以隨時再看，按卡片上的校名可以看那一校的明細。官方帳號被移出群組後，該群組不會再收到通知；要恢復請重新把它拉進群組。</p>
         </div>
       </section>
       <section class="panel">
@@ -467,8 +572,20 @@ onMounted(() => load())
               <el-option label="不開放" value="" />
               <el-option v-for="option in parentOptions(row)" :key="option.value" :label="option.label" :value="option.value" />
             </el-select>
+            <el-switch
+              v-if="pnpAccounts.length"
+              :model-value="Boolean(row.pnp_enabled)"
+              :disabled="parentSaving[row.campus_key] || (!row.pnp_enabled && !pnpAvailable(row))"
+              :aria-label="`${row.campus_name}用 LINE 通知型訊息通知沒留 Email 的家長`"
+              active-text="通知型訊息"
+              data-test="line-pnp-switch"
+              @change="(value: string | number | boolean) => togglePnp(row, Boolean(value))"
+            />
             <span v-if="row.linked_upcoming" class="group-list__meta">{{ row.linked_upcoming }} 筆即將參觀的預約已綁定 LINE</span>
           </div>
+          <p v-if="pnpAccounts.length" class="field-help" data-test="line-pnp-help">
+            「通知型訊息」：沒留 Email、也沒綁 LINE 的家長，會用預約時填的手機號碼，在 LINE 收到預約完成、提醒與取消通知（不必先加好友，附查看或修改預約的按鈕）。有留 Email 的家長照舊只收信。停課通知不會用這個方式送，請照舊來電。只有真的送到家長手機的才計費，費用由 LINE 另外計算。
+          </p>
           <p class="field-help">家長要加入所選官方帳號的好友才收得到通知。換帳號或關閉後，已綁定的家長不再收到 LINE（Email 照常），要請家長重新綁定。</p>
           <details class="tech-details">
             <summary>「我的預約」圖文選單與注意事項</summary>
@@ -484,6 +601,7 @@ onMounted(() => load())
         </div>
       </section>
 
+      <LineGroupMembersDialog v-model="membersOpen" :target-id="membersGroup?.target_id ?? null" :group-name="membersGroup ? groupLabel(membersGroup) : ''" />
     </template>
   </div>
 </template>
@@ -580,6 +698,10 @@ onMounted(() => load())
   overflow-wrap: anywhere;
 }
 
+.account-list__pnp {
+  justify-self: start;
+}
+
 .account-list__quota {
   margin: 0;
   font-size: var(--text-sm);
@@ -602,6 +724,26 @@ onMounted(() => load())
   margin: 16px 0 8px;
   padding-left: 20px;
   line-height: 1.8;
+}
+
+.guide-link {
+  margin: 8px 0 0;
+}
+
+.guide-link a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  font-weight: 600;
+}
+
+.guide-link a::after {
+  content: ' →' / '';
+  white-space: pre;
+}
+
+@media (pointer: coarse), (max-width: 720px) {
+  .guide-link a { min-height: 44px; }
 }
 
 .webhook {

@@ -7,7 +7,8 @@ import { AD_ROI_FIRST_MONTH, AD_ROW_LABELS, AD_SPEND_PLATFORMS } from '../../../
 import { notifyError } from '../../../composables/notify'
 
 // 每月廣告花費（手填）：新增或編輯一個月份＋平台的金額。編輯時月份與平台不能改。
-const props = defineProps<{ modelValue: boolean; entry: AdSpendEntry | null; thisMonth: string }>()
+// autoPlatforms：花費已經自動抓的平台（目前只有 Meta 可能在裡面），不能再手填，選單不列。
+const props = defineProps<{ modelValue: boolean; entry: AdSpendEntry | null; thisMonth: string; autoPlatforms?: readonly AdSpendPlatform[] }>()
 const emit = defineEmits<{ 'update:modelValue': [value: boolean]; saved: [] }>()
 
 const month = ref('')
@@ -27,6 +28,7 @@ watch(() => props.modelValue, (open) => {
 })
 
 const editing = computed(() => props.entry !== null)
+const platforms = computed(() => AD_SPEND_PLATFORMS.filter((key) => !props.autoPlatforms?.includes(key)))
 const canSave = computed(() => !!month.value && !!platform.value && amount.value !== null && amount.value >= 0 && !saving.value)
 const disabledMonth = (date: Date) => {
   const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
@@ -59,7 +61,7 @@ async function save() {
       </el-form-item>
       <el-form-item label="平台">
         <el-select v-model="platform" placeholder="請選擇" :disabled="editing">
-          <el-option v-for="key in AD_SPEND_PLATFORMS" :key="key" :label="AD_ROW_LABELS[key]" :value="key" />
+          <el-option v-for="key in platforms" :key="key" :label="AD_ROW_LABELS[key]" :value="key" />
         </el-select>
       </el-form-item>
       <el-form-item label="花費（新台幣）">

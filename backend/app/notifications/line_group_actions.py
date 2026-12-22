@@ -21,6 +21,8 @@
   轉換會排預繳的廣告轉換回傳（送出就收不回），所以同已到場要二次確認：按「已預繳」只回確認卡（不寫入），
   確認卡的「確認」（rfdok）帶同一種無狀態 token（綁 rfdok 與招生訪視 id），驗過才鎖列重驗、寫入。
   其餘欄位走 records.update_visit。招生歷程由這兩支照常寫（actor_user_id 為空，不另加東西）。
+- 下次聯絡（rff，2026-11-25，docs/specs/2026-11-25-line-more-features-design.md §5）：明天／3 天後／1 週後的台北 10:00
+  （同後台快捷鍵），走 follow_up.update_follow_up（寫 follow_up_updated 歷程）；負責人不動，不做二次確認。
 - 樂觀鎖用當下讀到的 version；VersionConflict 重讀一次再試，仍衝突回「請再按一次」。
 - 稽核 metadata 只記欄位名、值的代碼（原因記索引）、群組 id 與按的人的 userId，不記任何文字。
   群組 id 與 userId 只有 notifications.manage 看得到（operations/audit_service.LINE_GROUP_ACTIONS）。"""
@@ -32,7 +34,7 @@ import hmac
 import logging
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, time, timedelta, timezone
 
 import httpx
 from fastapi import Request
@@ -41,13 +43,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.admissions import constants as admissions_constants
-from app.admissions import funnel, records
+from app.admissions import follow_up, funnel, records
 from app.admissions.models import RecruitmentVisit
 from app.booking import slot_service, workflow_service
 from app.booking.history import Actor
 from app.booking.models import VisitRequest, VisitRequestStatus
 from app.common import ratelimit
-from app.common.timezones import today_local
+from app.common.timezones import OPERATING_TZ, today_local
+from app.insights.cache import TtlCache
 from app.notifications import line as line_api
 from app.notifications.line_group_settings import campuses_served
 from app.operations import audit_service
@@ -69,6 +72,12 @@ RF_NODEP = "rfnr"
 RF_SOURCE_ASK = "rfs"
 RF_SOURCE = "rfsc"
 RF_BUS = "rfb"
+RF_FOLLOW = "rff"
+# 2026-11-27（docs/specs/2026-11-27-line-card-buttons-design.md）：週報／月報的各校明細（唯讀，參數：w／m、校區、
+# 那一期第一天 YYYYMMDD）、統計異常的「知道了」（寫入，參數：檢查的那天 YYYYMMDD、問題代碼以逗號分隔）。
+# 兩者都只給總部群組，處理在 line_group_report_actions。
+REPORT_DETAIL = "rpt"
+STATS_MUTE = "shm"
 
 # 詢問動作 → 確認卡上「確認」的動作；每種動作的參數個數（不符就當作不是我們編的，不回應）。
 _OK_FOR = {ATTEND_ASK: ATTEND_OK, NOSHOW_ASK: NOSHOW_OK}
@@ -76,8 +85,17 @@ _CONFIRMS = (ATTEND_OK, NOSHOW_OK)
 _PART_COUNTS = {
     ATTEND_ASK: 1, NOSHOW_ASK: 1, ATTEND_OK: 2, NOSHOW_OK: 2, CANCEL: 0,
     RF_DEPOSIT: 1, RF_DEPOSIT_OK: 2, RF_NODEP_ASK: 1, RF_NODEP: 2, RF_SOURCE_ASK: 1, RF_SOURCE: 2, RF_BUS: 2,
+    RF_FOLLOW: 2, REPORT_DETAIL: 3, STATS_MUTE: 2,
 }
-_RF_ACTIONS = (RF_DEPOSIT, RF_DEPOSIT_OK, RF_NODEP_ASK, RF_NODEP, RF_SOURCE_ASK, RF_SOURCE, RF_BUS)
+# 唯讀的按鈕：同群組指令，沒貼過驗證碼的舊群組也能用。
+_READ_ONLY_ACTIONS = frozenset({REPORT_DETAIL})
+_RF_ACTIONS = (RF_DEPOSIT, RF_DEPOSIT_OK, RF_NODEP_ASK, RF_NODEP, RF_SOURCE_ASK, RF_SOURCE, RF_BUS, RF_FOLLOW)
+
+# 按按鈕的人在群組裡的顯示名稱（2026-11-28 §5.2）：每個（群組, 人）快取一小時，逾時 3 秒；查不到不快取、不記。
+_NAME_CACHE: TtlCache[str] = TtlCache(ttl_seconds=3600, max_entries=1024)
+NAME_TIMEOUT_SECONDS = 3.0
+# 會寫入（也就是會寫稽核）的動作；只回確認卡、選擇卡的詢問動作不查名稱。
+_WRITING_ACTIONS = frozenset({ATTEND_OK, NOSHOW_OK, RF_DEPOSIT_OK, RF_NODEP, RF_SOURCE, RF_BUS, RF_FOLLOW, STATS_MUTE})
 
 TOKEN_TTL_SECONDS = 300
 _TOKEN_SIG_LENGTH = 16
@@ -111,8 +129,25 @@ FIELD_LABELS = {
     "no_deposit_reason": "未預繳原因",
     "source_category": "來源分類",
     "rides_bus": "搭交通車",
+    "follow_up_at": "下次聯絡",
 }
 _BUS_CHOICES = {"1": (True, "搭"), "0": (False, "不搭")}
+# 下次聯絡按鈕帶的天數（同後台快捷鍵「明天 10:00／3 天後／1 週後」，admin/src/admissions/followUp.ts）。
+FOLLOW_UP_DAYS = ("1", "3", "7")
+FOLLOW_UP_HOUR = time(10, 0)
+FOLLOW_UP_NOT_ALLOWED_REPLY = "這筆已不能排下次聯絡"
+_WEEKDAYS = "一二三四五六日"
+
+
+def follow_up_time(days: int, today=None):
+    """台北日期 days 天後的 10:00（有時區）。"""
+    day = (today or today_local()) + timedelta(days=days)
+    return datetime.combine(day, FOLLOW_UP_HOUR, tzinfo=OPERATING_TZ)
+
+
+def _follow_up_text(at: datetime) -> str:
+    local = at.astimezone(OPERATING_TZ)
+    return f"{local.month}/{local.day}（{_WEEKDAYS[local.weekday()]}）{local:%H:%M}"
 
 
 def encode(action: str, *parts: str) -> str:
@@ -179,6 +214,39 @@ def _line_user(event: dict) -> str | None:
     return user_id if isinstance(user_id, str) and line_api.USER_ID_RE.match(user_id) else None
 
 
+def clear_name_cache() -> None:
+    """測試用。"""
+    _NAME_CACHE._entries.clear()
+
+
+async def _display_name(request: Request, source_type: str, group_id: str, user_id: str | None) -> str | None:
+    """這個人在群組裡的顯示名稱；沒帶 userId、查不到（不在群組、LINE 失敗、逾時）都回 None。
+    要在鎖任何列之前呼叫：外部 API 不能握著列鎖等。"""
+    if user_id is None:
+        return None
+    settings = request.app.state.settings
+    token = settings.line_messaging_access_token
+    if not token:
+        return None
+
+    async def fetch() -> str:
+        async with line_api.LineMessagingClient(
+            token, transport=getattr(request.app.state, "line_transport", None), timeout=NAME_TIMEOUT_SECONDS
+        ) as client:
+            name = await client.member_name(group_id, user_id, source_type)
+        if name is None:
+            raise LookupError  # TtlCache 不存例外：查不到下次再問
+        return name
+
+    try:
+        return (await _NAME_CACHE.get((group_id, user_id), fetch)).value
+    except LookupError:
+        return None
+    except (line_api.LineApiError, httpx.HTTPError) as exc:
+        logger.warning("LINE 群組成員名稱查詢失敗：error=%s", exc)
+        return None
+
+
 async def _allowed(request: Request, target_id: str) -> bool:
     try:
         await ratelimit.limiter(request).check(ACTION_LIMIT, target_id)
@@ -236,7 +304,14 @@ def _ask(request: Request, visit_request: VisitRequest, served: list[str], actio
 
 
 async def _confirm(
-    request: Request, db: AsyncSession, event: dict, group_id: str, served: list[str], action: str, visit_request: VisitRequest
+    request: Request,
+    db: AsyncSession,
+    event: dict,
+    group_id: str,
+    served: list[str],
+    action: str,
+    visit_request: VisitRequest,
+    display_name: str | None = None,
 ) -> dict:
     from app.notifications import line_flex
     from app.notifications.service import admin_visit_url
@@ -284,6 +359,7 @@ async def _confirm(
             "from_status": VisitRequestStatus.CONFIRMED.value,
             "to_status": visit_request.status,
             **({"line_user_id": line_user_id} if line_user_id else {}),
+            **({"line_display_name": display_name} if display_name else {}),
         },
     )
     recruitment_visit_id = None
@@ -324,15 +400,23 @@ def _choice_index(text: str | None, size: int) -> int | None:
     return index if str(index) == text and index < size else None
 
 
-async def _field_visit(db: AsyncSession, visit_id: uuid.UUID, served: list[str]) -> RecruitmentVisit | str:
+async def _field_visit(
+    db: AsyncSession, visit_id: uuid.UUID, served: list[str], *, require_booking: bool = True
+) -> RecruitmentVisit | str:
     """鎖住招生訪視列、讀最新值（populate_existing，重試時也拿得到別人剛寫的版本），檢查這個群組能不能填；
-    不能就放掉列鎖、回覆文字。先看授權：別校的訪視不透露它是否已匿名化或退出。"""
+    不能就放掉列鎖、回覆文字。先看授權：別校的訪視不透露它是否已匿名化或退出。
+    require_booking：結果卡的欄位只收由官網預約建立的訪視；「待追蹤」名單（2026-11-25）也列園方自己建的訪視，
+    所以下次聯絡（rff）不要求有對應預約，其餘檢查不變。"""
     visit = await records.get_visit_for_update(db, visit_id)
     if visit is None:
         refusal = CANNOT_FILL_REPLY
     elif visit.campus_key not in served:
         refusal = NO_PERMISSION_REPLY
-    elif visit.anonymized_at is not None or visit.withdrawn_at is not None or visit.visit_request_id is None:
+    elif (
+        visit.anonymized_at is not None
+        or visit.withdrawn_at is not None
+        or (require_booking and visit.visit_request_id is None)
+    ):
         refusal = CANNOT_FILL_REPLY
     else:
         return visit
@@ -372,6 +456,11 @@ def _field_step(action: str, visit: RecruitmentVisit, arg: str | None) -> _Field
             return line_api.text_message(INVALID_CHOICE_REPLY)
         code, label = choices[index]
         return _FieldWrite("source_category", code, code, label)
+    if action == RF_FOLLOW:
+        if arg not in FOLLOW_UP_DAYS:
+            return line_api.text_message(INVALID_CHOICE_REPLY)
+        at = follow_up_time(int(arg))
+        return _FieldWrite("follow_up_at", at, int(arg), _follow_up_text(at))
     choice = _BUS_CHOICES.get(arg or "")
     if choice is None:
         return line_api.text_message(INVALID_CHOICE_REPLY)
@@ -391,7 +480,14 @@ async def _deposit_confirm(request: Request, db: AsyncSession, visit: Recruitmen
 
 
 async def _fill(
-    request: Request, db: AsyncSession, event: dict, group_id: str, served: list[str], action: str, parts: list[str]
+    request: Request,
+    db: AsyncSession,
+    event: dict,
+    group_id: str,
+    served: list[str],
+    action: str,
+    parts: list[str],
+    display_name: str | None = None,
 ) -> dict | None:
     """結果欄位按鈕。招生訪視 id 不是 UUID → 不是我們編的，不回應。
     已預繳的確認（rfdok）先驗 token，過期或偽造的連訪視都不查。"""
@@ -408,7 +504,7 @@ async def _fill(
         return line_api.text_message(CANNOT_FILL_REPLY)
     arg = parts[1] if len(parts) > 1 else None
     for _attempt in range(2):  # VersionConflict 重讀一次再試
-        found = await _field_visit(db, visit_id, served)
+        found = await _field_visit(db, visit_id, served, require_booking=action != RF_FOLLOW)
         if isinstance(found, str):
             return line_api.text_message(found)
         visit = found
@@ -428,6 +524,13 @@ async def _fill(
                     db, visit, to_stage="deposited", expected_version=visit.version, actor_user_id=None
                 )
                 changed = True
+            elif step.field == "follow_up_at":
+                # 同後台「下次聯絡」：寫 follow_up_updated 歷程；已註冊或已退出丟 FollowUpNotAllowed。負責人不動。
+                changed = bool(
+                    await follow_up.update_follow_up(
+                        db, visit, changes={"follow_up_at": step.value}, expected_version=visit.version, actor_user_id=None
+                    )
+                )
             else:
                 changed = bool(
                     await records.update_visit(
@@ -439,6 +542,9 @@ async def _fill(
         except funnel.TransitionNotAllowed:
             await db.rollback()
             return line_api.text_message(DEPOSIT_NOT_ALLOWED_REPLY)
+        except follow_up.FollowUpNotAllowed:
+            await db.rollback()
+            return line_api.text_message(FOLLOW_UP_NOT_ALLOWED_REPLY)
         if changed:
             line_user_id = _line_user(event)
             await audit_service.log_action(
@@ -453,6 +559,7 @@ async def _fill(
                     "value": step.code,
                     "group_id": group_id,
                     **({"line_user_id": line_user_id} if line_user_id else {}),
+                    **({"line_display_name": display_name} if display_name else {}),
                 },
             )
             await db.commit()
@@ -464,12 +571,27 @@ async def _fill(
 
 
 async def _respond(
-    request: Request, db: AsyncSession, event: dict, group_id: str, served: list[str], action: str, parts: list[str]
+    request: Request,
+    db: AsyncSession,
+    event: dict,
+    group_id: str,
+    served: list[str],
+    action: str,
+    parts: list[str],
+    display_name: str | None = None,
 ) -> dict | None:
     if action == CANCEL:
         return line_api.text_message(CANCEL_REPLY)
+    if action in (REPORT_DETAIL, STATS_MUTE):
+        from app.notifications import line_group_report_actions
+
+        if action == REPORT_DETAIL:
+            return await line_group_report_actions.report_detail(request, db, group_id, served, parts)
+        return await line_group_report_actions.stats_mute(
+            request, db, group_id, parts, line_user_id=_line_user(event), display_name=display_name
+        )
     if action in _RF_ACTIONS:
-        return await _fill(request, db, event, group_id, served, action, parts)
+        return await _fill(request, db, event, group_id, served, action, parts, display_name)
     if action in _CONFIRMS:  # 先驗 token，過期或偽造的連案件都不查
         secret = request.app.state.settings.session_secret
         if not check_token(secret, action, parts[0], parts[1], now=datetime.now(timezone.utc)):
@@ -478,13 +600,13 @@ async def _respond(
     if visit_request is None:
         return line_api.text_message(GONE_REPLY)
     if action in _CONFIRMS:
-        return await _confirm(request, db, event, group_id, served, action, visit_request)
+        return await _confirm(request, db, event, group_id, served, action, visit_request, display_name)
     return _ask(request, visit_request, served, action)
 
 
 async def handle(request: Request, db: AsyncSession, events: list[dict]) -> None:
-    """main 帳號 webhook 的群組／多人聊天室 postback（已到場／未到場／取消、招生結果欄位）。每筆寫入各自一個
-    交易；回覆最後一起送。"""
+    """main 帳號 webhook 的群組／多人聊天室 postback（已到場／未到場／取消、招生結果欄位；2026-11-27 起另有
+    報表明細與統計異常「知道了」，處理在 line_group_report_actions）。每筆寫入各自一個交易；回覆最後一起送。"""
     # line_routes 會 import 本模組，helper 在函式內才取，避免循環 import。
     from app.notifications.line_routes import _client, _reply_token, _target
 
@@ -502,12 +624,16 @@ async def handle(request: Request, db: AsyncSession, events: list[dict]) -> None
         group_id = found[1]  # 稽核 metadata 的 group_id；多人聊天室時是 roomId
         if not await _allowed(request, group_id):
             continue
-        # 按鈕會寫入：只認貼過驗證碼的群組（設計 §5 第 4 點的前提）。
-        served = await campuses_served(db, group_id, require_verified=True)
+        action, parts = parsed
+        # 會寫入的按鈕只認貼過驗證碼的群組（設計 §5 第 4 點的前提）；唯讀的（報表明細）同指令，舊群組也行。
+        served = await campuses_served(db, group_id, require_verified=action not in _READ_ONLY_ACTIONS)
         if served is None:
             continue
-        action, parts = parsed
-        message = await _respond(request, db, event, group_id, served, action, parts)
+        # 按的人的名字在鎖任何列之前查好（一個事件查一次），帶進稽核。
+        display_name = (
+            await _display_name(request, found[0], group_id, _line_user(event)) if action in _WRITING_ACTIONS else None
+        )
+        message = await _respond(request, db, event, group_id, served, action, parts, display_name)
         if message is not None:
             replies.append((reply_token, message))
     if not replies:

@@ -85,7 +85,7 @@ onMounted(editor.load)
         v-model:photo="form.hero_photo"
         v-model:alt="form.hero_photo_alt"
         label="首屏照片"
-        builtin="官網內建的兩個孩子擁抱的照片"
+        builtin="官網內建的孩子在戶外廣場奔跑的照片"
         :builtin-src="builtinPhotoSrc(ENVIRONMENT_BUILTIN_PHOTOS.hero)"
         :previews="ENVIRONMENT_PHOTO_PREVIEWS.hero"
         help="桌機一開始是拱窗，往下捲會打開成橫的大畫面（約 2.2:1）；手機只有拱窗（約 3:4，左右會被裁掉）。請用寬 2000 以上的橫式照片，重點放在中間偏右，或在下面點選焦點。"
@@ -177,7 +177,7 @@ onMounted(editor.load)
           <p class="page-copy__item-title">第 {{ i + 1 }} 個空間</p>
           <PageCopyField v-model="space.title" label="名稱" hint="envSpaceTitle" :fonts="ENV_HEAD_FONTS" />
           <PageCopyField v-model="space.text" label="說明" hint="envSpaceText" multiline />
-          <PageCopyField v-model="space.campus_label" label="照片上的校名" hint="envSpaceCampus" help="只有確定是哪一校拍的照片才填，其餘留空就不顯示校名。" />
+          <PageCopyField v-model="space.campus_label" label="照片上的校名" hint="envSpaceCampus" :help="i === 2 ? '戶外廣場的校名僅供後台留存。' : '只有確定是哪一校拍的照片才填，其餘留空就不顯示校名。'" />
           <PagePhotoField
             v-model:photo="space.photo"
             v-model:alt="space.photo_alt"

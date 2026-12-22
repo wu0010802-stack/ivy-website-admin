@@ -14,7 +14,7 @@ from sqlalchemy.orm import selectinload
 from app.auth.deps import get_current_user, get_db_session
 from app.auth.models import User
 from app.auth.permissions import require_scope
-from app.booking import access_service, history, remember, slot_service, workflow_service
+from app.booking import access_service, history, remember, remembered_stats, slot_service, workflow_service
 from app.booking.history import PARENT, Actor
 from app.booking.models import BookingConfig, BookingMode, VisitRequest, VisitRequestStatus
 from app.booking.outbox import PARENT_VISIT_BOOKED, PARENT_VISIT_CHANGED, enqueue_parent_email
@@ -140,11 +140,10 @@ async def _require_parent_session(
 def _require_same_visit_request(visit_request: VisitRequest, expected_id: uuid.UUID | None) -> None:
     """同一個瀏覽器的分頁共用一個 session cookie：另一個分頁開了別筆預約的連結後，
     這個分頁畫面上還是舊的那筆，按取消或改期卻會照 cookie 改到另一筆（2026-09-30
-    E2E）。官網異動一律帶畫面上的案件 id，對不上就拒絕，兩筆都不動。
+    E2E）。帶了畫面上的案件 id 就比對，對不上就拒絕，兩筆都不動。
 
-    沒帶（None）照舊依 session 處理：CD 先部署 API 再部署 web，部署前就開著的家長頁
-    與 web 上線前的空窗都是舊版官網，取消不帶 body；發布版本需前後相容
-    （deploy/CICD.md）。"""
+    沒帶（None）在這裡照舊放行，給 LINE 通知等唯讀或可重來的端點用；取消預約一定要帶，
+    由 parent_cancel 自己擋（2026-11-18 QA）。"""
     if expected_id is not None and visit_request.id != expected_id:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -246,6 +245,9 @@ async def get_remembered_visit(
     ):
         return _forget(request)
     campus = await db.get(Campus, visit_request.campus_key)
+    # 使用次數（2026-11-19 §7）：預約頁顯示了「您已預約…」那一列。
+    await remembered_stats.record_safely(db, visit_request, "shown")
+    await db.commit()
     response.headers["Cache-Control"] = "private, no-store"
     return RememberedVisitOut(
         campus_key=visit_request.campus_key,
@@ -281,6 +283,7 @@ async def open_remembered_visit(
             detail={"code": "TOKEN_INVALID", "message": "連結已失效或過期"},
             headers={"Set-Cookie": cleared.headers["set-cookie"], "Cache-Control": "private, no-store"},
         ) from exc
+    await remembered_stats.record_safely(db, visit_request, "opened")
     await db.commit()
     _set_parent_session(response, request, raw_session_token)
     return await _parent_output(db, visit_request)
@@ -291,8 +294,18 @@ async def open_remembered_visit(
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=[Depends(require_parent_request)],
 )
-async def forget_remembered_visit(request: Request) -> Response:
+async def forget_remembered_visit(
+    request: Request,
+    remembered: str | None = Cookie(default=None, alias=remember.REMEMBER_COOKIE),
+    db: AsyncSession = Depends(get_db_session),
+) -> Response:
     """「不是我」：這台裝置不再記住預約。只清 cookie，不動預約本身與修改連結。"""
+    if remembered:
+        # 使用次數（2026-11-19 §7）：只在 cookie 還對得到案件時記，查不到就只清 cookie。
+        visit_request = await access_service.visit_request_for_token(db, remembered)
+        if visit_request is not None:
+            await remembered_stats.record_safely(db, visit_request, "dismissed")
+            await db.commit()
     return _forget(request)
 
 
@@ -316,7 +329,14 @@ async def parent_cancel(
 ) -> ParentVisitRequestOut:
     response.headers["Cache-Control"] = "private, no-store"
     visit_request = await _require_parent_session(db, session_token)
-    _require_same_visit_request(visit_request, payload.visit_request_id if payload else None)
+    # 取消不可逆：沒帶畫面上的案件 id（部署前就開著的舊頁面）就不照 cookie 猜，
+    # 免得 A 分頁取消到 B 分頁換成的那筆（2026-11-18 QA）。
+    if payload is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "PARENT_SESSION_CHANGED", "message": "請重新開啟預約管理連結後再操作"},
+        )
+    _require_same_visit_request(visit_request, payload.visit_request_id)
     await require_change_window(db, visit_request, locked=True, session_token=session_token)
     try:
         await workflow_service.cancel(db, visit_request, actor=PARENT)

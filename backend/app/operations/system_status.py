@@ -7,6 +7,7 @@
   last_error 例外，內容是來源與 HTTP 錯誤、不含地址（GeoDatasetStatus 的說明）。
 - 每一列只有 key、level 與結構化的 detail；文案在後台 utils/systemStatusFormat.ts。
 - 例外：error_reports 一列讀 error_groups（官網、後台與 API 的未處理錯誤分組，只有次數與時間）。
+- 粉專貼文與廣告名單同步（2026-12-22）只回哪幾校多久沒成功、授權哪天到期，不回權杖與 Meta 的錯誤原文。
 
 營運總覽「系統狀態有 N 項要注意」用同一個 attention_count（S4）。"""
 
@@ -14,7 +15,7 @@ from __future__ import annotations
 
 import smtplib
 import ssl
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 
 import httpx
@@ -25,12 +26,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.admissions.geo import elementary, providers
 from app.admissions.geo.models import DATASETS, GeoDatasetStatus
 from app.admissions.geo.sync import REFRESH_AFTER
+from app.campuses.models import Campus
 from app.common import ratelimit
 from app.common.timezones import OPERATING_TZ
 from app.config import Settings
 from app.content.models import ContentItem, PublishJob
 from app.content.publish_jobs import unresolved_condition
+from app.facebook.models import FacebookPageSync
 from app.media.models import MediaAsset, MediaJob, MediaStatus
+from app.meta_leads.models import MetaLeadSync
 from app.notifications import line_accounts, outbox_admin
 from app.notifications.models import PushSubscription
 from app.notifications.email_adapter import (
@@ -53,6 +57,12 @@ MAINTENANCE_STALE_ROUNDS = 5
 GEO_LOOP_SLACK = timedelta(hours=2)
 # 門牌每月手動匯入一次（正式站連不到來源），35 天沒換版就提醒（S6）。
 DOORPLATE_STALE_AFTER = timedelta(days=35)
+# 粉專貼文（每小時）與廣告名單（每分鐘）同步：超過 max(下限, 3 輪) 沒有成功才算要注意，Meta 偶爾失敗一兩次不算。
+FACEBOOK_STALE_FLOOR = timedelta(hours=3)
+META_LEADS_STALE_FLOOR = timedelta(minutes=30)
+SOCIAL_STALE_ROUNDS = 3
+# 粉專授權到期前多久開始提醒（要本人登入 Meta 重新授權）；和廣告成效的花費授權一致（metaCampaignFormat.ts TOKEN_WARN_DAYS）。
+ACCESS_WARN_BEFORE = timedelta(days=14)
 # 其他公開資料：同步程式的更新週期再 3 天沒動算過期（S7）；沒列的用 REFRESH_AFTER（30 天）。
 DATASET_GRACE = timedelta(days=3)
 _DATASET_REFRESH = {
@@ -212,6 +222,86 @@ async def error_reports_item(db: AsyncSession, now: datetime) -> SystemStatusIte
     )
 
 
+def _social_item(
+    key: str, loop: Any | None, pages: dict[str, str], rows: dict[str, datetime | None],
+    names: dict[str, str], stale_after: timedelta, now: datetime,
+) -> SystemStatusItem:
+    """一種 Meta 同步的狀態。rows：校區 → 最近成功時間（None＝試過但沒成功過）。
+    failed_campuses 是成功過、但太久沒再成功的；never_synced 是從來沒成功過的（設定或授權不對，不必再等），
+    包括跑過一輪卻連紀錄都沒有的（設定裡的校區代號打錯，同步程式只記警告就略過）。"""
+    running = loop is not None and loop.running
+    ran = loop is not None and loop.last_run_at is not None
+    failed = [names.get(campus, campus) for campus in pages if (last := rows.get(campus)) is not None and now - last > stale_after]
+    never = [names.get(campus, campus) for campus in pages if rows.get(campus) is None and (campus in rows or ran)]
+    return SystemStatusItem(
+        key=key,
+        level="attention" if failed or never or not running else "ok",
+        detail={
+            "running": running,
+            "stale_minutes": int(stale_after.total_seconds() // 60),
+            "failed_campuses": failed,
+            "never_synced": never,
+            "last_success_at": min((last for campus in pages if (last := rows.get(campus)) is not None), default=None),
+        },
+    )
+
+
+def _access_detail(
+    loop: Any | None, posts: dict[str, str], leads: dict[str, str], names: dict[str, str], now: datetime
+) -> dict[str, Any]:
+    """粉專授權的到期日。expiring：已到期或 14 天內到期的，同一天到期、停掉的東西也相同的校區併成一組，早的在前；
+    unknown：跑過一輪仍查不到到期日的校區；expires_at：最早的到期日（還早的時候寫出來給人對）。剩幾天照台北的日曆算。"""
+    expires: dict[str, datetime | None] = getattr(loop, "access_expires", None) or {}
+    ran = loop is not None and loop.last_run_at is not None
+    campuses = list(dict.fromkeys([*posts, *leads]))
+    groups: dict[tuple[Any, ...], dict[str, Any]] = {}
+    for campus in sorted(campuses, key=lambda key: (expires.get(key) or datetime.max.replace(tzinfo=timezone.utc))):
+        at = expires.get(campus)
+        if at is None or at - now > ACCESS_WARN_BEFORE:
+            continue
+        day = at.astimezone(OPERATING_TZ).date()
+        group = groups.setdefault((day, at <= now, campus in posts, campus in leads), {
+            "campuses": [], "expires_at": at, "expired": at <= now,
+            "days_left": max(0, (day - now.astimezone(OPERATING_TZ).date()).days),
+            "posts": campus in posts, "leads": campus in leads,
+        })
+        group["campuses"].append(names.get(campus, campus))
+    return {
+        "access_expires_at": min((at for campus in campuses if (at := expires.get(campus)) is not None), default=None),
+        "access_expiring": list(groups.values()),
+        "access_unknown": [names.get(campus, campus) for campus in campuses if ran and campus not in expires],
+    }
+
+
+async def social_items(
+    db: AsyncSession, settings: Settings, facebook_loop: Any | None, leads_loop: Any | None, now: datetime
+) -> list[SystemStatusItem]:
+    """粉專貼文與廣告名單的同步（2026-12-22）。授權到期只掛在貼文那一列：兩種同步用同一把授權，不重複算兩項。"""
+    leads_off = SystemStatusItem(key="meta_leads_sync", level="off", detail={"enabled": False})
+    if not settings.facebook_enabled:
+        return [SystemStatusItem(key="facebook_sync", level="off", detail={"enabled": False}), leads_off]
+    names = dict((await db.execute(select(Campus.key, Campus.name))).all())
+
+    async def rows(model: type[FacebookPageSync | MetaLeadSync]) -> dict[str, datetime | None]:
+        return dict((await db.execute(select(model.campus_key, model.last_success_at))).all())
+
+    posts = settings.facebook_page_ids
+    leads_pages = settings.meta_leads_page_ids if settings.meta_leads_sync_enabled else {}
+    facebook = _social_item(
+        "facebook_sync", facebook_loop, posts, await rows(FacebookPageSync), names,
+        max(FACEBOOK_STALE_FLOOR, timedelta(seconds=settings.facebook_sync_seconds * SOCIAL_STALE_ROUNDS)), now,
+    )
+    facebook.detail |= _access_detail(facebook_loop, posts, leads_pages, names, now)
+    if facebook.detail["access_expiring"]:
+        facebook.level = "attention"
+    if not settings.meta_leads_sync_enabled:
+        return [facebook, leads_off]
+    return [facebook, _social_item(
+        "meta_leads_sync", leads_loop, leads_pages, await rows(MetaLeadSync), names,
+        max(META_LEADS_STALE_FLOOR, timedelta(seconds=settings.meta_leads_sync_seconds * SOCIAL_STALE_ROUNDS)), now,
+    )]
+
+
 def geo_loop_item(settings: Settings, loop: Any | None, now: datetime) -> SystemStatusItem:
     if not geo_sync_active(settings):
         return SystemStatusItem(key="geo_sync_loop", level="off", detail={"running": False})
@@ -278,6 +368,7 @@ async def dataset_items(db: AsyncSession, now: datetime, *, auto_sync: bool) -> 
 async def notification_items(db: AsyncSession) -> list[SystemStatusItem]:
     """寄送與排程發布失敗：列出筆數，不計入要注意（總覽各有一行，S11）；條件和總覽一致（P13）。"""
     failed_outbox = await outbox_admin.count_failed(db, None)
+    retrying = await outbox_admin.count_retrying(db)
     failed_jobs = (
         await db.execute(
             select(func.count())
@@ -287,7 +378,11 @@ async def notification_items(db: AsyncSession) -> list[SystemStatusItem]:
         )
     ).scalar_one()
     return [
-        SystemStatusItem(key="failed_outbox", level="info" if failed_outbox else "ok", detail={"count": failed_outbox}),
+        SystemStatusItem(
+            key="failed_outbox", level="info" if failed_outbox else "ok",
+            # count 是已經放棄的；retrying 還會自動再試。兩種都在「通知」頁的寄送失敗清單裡。
+            detail={"count": failed_outbox - retrying, "retrying": retrying},
+        ),
         SystemStatusItem(key="failed_publish_jobs", level="info" if failed_jobs else "ok", detail={"count": failed_jobs}),
     ]
 
@@ -336,6 +431,9 @@ async def build_status(
         maintenance_item(settings, getattr(state, "maintenance", None), now),
         await media_item(db, settings, getattr(state, "media_jobs", None)),
         geo_loop_item(settings, getattr(state, "geo_sync", None), now),
+        *await social_items(
+            db, settings, getattr(state, "facebook_sync", None), getattr(state, "meta_leads_sync", None), now
+        ),
         await error_reports_item(db, now),
     ]
     datasets = (

@@ -7,7 +7,8 @@ import AnalyticsExplainer from './analytics/AnalyticsExplainer.vue'
 import AnalyticsMeta from './analytics/AnalyticsMeta.vue'
 import DailyBars from './analytics/DailyBars.vue'
 import { analyticsCsvName, saveAnalyticsCsv } from './analytics/csvExport'
-import { DEFAULT_ANALYTICS_DAYS, type AnalyticsDays } from './analytics/filters'
+import { DEFAULT_ANALYTICS_DAYS, periodText, type AnalyticsDays } from './analytics/filters'
+import { formatCount } from './analytics/format'
 
 // 期間由成效統計頁首共用的那一組決定（2026-11-12，原本面板自己有一個選單），這裡只管讀資料與顯示。
 // 換期間時告訴頁首「正在更新」（updating），提示寫在期間旁邊。
@@ -42,12 +43,14 @@ const today = computed(() => summary.value?.daily.at(-1)?.views ?? 0)
 const dailyPoints = computed(() => (summary.value?.daily ?? []).map((item) => ({ day: item.day, value: item.views })))
 const TRAFFIC_MARKERS = [{ day: TRAFFIC_COVERAGE_EXPANDED_ON, label: '內頁也開始計入瀏覽，這天前後的次數不能直接比較' }]
 const rangeText = computed(() => (summary.value ? `${summary.value.since.replaceAll('-', '/')}–${summary.value.until.replaceAll('-', '/')}` : ''))
+// 畫面上的期間：起點碰到成效統計的起算日時補一句（CSV 檔名仍用 rangeText）。
+const metaPeriod = computed(() => (summary.value ? periodText(summary.value.since, summary.value.until) : ''))
 const shortRange = computed(() => (summary.value ? `${summary.value.since.slice(5).replace('-', '/')}–${summary.value.until.slice(5).replace('-', '/')}` : ''))
 // 瀏覽量少時平均不到 1 次：四捨五入會寫成「0 次」，和上面的總數矛盾（2026-11-12 QA L33），改寫「不到 1 次」。
 const dailyAverageText = computed(() => {
   const list = summary.value?.daily ?? []
   const average = list.length ? (summary.value?.total_views ?? 0) / list.length : 0
-  return average > 0 && average < 1 ? '平均每天不到 1 次' : `平均每天 ${Math.round(average)} 次`
+  return average > 0 && average < 1 ? '平均每天不到 1 次' : `平均每天 ${formatCount(Math.round(average))} 次`
 })
 const mobileShare = computed(() => {
   const total = summary.value?.total_views ?? 0
@@ -102,12 +105,12 @@ function exportVitals() {
           <div class="stat-list traffic__stats">
             <div class="stat">
               <span class="stat__label">這段期間</span>
-              <span class="stat__value">{{ summary.total_views }}</span>
+              <span class="stat__value">{{ formatCount(summary.total_views) }}</span>
               <span class="stat__hint">{{ dailyAverageText }}</span>
             </div>
             <div class="stat">
               <span class="stat__label">今天</span>
-              <span class="stat__value">{{ today }}</span>
+              <span class="stat__value">{{ formatCount(today) }}</span>
             </div>
             <div class="stat">
               <span class="stat__label">手機瀏覽比例</span>
@@ -116,11 +119,12 @@ function exportVitals() {
           </div>
 
           <DailyBars title="每日瀏覽" :points="dailyPoints" unit="次" value-label="瀏覽次數" :markers="TRAFFIC_MARKERS" :export-filename="dailyCsvName" />
-          <AnalyticsMeta :period="rangeText" unit="瀏覽次數（不是人數）" :as-of="summary.as_of" coverage="全站五校合計，不分校區權限" />
+          <AnalyticsMeta :period="metaPeriod" unit="瀏覽次數（不是人數）" :as-of="summary.as_of" coverage="全站五校合計，不分校區權限" />
           <AnalyticsExplainer>
             <p>全站五校合計，不分校區權限，和參觀預約的統計不能直接相比。</p>
             <p>計算首頁、五校介紹頁、預約參觀頁，2026/09/30 起也計入關於我們、特色教學、常春藤環境、入學資訊與最新消息；期間跨過這天時，前後的瀏覽次數不能直接比較。</p>
             <p>不記錄 IP、cookie 或個人資料；訪客開啟「不要追蹤」時不計入。</p>
+            <p>自動化瀏覽器（例如上線驗證用的測試程式）、搜尋引擎爬蟲、登入過後台的瀏覽器都不計入（2026/11/20 起）；2026/11/13 以前是網域切換與上線驗證期間，那些紀錄不列入統計。</p>
           </AnalyticsExplainer>
         </div>
       </section>
@@ -136,7 +140,7 @@ function exportVitals() {
             <li v-for="p in pages" :key="`${p.page}-${p.campus_key}`" class="traffic__row">
               <span class="traffic__label">{{ p.label }}</span>
               <span class="traffic__track" aria-hidden="true"><span class="traffic__bar" :style="{ width: `${p.ratio * 100}%` }" /></span>
-              <span class="traffic__value num">{{ p.views }}</span>
+              <span class="traffic__value num">{{ formatCount(p.views) }}</span>
             </li>
           </ol>
         </div>
@@ -161,7 +165,7 @@ function exportVitals() {
                     <div v-if="row[device.key]" class="traffic__vital">
                       <span class="num traffic__vital-value">{{ formatVital(row.metric, row[device.key]!.p75) }}</span>
                       <el-tag size="small" :type="RATING_TAG[ratingOf(row[device.key]!)]">{{ RATING_LABELS[ratingOf(row[device.key]!)] }}</el-tag>
-                      <span class="hint num">量測 {{ row[device.key]!.samples }} 次</span>
+                      <span class="hint num">量測 {{ formatCount(row[device.key]!.samples) }} 次</span>
                     </div>
                     <span v-else class="hint">沒有資料</span>
                   </td>
@@ -232,7 +236,7 @@ function exportVitals() {
 
 .traffic__row {
   display: grid;
-  grid-template-columns: 140px minmax(0, 1fr) 56px;
+  grid-template-columns: 140px minmax(0, 1fr) 60px;
   align-items: center;
   gap: 12px;
   padding: 7px 0;
@@ -316,15 +320,31 @@ function exportVitals() {
   }
 }
 
+/* 手機：三格數字排同一列（2026-11-26；原本兩欄，第三格自己掉到下一列、旁邊空著）。格子內距收小，數字小一階。 */
 @media (max-width: 720px) {
   .traffic__stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .traffic__stats .stat {
+    padding: 12px 10px;
+  }
+
+  .traffic__stats .stat__value {
+    font-size: var(--text-3xl);
+  }
+
+  /* 「平均每天 103 次」在窄格子裡要換行時排成「平均每天」／「103 次」：只在空格斷（keep-all，不拆成「平均每」「天 103 次」），
+     兩行差不多長（balance，不留一個「次」在第二行）。 */
+  .traffic__stats .stat__hint {
+    word-break: keep-all;
+    text-wrap-style: balance;
   }
 }
 
 @media (max-width: 600px) {
   .traffic__row {
-    grid-template-columns: 110px minmax(0, 1fr) 44px;
+    grid-template-columns: 110px minmax(0, 1fr) 52px;
   }
 
   .traffic__vitals th,

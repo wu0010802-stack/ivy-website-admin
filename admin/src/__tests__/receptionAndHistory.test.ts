@@ -184,6 +184,8 @@ describe('接待月曆', () => {
           },
         ] as never
       }
+      // 休假日讀不到會整個月曆算讀取失敗（2026-12-16），這裡照真的 API 回一份沒有休假的設定。
+      if (path.startsWith('/admin/visit-schedule')) return { exceptions: [] } as never
       return [] as never
     })
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:p(.*)*', component: defineComponent({ template: '<div />' }) }] })

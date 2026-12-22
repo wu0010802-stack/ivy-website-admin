@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import AdConversionStatus from './AdConversionStatus.vue'
 import AdSpendDialog from './AdSpendDialog.vue'
+import MetaCampaignsSection from './MetaCampaignsSection.vue'
+import SearchDemandSection from './SearchDemandSection.vue'
 import { deleteAdSpend, getAdRoi, listAdSpend } from '../../../api/admissions'
 import { apiErrorMessage } from '../../../api/errors'
 import { campusLabel } from '../../../api/labels'
@@ -71,6 +74,18 @@ const anyPartial = computed(() => data.value?.rows.some((row) => row.cost_partia
 const showCurrency = computed(() => !!currency.value && currency.value !== 'TWD')
 const count = (value: number | null) => (value === null ? NO_VALUE : formatCount(value))
 
+// 助攻／收尾（2026-11-19，docs/specs/2026-11-19-cookie-stats-design.md §1）：另一次進站是這個平台的廣告、
+// 但這筆歸給別的來源。只有廣告列有意義；寫「預約 / 到場 / 預繳」。不分攤花費、不算進成本。
+const AD_KEYS = new Set(['google', 'openai', 'meta', 'line', 'other', 'unknown'])
+const assistLabel = computed(() => (touch.value === 'last' ? '助攻' : '收尾'))
+const assistNote = computed(() => (touch.value === 'last'
+  ? '助攻：第一次由這個平台的廣告帶進站，但預約前最後一次是別的來源（例如之後自己搜尋回來）的預約／到場／預繳；不算進上面的預約與成本。'
+  : '收尾：預約前最後一次是點這個平台的廣告進來，但第一次是從別的來源認識的預約／到場／預繳；不算進上面的預約與成本。'))
+function assistText(row: AdRoi['rows'][number]) {
+  if (!AD_KEYS.has(row.key)) return NO_VALUE
+  return row.assist_cases ? `${formatCount(row.assist_cases)} / ${formatCount(row.assist_completed)} / ${formatCount(row.assist_deposited)}` : '0'
+}
+
 // 各校表：平台 × 校，每格「預約 / 到場 / 預繳」；沒有資料的格子是破折號。
 const CAMPUS_ORDER = ['yihua', 'minghua', 'chongde', 'international', 'renwu']
 const campusPlatforms = computed(() => [...new Set(campusRows.value.map((item) => item.platform))])
@@ -78,6 +93,12 @@ function campusCell(platform: string, campus: string) {
   return campusRows.value.find((item) => item.platform === platform && item.campus_key === campus)
 }
 const platformLabel = (key: string) => AD_ROW_LABELS[key as keyof typeof AD_ROW_LABELS] ?? key
+
+// Meta 花費自動抓（2026-11-29）：正式站設了 Meta 廣告帳號時，平台表的 Meta 花費用自動抓的每日花費加總，
+// 手填的 Meta 金額不再計入（同一筆花費不算兩次）；新增花費的平台選單也拿掉 Meta。
+const metaAuto = ref(false)
+const autoPlatforms = computed<AdSpendPlatform[]>(() => (metaAuto.value ? ['meta'] : []))
+const ignored = (entry: AdSpendEntry) => metaAuto.value && entry.platform === 'meta'
 
 const dialogOpen = ref(false)
 const editing = ref<AdSpendEntry | null>(null)
@@ -142,6 +163,7 @@ async function remove(entry: AdSpendEntry) {
               <th scope="col">預約</th>
               <th scope="col">到場</th>
               <th scope="col">預繳</th>
+              <th scope="col">{{ assistLabel }}</th>
               <th scope="col">每筆預約</th>
               <th scope="col">每位到場</th>
               <th scope="col">每位預繳</th>
@@ -155,6 +177,7 @@ async function remove(entry: AdSpendEntry) {
               <td class="num">{{ formatCount(row.cases) }}</td>
               <td class="num">{{ formatCount(row.completed) }}</td>
               <td class="num">{{ formatCount(row.deposited) }}</td>
+              <td class="num" data-test="ads-assist">{{ assistText(row) }}</td>
               <td class="num">{{ costCellText(row.cost_per_case, row.cost_partial) }}</td>
               <td class="num">{{ costCellText(row.cost_per_completed, row.cost_partial) }}</td>
               <td class="num">{{ costCellText(row.cost_per_deposit, row.cost_partial) }}</td>
@@ -166,8 +189,10 @@ async function remove(entry: AdSpendEntry) {
       <p v-if="pending" class="ads-note ads-pending">{{ pending }}</p>
       <p v-if="!data.google.configured" class="hint ads-note">Google 花費尚未設定。</p>
       <p v-else-if="data.google.error" class="hint ads-note">Google 花費讀取失敗：{{ data.google.error }}</p>
+      <p class="hint ads-note">{{ assistNote }}</p>
       <p class="hint ads-note">預約含之後取消的。沒有計入：開了「不要追蹤」的訪客、看到廣告後直接來電或到校的家長。</p>
       <p class="hint ads-note">Google 花費約晚一天。<template v-if="showCurrency">Google 花費以 {{ currency }} 計。</template></p>
+      <p v-if="metaAuto" class="hint ads-note ads-meta-auto">Meta 花費自動從廣告帳號抓（含名單型廣告）；廣告名單轉成的案件也算進 Meta 的預約。</p>
       <p v-if="zoneNote" class="hint ads-note ads-zone">{{ zoneNote }}</p>
 
       <section v-if="campaigns.length" class="ads-block ads-campaigns" aria-label="Google 活動">
@@ -198,6 +223,8 @@ async function remove(entry: AdSpendEntry) {
         </div>
       </section>
 
+      <MetaCampaignsSection :active="loadedOnce" @configured="metaAuto = $event" @synced="load()" />
+
       <section v-if="campusRows.length" class="ads-block ads-campus" aria-label="各校">
         <h3>各校（廣告帶來的預約 / 到場 / 預繳）</h3>
         <div class="ads-scroll">
@@ -218,6 +245,8 @@ async function remove(entry: AdSpendEntry) {
         </div>
       </section>
 
+      <AdConversionStatus :active="loadedOnce" />
+
       <section class="ads-block ads-spend" aria-label="每月花費">
         <div class="ads-spend__head">
           <h3>其他平台花費（每月手填）</h3>
@@ -229,9 +258,9 @@ async function remove(entry: AdSpendEntry) {
             <span class="num ads-spend__month">{{ entry.month }}</span>
             <span class="ads-spend__platform">{{ platformLabel(entry.platform) }}</span>
             <span class="num ads-spend__amount">{{ formatCount(entry.amount) }}</span>
-            <span class="ads-spend__note">{{ entry.note ?? '' }}</span>
+            <span class="ads-spend__note">{{ ignored(entry) ? '已改成自動抓，這筆不計入' : entry.note ?? '' }}</span>
             <span class="ads-spend__actions">
-              <el-button size="small" text :aria-label="`編輯 ${entry.month} ${platformLabel(entry.platform)}`" @click="openEdit(entry)">編輯</el-button>
+              <el-button v-if="!ignored(entry)" size="small" text :aria-label="`編輯 ${entry.month} ${platformLabel(entry.platform)}`" @click="openEdit(entry)">編輯</el-button>
               <el-button size="small" text type="danger" data-test="ads-delete" :aria-label="`刪除 ${entry.month} ${platformLabel(entry.platform)}`" @click="remove(entry)">刪除</el-button>
             </span>
           </li>
@@ -239,7 +268,10 @@ async function remove(entry: AdSpendEntry) {
       </section>
     </template>
 
-    <AdSpendDialog v-model="dialogOpen" :entry="editing" :this-month="thisMonth" @saved="load()" />
+    <!-- 搜尋需求（Keyword Planner，2026-11-25）：不受上面的月份區間影響，自己讀、自己顯示錯誤。 -->
+    <SearchDemandSection :active="active" class="ads-block" />
+
+    <AdSpendDialog v-model="dialogOpen" :entry="editing" :this-month="thisMonth" :auto-platforms="autoPlatforms" @saved="load()" />
   </section>
 </template>
 
@@ -255,6 +287,12 @@ async function remove(entry: AdSpendEntry) {
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
+}
+
+/* 月份區間不拉滿整列（原本約 900px 寬，兩個月份離很遠）。 */
+.ads-head :deep(.el-date-editor) {
+  flex: 0 1 280px;
+  max-width: 280px;
 }
 
 .ads-scroll {

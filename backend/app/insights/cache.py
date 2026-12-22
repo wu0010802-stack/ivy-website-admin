@@ -54,6 +54,11 @@ class TtlCache(Generic[T]):
         for key in [k for k, lock in self._locks.items() if k not in self._entries and not lock.locked()]:
             del self._locks[key]
 
+    def discard(self, key: Hashable) -> None:
+        """丟掉這個 key 的結果（算出來的值不該留著時用，例如「還沒有資料」）。"""
+        self._entries.pop(key, None)
+        self._forget_idle_locks()
+
     async def get(self, key: Hashable, compute: Callable[[], Awaitable[T]]) -> Cached[T]:
         """有新鮮的就直接回；沒有就算一次（同 key 同時只有一個在算）。compute 丟例外時什麼都不存。"""
         hit = self._fresh(key)

@@ -19,8 +19,8 @@ import { DEFAULT_AREA_VIEW, isMapMode, type AreaTableTab, type AreaView } from '
 import { useNarrowScreen } from '../../../composables/useNarrowScreen'
 import { useRequestSequence } from '../../../composables/useRequestSequence'
 import {
-  MAP_MODES, RADIUS_OPTIONS, enrolledMapNote, gradeOptions, homesMapNote, opportunityUnavailable, presaleMapNote, trendMapNote,
-  type GradeFilter, type MapMode, type NearbyKind, type RadiusKm,
+  MAP_MODES, RADIUS_OPTIONS, enrolledMapNote, gradeOptions, homesMapNote, opportunityUnavailable, populationPeriodText, presaleMapNote,
+  trendMapNote, type GradeFilter, type MapMode, type NearbyKind, type RadiusKm,
 } from './areaFormat'
 import {
   addressSummary, dataStatusText, defaultMapMode, modeNote, paneHead, rankingFor, resolveMapMode, type ModeNotes, type PaneData,
@@ -61,7 +61,9 @@ const props = defineProps<{
   csvName: (title: string) => string
   emptyText: string
 }>()
-const emit = defineEmits<{ 'open-records': [filter: { area: string }] }>()
+// period（2026-12-07）：各里人口的資料期別（「各里人口 115 年 10 月・11 月的還沒公布（12/07 查過）」），頁首拿它取代打開頁面的時間；
+// 重讀時先報空字串。
+const emit = defineEmits<{ 'open-records': [filter: { area: string }]; period: [text: string] }>()
 // 地圖看什麼、選取的里、表格分頁（2026-10-16 規格 §5）：StatsTab 以 v-model:view 接到網址。
 const view = defineModel<AreaView>('view', { default: () => ({ ...DEFAULT_AREA_VIEW }) })
 
@@ -96,6 +98,7 @@ async function load() {
   }
 }
 watch([() => props.campusKey, () => props.schoolYear, () => props.semester], () => void load(), { immediate: true })
+watch(area, (data) => emit('period', data ? populationPeriodText(data.data_status) : ''), { immediate: true })
 
 // 里界只有一份（高雄 893 里），換校區、學期不重讀。shallowRef：893 個 feature 不逐層包成 Proxy，Leaflet 遍歷才不慢。
 const boundaries = shallowRef<VillageBoundaries | null>(null)

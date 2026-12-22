@@ -17,7 +17,8 @@
 背景工作狀態改在後台「系統 → 系統狀態」（總管理者，`GET /admin/system-status`）看：
 定期工作的 `running`、`last_completed_at`、`last_clean_at`（最近一次每一步都成功）、`failed_steps`、`stalled`，
 轉檔迴圈的 `loop_running`、`last_processed_at`；同頁另有寄信與推播等設定是否已設、公開資料是否過期、
-寄送與排程發布失敗筆數，以及寄測試信給自己（2026-10-15）。`last_completed_at` 只代表「有跑完一輪」，
+寄送與排程發布失敗筆數，以及寄測試信給自己（2026-10-15）；2026-12-22 起也有粉專貼文與廣告名單同步
+（連續 3 小時／30 分鐘沒有成功、從來沒成功過、或 Facebook 授權 14 天內到期算要注意）。`last_completed_at` 只代表「有跑完一輪」，
 步驟失敗也會更新，要看 `failed_steps` 是否為空；失敗步驟也會在 log 記一行 WARNING。
 
 同一時間全域只會跑一輪（PostgreSQL advisory lock），多個 worker／副本或同時手動
@@ -50,7 +51,7 @@ export WEBSITE_RESEND_FROM='常春藤幼兒園 <noreply@send.example.org>'   # �
 
 寄信未設定（沒有 SMTP、沒有 Resend，也沒有 sink）時，outbox 照常處理、只寫站內通知，email 管道略過；不會把訊息留著等日後設好寄信再一次寄出一堆舊通知；超過 24 小時才輪到的訊息也只寫站內通知、不寄信。寄信（SMTP 與 Resend 都是）在背景 thread 執行，不會卡住 API 的請求。
 
-LINE 群組推播：設定 `WEBSITE_LINE_MESSAGING_CHANNEL_SECRET`／`WEBSITE_LINE_MESSAGING_ACCESS_TOKEN` 後，每則通知會先推到該校在後台「LINE 通知」頁指定的群組，再寄 email。沒指定群組、或官方帳號已被移出群組的校區直接略過。LINE 推播失敗（月額度用完、token 失效、bot 被移出群組、逾時）不會擋住 email：信照寄，整筆再以失敗重試，重試時只補推 LINE（2026-09-29 起；之前 LINE 一失敗 email 就一封都不寄）。啟用步驟見 `deploy/README.md`「LINE 群組推播」。2026-11-16 起群組訊息是卡片（附「開啟案件」按鈕）；家長可以選擇用 LINE 收自己的預約通知（後台「LINE 通知 → 家長 LINE 通知」每校打開），額度用到八成會在系統狀態列為要注意，見 `docs/specs/2026-11-16-line-integrations-design.md`。
+LINE 群組推播：設定 `WEBSITE_LINE_MESSAGING_CHANNEL_SECRET`／`WEBSITE_LINE_MESSAGING_ACCESS_TOKEN` 後，每則通知會先推到該校在後台「LINE 通知」頁指定的群組，再寄 email。沒指定群組、或官方帳號已被移出群組的校區直接略過。LINE 推播失敗（月額度用完、token 失效、bot 被移出群組、逾時）不會擋住 email：信照寄，整筆再以失敗重試，重試時只補推 LINE（2026-09-29 起；之前 LINE 一失敗 email 就一封都不寄）。啟用步驟見 `deploy/README.md`「LINE 群組推播」。2026-11-16 起群組訊息是卡片（附「開啟案件」按鈕）；家長可以選擇用 LINE 收自己的預約通知（後台「LINE 通知 → 家長 LINE 通知」每校打開），額度用到八成會在系統狀態列為要注意，見 `docs/specs/2026-11-16-line-integrations-design.md`。2026-11-25 起沒留 Email、也沒綁 LINE 的家長可以改用 LINE 通知型訊息（用手機號碼送，預設關閉），開通、驗收、回退與疑難排解見 `docs/website-admin/line-pnp-runbook.md`。
 
 失敗的通知會在 `outbox_messages` 表留下 `status=failed`、`error_code`，可在 admin「站內通知」頁面看到對應的站內通知已產生（一般的案件狀態通知跟寄信是分開的：站內通知一定會建立，寄信才會重試/失敗）。**例外是提醒類通知**（`visit_upcoming`／`visit_request_overdue`）：寄送當下會重新判斷是否仍然成立（改期、取消、已處理、占位已換過或過期），不成立就整筆標成 `status=skipped`，連站內通知都不會建立——這是刻意設計，避免園方在後台看到「參觀已改期／已取消」但通知還說「即將參觀」的過期訊息。
 
@@ -208,7 +209,7 @@ npm run test:e2e   # 公開站四視口 Playwright（先 npm run e2e:build；自
 - **年中有更新版**（例如 114 年 10 月公布的「(1141020更新)」）：重新下載套用即可，已經是休假日的日子不會重建、原因不會被蓋掉，只會補上新增的假日。
 - **颱風或臨時停課**：「參觀場次」→「停班停課」，選日期、校區、原因（會寫進給家長的信），先看試算再按「確認停課」。已約的預約不會被取消：有 Email 的家長收到附修改連結的停課通知，可以自己改約或取消（停課日不受線上修改期限限制）；沒有 Email 的列在「參觀案件」→「待人工處理」，由櫃台來電。正式站沒設寄信時不會寄任何信，全部要來電。
 - **之後再補寄**：月曆點那一天，面板上的「寄停課通知（N 組）」。已經寄過的不會重寄。
-- **停課取消了**：月曆點那一天按「取消休假」，場次重新開放；還沒寄出的停課通知寄送前會發現那天已不是休假日，自動略過。已經寄出的信收不回，請來電說明。
+- **停課取消了**：月曆點那一天按「取消休假」，場次重新開放；還沒寄出的停課通知寄送前會發現那天已不是休假日，自動略過。已經寄出的信收不回，請來電說明。同一天之後又要停課，再按一次「停班停課」就好：那封被略過（或寄送失敗）的通知會重新寄，已經收到過的家長不會重寄。
 - 操作紀錄：「匯入國定假日」「停班停課」每校各一筆，細節寫建了幾天、寄給幾位、幾位要來電。
 
 ## 每月填廣告花費（2026-11-16）
@@ -217,6 +218,25 @@ npm run test:e2e   # 公開站四視口 Playwright（先 npm run e2e:build；自
 - **平台**：ChatGPT、Meta、LINE、其他網路廣告、離線花費。「離線花費」指不在網路上的招生花費（例如傳單、海報、活動攤位），不對應任何官網進站，所以只列出花費，官網記不到它帶來的預約，不算成本。
 - **沒填的呈現**：有預約但整段期間都沒填，花費顯示「未填」、成本欄「—」；只缺部分月份就照已填的加總並註「缺 N 個月」。
 - **Meta 廣告網址**：之後投 Meta 廣告時，廣告網址要帶 `utm_medium=paid&utm_source=facebook` 才算得進來；只有 `fbclid` 會被當成一般 Facebook 分享。
+
+## Meta 名單型廣告的「廣告名單」（2026-11-26）
+
+規格：`docs/specs/2026-11-26-meta-lead-inbox-design.md`。
+
+- **做什麼**：家長在 Facebook／Instagram 的即時表單送出後，後端每分鐘拉進後台「參觀預約 → 廣告名單」，並推一則「有 N 筆新名單」到該校 LINE 群組（只有校名與筆數，不含家長個資）。櫃檯打電話確認後按「轉成參觀案件」，走原本的補登（要選場次）；規格 6.2 不得自動建案，名單本身不占名額。打不通、重複的按「略過」。
+- **啟用**（使用者在 Railway 設）：沿用 `WEBSITE_FACEBOOK_ACCESS_TOKEN`、`WEBSITE_FACEBOOK_PAGES`，另設 `WEBSITE_META_LEADS_ENABLED=true`。選填 `WEBSITE_META_LEADS_SYNC_SECONDS`（預設 60）、`WEBSITE_META_LEADS_RETENTION_DAYS`（預設 90）。token 要再有 `leads_retrieval`、`pages_manage_ads`；粉專若在「潛在顧客存取權管理員」限制了存取，要把產生 token 的人或系統使用者加進去。
+- **其他校要接（2026-11-26）**：五校粉專由不同 FB 帳號管理，各校放自己的 `WEBSITE_FACEBOOK_<校>_ACCESS_TOKEN`（沒放的沿用共用那把），並用 `WEBSITE_META_LEADS_PAGES` 列出要拉名單的校區（有設就以它為準，不影響粉專貼文同步用的 `WEBSITE_FACEBOOK_PAGES`）。步驟見 `deploy/README.md`「Meta 名單型廣告」。
+- **同步失敗**：頁面上顯示步驟與 Meta 錯誤代碼。「讀取即時表單」或「讀取名單」HTTP 403／code 200、code 10 多半是權杖少了上面兩個權限；code 190 是權杖過期。換好 token 後按「立即同步」。連續 30 分鐘不成功時，系統狀態與營運總覽會列「要注意」；授權到期前 14 天在系統狀態「粉專貼文同步」那一列提醒（義華 2027-02-24 到期，步驟見 `deploy/README.md`「各校 Facebook 粉專貼文同步」A 段，權限要含 `leads_retrieval`、`pages_manage_ads`）。
+- **個資**：轉成案件時名單上的姓名、電話、作答立刻清掉（資料在案件裡，跟著案件的保存政策走）；沒轉的名單收到 90 天後自動刪除。
+- **回傳 Meta**：轉成的案件在「標記已到場」「已預繳」時，若設了 `WEBSITE_META_PIXEL_ID`、`WEBSITE_META_CAPI_TOKEN`，會以 CRM 名單事件格式送 Meta 名單編號（不送姓名電話），之後可在 Meta 事件管理工具設定「轉換名單最佳化」。
+- **各活動的花費與成效（2026-11-29）**：「招生統計 → 廣告成效」的「Meta 活動」每小時從廣告帳號抓各行銷活動的花費、曝光、名單數，接上這些名單轉成的案件、到場、預繳。要另一把有 `ads_read` 的用戶權杖（`WEBSITE_META_ADS_ACCESS_TOKEN`，授權約 90 天要重做一次，畫面會提醒）與 `WEBSITE_META_AD_ACCOUNTS`；設了之後 Meta 花費不用再每月手填。讀取失敗寫步驟與代碼：code 190 是權杖到期，照 `deploy/README.md`「Meta 廣告活動的花費與成效」重新產生。
+
+## Google 商家檔案與搜尋需求（2026-11-25）
+
+- **在哪裡看**：商家檔案在成效統計 →「怎麼來、怎麼逛」（Google 搜尋下面），按月、不隨頁首期間變動；搜尋需求在招生統計 → 廣告成效最下面。都只有總管理者看得到。啟用步驟見 `deploy/README.md`「Google 商家檔案與 Keyword Planner」。
+- **維護關鍵字**：在「搜尋需求」輸入家長可能搜尋的字（「三民區 幼兒園」「左營 幼稚園 推薦」），最多 50 個、每個最多 10 個詞；不分大小寫不能重複。新加的一小時內會抓到最近 48 個月，畫面顯示最近 12 個月。可以在 Keyword Planner 設定好之前先加。
+- **怎麼讀**：「量太少」是 Google 那個月沒給數字（不是 0）；「—」是 Google 還沒有那個月的資料。地區可切高雄市、三民區、左營區；鳥松區、仁武區 Google 沒有區的層級。商家檔案的搜尋字詞次數少時 Google 只說「少於 N」。
+- **同步失敗**：畫面寫原因與建議。最常見是「以 refresh token 取得 Google 權杖（HTTP 400）」：授權被撤銷，或 OAuth 同意畫面還在「測試」狀態（7 天就過期）——重新授權、換掉 Railway 的 refresh token。HTTP 403 是 API 還沒核准（商家檔案）或存取等級不到 Basic（Keyword Planner）。
 
 ## 已知限制（誠實列出，2026-09-25／26 更新）
 

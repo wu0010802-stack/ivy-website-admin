@@ -406,3 +406,27 @@ async def test_cli_geo_sync_with_population_files(app, few_villages, monkeypatch
     output = capsys.readouterr().out
     assert "各里人口：updated（使用中 115-09）" in output
     assert "門牌：skipped" in output and "幼兒園：skipped" in output
+
+
+# ---- 新月份隨時會公布時一天看一次（2026-12-07）----
+
+
+async def test_a_month_that_can_already_be_out_is_looked_for_every_day(app, few_villages, monkeypatch):
+    """使用中的月份比上個月舊（新月份隨時會公布）：不等 30 天，隔天就再看一次來源；同一天不重看。
+    換上上個月的資料後，回到 30 天一次。"""
+    monkeypatch.setattr(sync, "today_local", lambda *args: date(2026, 11, 3))  # 上個月是 115-10
+    transport, seen = _ris(months={"11509"})
+    start = datetime.now(timezone.utc)
+    assert await _sync_population(app, transport, now=start) == ("updated", 0)
+    seen.clear()
+    assert await _sync_population(app, transport, now=start + timedelta(hours=3)) == ("skipped", 0)
+    assert seen == []
+    assert await _sync_population(app, transport, now=start + timedelta(days=1)) == ("skipped", 0)
+    assert seen == [population_io.page_url("11510", 1), population_io.page_url("11509", 1)]
+
+    published, seen = _ris(months={"11509", "11510"})
+    assert await _sync_population(app, published, now=start + timedelta(days=2)) == ("updated", 0)
+    assert (await _status(app)).label == "115-10"
+    seen.clear()
+    assert await _sync_population(app, published, now=start + timedelta(days=3)) == ("skipped", 0)
+    assert seen == []

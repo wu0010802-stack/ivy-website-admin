@@ -38,6 +38,22 @@ const API_FORWARD_REQUEST_PREFIXES = ['x-ivy-', 'x-line-'] as const
 // 回應本文（例如很大的 CSV）也不受限。
 export const DEFAULT_API_PROXY_TIMEOUT_SECONDS = 120
 
+// 家長預約用的幾支不等 120 秒（2026-12-22）：API 沒報錯、只是不回應時，/visit/<校> 整頁出不來、場次一直「正在讀取」、
+// 送出後一直「正在預約…」。讀取和官網內容同樣最多 8 秒，送出 30 秒；畫面本來就有致電與重試。
+// 送出逾時後再按一次用的是同一把 Idempotency-Key，伺服器其實建好了也只會拿回同一張收據。
+const BOOKING_READ_PATH = /^\/public\/(?:booking-config\/[^/]+|slots)\/?$/
+const BOOKING_SUBMIT_PATH = /^\/public\/visit-requests\/?$/
+export const BOOKING_READ_TIMEOUT_SECONDS = 8
+export const BOOKING_SUBMIT_TIMEOUT_SECONDS = 30
+
+/** 這個請求最多等幾秒；設定值比較短就用設定值。 */
+export function apiTimeoutSeconds(method: string, apiPath: string, configured: number): number {
+  const base = Number.isFinite(configured) && configured > 0 ? configured : DEFAULT_API_PROXY_TIMEOUT_SECONDS
+  if (method === 'GET' && BOOKING_READ_PATH.test(apiPath)) return Math.min(base, BOOKING_READ_TIMEOUT_SECONDS)
+  if (method === 'POST' && BOOKING_SUBMIT_PATH.test(apiPath)) return Math.min(base, BOOKING_SUBMIT_TIMEOUT_SECONDS)
+  return base
+}
+
 /** 轉給 API 的請求標頭：只留白名單，再套上 overrides（例如代理自己算的訪客 IP）。 */
 export function apiForwardHeaders(event: H3Event, overrides: Record<string, string>): Record<string, string> {
   const headers: Record<string, string> = {}
@@ -71,6 +87,28 @@ export interface ApiProxyOptions {
 }
 
 const PAYLOAD_METHODS = new Set(['PATCH', 'POST', 'PUT', 'DELETE'])
+
+/**
+ * 上游回應的 Location 指回 API 自己（內網位址）時，改成站內路徑（2026-11-19 資安審查）。
+ *
+ * FastAPI 對結尾多一個斜線的路徑回 307，Location 用它收到的 Host 組成，也就是
+ * http://api.railway.internal:8000/...：原樣轉給瀏覽器會露出內網主機與埠，瀏覽器也連不過去。
+ * API 掛在同一個 /api/website/v1 前綴下，留下路徑、query 與 hash 就會再經過這支代理。
+ * 外部網址（OAuth 轉去 Google／LINE）回傳 null，原樣保留。
+ */
+export function publicRedirectLocation(location: string, upstream: string): string | null {
+  let resolved: URL
+  let upstreamOrigin: string
+  try {
+    upstreamOrigin = new URL(upstream).origin
+    resolved = new URL(location, upstream)
+  } catch {
+    return null
+  }
+  if (resolved.origin !== upstreamOrigin) return null
+  // 開頭多個斜線會被瀏覽器當成別的主機（//evil.example/…），收成一個。
+  return `${resolved.pathname.replace(/^\/+/, '/')}${resolved.search}${resolved.hash}`
+}
 
 export async function proxyApiRequest(event: H3Event, target: string, options: ApiProxyOptions): Promise<unknown> {
   let body: BodyInit | undefined
@@ -111,6 +149,10 @@ export async function proxyApiRequest(event: H3Event, target: string, options: A
         clearTimeout(timer)
         // 不透露後端框架（uvicorn 固定送 server: uvicorn）。
         removeResponseHeader(proxyEvent, 'server')
+        // 不透露 API 的內網位址（見 publicRedirectLocation）。
+        const location = response.headers.get('location')
+        const rewritten = location === null ? null : publicRedirectLocation(location, target)
+        if (rewritten !== null && rewritten !== location) setResponseHeader(proxyEvent, 'location', rewritten)
         await options.onResponse?.(proxyEvent, response)
       }
     })

@@ -208,7 +208,6 @@
 .visit-slot-options {display:grid;grid-template-columns:1fr 1fr;gap:9px}
 .visit-slot-options label {display:flex;gap:12px;align-items:center;min-height:64px;padding:11px 12px;border:1px solid var(--visit-line);border-radius:14px;background:var(--visit-surface);font-size:var(--fs-md);line-height:1.7;cursor:pointer}
 .visit-slot-options input {accent-color:var(--green);width:18px;height:18px;flex-shrink:0;margin:0}
-.visit-slot-options small {display:block;font-size:var(--fs-xs);color:var(--visit-muted)}
 .visit-slot-options label:has(input:checked) {background:var(--visit-soft);border-color:var(--visit-ink);box-shadow:inset 0 0 0 1px var(--visit-ink)}
 .visit-contact-form {margin:0;padding:0;border:0;background:transparent}
 .visit-field-grid {display:grid;grid-template-columns:1fr 1fr;gap:21px 20px;margin-top:26px}

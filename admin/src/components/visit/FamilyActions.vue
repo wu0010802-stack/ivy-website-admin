@@ -132,7 +132,6 @@ async function setOwner(ownerId: string | null) {
       <span v-else>{{ ownerUnresolved ? '—' : ownerLabel(visit.follow_up_owner_id, staffList) }}</span>
     </div>
     <div v-if="rebookable" class="family-actions__rebook">
-      <span class="hint">家長想再約別的時間？</span>
       <el-button link type="primary" @click="emit('rebook')">重新預約（另建新案）</el-button>
     </div>
 

@@ -1,6 +1,151 @@
 {
   "components": {
     "schemas": {
+      "AdConversionEventOut": {
+        "properties": {
+          "event": {
+            "enum": [
+              "visit_attended",
+              "deposit_paid"
+            ],
+            "title": "Event",
+            "type": "string"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "integer"
+          },
+          "sent": {
+            "title": "Sent",
+            "type": "integer"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "event",
+          "pending",
+          "sent",
+          "failed",
+          "skipped"
+        ],
+        "title": "AdConversionEventOut",
+        "type": "object"
+      },
+      "AdConversionPlatformOut": {
+        "properties": {
+          "cases_with_ids": {
+            "title": "Cases With Ids",
+            "type": "integer"
+          },
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/AdConversionEventOut"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "last_problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Problem"
+          },
+          "last_problem_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Problem At"
+          },
+          "last_sent_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sent At"
+          },
+          "platform": {
+            "enum": [
+              "ga4",
+              "meta",
+              "openai",
+              "line"
+            ],
+            "title": "Platform",
+            "type": "string"
+          }
+        },
+        "required": [
+          "platform",
+          "configured",
+          "events",
+          "last_sent_at",
+          "last_problem",
+          "last_problem_at",
+          "cases_with_ids"
+        ],
+        "title": "AdConversionPlatformOut",
+        "type": "object"
+      },
+      "AdConversionStatusOut": {
+        "description": "回傳廣告平台的狀態（2026-11-19 docs/specs/2026-11-19-cookie-stats-design.md §8）。",
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "cases": {
+            "title": "Cases",
+            "type": "integer"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "platforms": {
+            "items": {
+              "$ref": "#/components/schemas/AdConversionPlatformOut"
+            },
+            "title": "Platforms",
+            "type": "array"
+          }
+        },
+        "required": [
+          "as_of",
+          "days",
+          "cases",
+          "platforms"
+        ],
+        "title": "AdConversionStatusOut",
+        "type": "object"
+      },
       "AdRoiCampusOut": {
         "properties": {
           "campus_key": {
@@ -235,6 +380,18 @@
       },
       "AdRoiRowOut": {
         "properties": {
+          "assist_cases": {
+            "title": "Assist Cases",
+            "type": "integer"
+          },
+          "assist_completed": {
+            "title": "Assist Completed",
+            "type": "integer"
+          },
+          "assist_deposited": {
+            "title": "Assist Deposited",
+            "type": "integer"
+          },
           "cases": {
             "title": "Cases",
             "type": "integer"
@@ -351,6 +508,9 @@
           "completed",
           "no_show",
           "deposited",
+          "assist_cases",
+          "assist_completed",
+          "assist_deposited",
           "cost_per_case",
           "cost_per_completed",
           "cost_per_deposit",
@@ -888,6 +1048,18 @@
               }
             ],
             "title": "Last Touch Source"
+          },
+          "parent_attendance_confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Attendance Confirmed At"
           },
           "parent_change_deadline_hours": {
             "title": "Parent Change Deadline Hours",
@@ -3980,6 +4152,18 @@
             ],
             "title": "Kindergartens Synced At"
           },
+          "population_checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Population Checked At"
+          },
           "population_synced_at": {
             "anyOf": [
               {
@@ -6084,6 +6268,20 @@
             ],
             "title": "Children"
           },
+          "compare": {
+            "$ref": "#/components/schemas/AreaTrendsCompareOut"
+          },
+          "infants": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Infants"
+          },
           "kids_base": {
             "anyOf": [
               {
@@ -6197,6 +6395,8 @@
         "required": [
           "villages",
           "children",
+          "infants",
+          "compare",
           "kids_net",
           "kids_base",
           "births_12m",
@@ -6276,6 +6476,132 @@
           "marriages"
         ],
         "title": "AreaTrendsBirthPeriodOut",
+        "type": "object"
+      },
+      "AreaTrendsCompareOut": {
+        "description": "同比環比的素材（2026-12-07）。children＝2–5 歲、infants＝0–1 歲：month_ago 是上月、year_ago 是去年同月\n同一個年齡層的人數（「這一年淨增」比的是同一批孩子，這裡比的是同一個年齡層）；和這一年淨增一樣，\n算不出來（缺那個月的年齡、遷入遷出不足以判斷里界）是 null。五校並排（kids_only）全是 null。",
+        "properties": {
+          "births": {
+            "$ref": "#/components/schemas/AreaTrendsFlowCompareOut"
+          },
+          "children_month_ago": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Children Month Ago"
+          },
+          "children_year_ago": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Children Year Ago"
+          },
+          "infants_month_ago": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Infants Month Ago"
+          },
+          "infants_year_ago": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Infants Year Ago"
+          },
+          "marriages": {
+            "$ref": "#/components/schemas/AreaTrendsFlowCompareOut"
+          },
+          "migration": {
+            "$ref": "#/components/schemas/AreaTrendsFlowCompareOut"
+          }
+        },
+        "required": [
+          "children_month_ago",
+          "children_year_ago",
+          "infants_month_ago",
+          "infants_year_ago",
+          "births",
+          "marriages",
+          "migration"
+        ],
+        "title": "AreaTrendsCompareOut",
+        "type": "object"
+      },
+      "AreaTrendsFlowCompareOut": {
+        "description": "一種每月流量（出生、結婚、全年齡淨遷入）拿來比的數字（2026-12-07 同比環比）：prev_12m＝近 12 個月的前 12 個月\n（同比）；last_3m、prev_3m＝近 3 個月與再往前 3 個月（環比，單一里的單月數字太小不比單月）；year_ago_3m＝去年同 3 個月。\n那段期間的月份在表裡不齊、這一列在那段期間沒有資料是 null；prev_12m、year_ago_3m 在前一年里界調整過的列也是 null。",
+        "properties": {
+          "last_3m": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last 3M"
+          },
+          "prev_12m": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prev 12M"
+          },
+          "prev_3m": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prev 3M"
+          },
+          "year_ago_3m": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year Ago 3M"
+          }
+        },
+        "required": [
+          "prev_12m",
+          "last_3m",
+          "prev_3m",
+          "year_ago_3m"
+        ],
+        "title": "AreaTrendsFlowCompareOut",
         "type": "object"
       },
       "AreaTrendsIncomeSourceOut": {
@@ -6706,6 +7032,9 @@
             "title": "Codes",
             "type": "array"
           },
+          "compare": {
+            "$ref": "#/components/schemas/AreaTrendsCompareOut"
+          },
           "distance_m": {
             "title": "Distance M",
             "type": "integer"
@@ -6728,6 +7057,17 @@
               }
             ],
             "title": "Income Median"
+          },
+          "infants": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Infants"
           },
           "key": {
             "title": "Key",
@@ -6861,6 +7201,8 @@
           "merged",
           "distance_m",
           "children",
+          "infants",
+          "compare",
           "kids_net",
           "kids_base",
           "kids_level",
@@ -7051,6 +7393,192 @@
           "deposit_rate"
         ],
         "title": "AttributionCountsOut",
+        "type": "object"
+      },
+      "AttributionDelayOut": {
+        "properties": {
+          "days_1_3": {
+            "title": "Days 1 3",
+            "type": "integer"
+          },
+          "days_31_plus": {
+            "title": "Days 31 Plus",
+            "type": "integer"
+          },
+          "days_4_7": {
+            "title": "Days 4 7",
+            "type": "integer"
+          },
+          "days_8_30": {
+            "title": "Days 8 30",
+            "type": "integer"
+          },
+          "same_day": {
+            "title": "Same Day",
+            "type": "integer"
+          },
+          "unrecorded": {
+            "title": "Unrecorded",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "same_day",
+          "days_1_3",
+          "days_4_7",
+          "days_8_30",
+          "days_31_plus",
+          "unrecorded"
+        ],
+        "title": "AttributionDelayOut",
+        "type": "object"
+      },
+      "AttributionDelayRowOut": {
+        "description": "依第一次來源拆開的天數分段（只算有第一次進站日期的案件）。",
+        "properties": {
+          "cases": {
+            "title": "Cases",
+            "type": "integer"
+          },
+          "days_1_3": {
+            "title": "Days 1 3",
+            "type": "integer"
+          },
+          "days_31_plus": {
+            "title": "Days 31 Plus",
+            "type": "integer"
+          },
+          "days_4_7": {
+            "title": "Days 4 7",
+            "type": "integer"
+          },
+          "days_8_30": {
+            "title": "Days 8 30",
+            "type": "integer"
+          },
+          "median_days": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Days"
+          },
+          "same_day": {
+            "title": "Same Day",
+            "type": "integer"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "cases",
+          "same_day",
+          "days_1_3",
+          "days_4_7",
+          "days_8_30",
+          "days_31_plus",
+          "median_days"
+        ],
+        "title": "AttributionDelayRowOut",
+        "type": "object"
+      },
+      "AttributionPathOut": {
+        "description": "第一次 × 最後一次來源組合；last 是 no_external＝之後只直接進站過。",
+        "properties": {
+          "attendance_rate": {
+            "$ref": "#/components/schemas/AdmissionsRate"
+          },
+          "cases": {
+            "title": "Cases",
+            "type": "integer"
+          },
+          "completed": {
+            "title": "Completed",
+            "type": "integer"
+          },
+          "deposit_rate": {
+            "$ref": "#/components/schemas/AdmissionsRate"
+          },
+          "deposited": {
+            "title": "Deposited",
+            "type": "integer"
+          },
+          "first": {
+            "title": "First",
+            "type": "string"
+          },
+          "last": {
+            "title": "Last",
+            "type": "string"
+          },
+          "no_show": {
+            "title": "No Show",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cases",
+          "completed",
+          "no_show",
+          "deposited",
+          "attendance_rate",
+          "deposit_rate",
+          "first",
+          "last"
+        ],
+        "title": "AttributionPathOut",
+        "type": "object"
+      },
+      "AttributionReferralOut": {
+        "description": "家長自填「如何知道常春藤」的一個選項（none＝沒勾）× 網站記到的第一次來源；複選的案件每個選項各算一次。",
+        "properties": {
+          "cases": {
+            "title": "Cases",
+            "type": "integer"
+          },
+          "referral": {
+            "title": "Referral",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/AttributionReferralSourceOut"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "referral",
+          "cases",
+          "sources"
+        ],
+        "title": "AttributionReferralOut",
+        "type": "object"
+      },
+      "AttributionReferralSourceOut": {
+        "properties": {
+          "cases": {
+            "title": "Cases",
+            "type": "integer"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "cases"
+        ],
+        "title": "AttributionReferralSourceOut",
         "type": "object"
       },
       "AttributionSourceOut": {
@@ -7299,6 +7827,11 @@
           "line": {
             "title": "Line",
             "type": "boolean"
+          },
+          "passkey": {
+            "default": false,
+            "title": "Passkey",
+            "type": "boolean"
           }
         },
         "required": [
@@ -7421,11 +7954,49 @@
             ],
             "title": "Date To"
           },
+          "delay_rows": {
+            "items": {
+              "$ref": "#/components/schemas/AttributionDelayRowOut"
+            },
+            "title": "Delay Rows",
+            "type": "array"
+          },
+          "delays": {
+            "$ref": "#/components/schemas/AttributionDelayOut"
+          },
+          "median_days": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Days"
+          },
+          "referral_rows": {
+            "items": {
+              "$ref": "#/components/schemas/AttributionReferralOut"
+            },
+            "title": "Referral Rows",
+            "type": "array"
+          },
+          "remembered": {
+            "$ref": "#/components/schemas/RememberedUsageOut"
+          },
           "rows": {
             "items": {
               "$ref": "#/components/schemas/AttributionSourceOut"
             },
             "title": "Rows",
+            "type": "array"
+          },
+          "source_paths": {
+            "items": {
+              "$ref": "#/components/schemas/AttributionPathOut"
+            },
+            "title": "Source Paths",
             "type": "array"
           },
           "totals": {
@@ -7446,7 +8017,13 @@
           "date_to",
           "touch",
           "rows",
-          "totals"
+          "totals",
+          "delays",
+          "median_days",
+          "delay_rows",
+          "source_paths",
+          "referral_rows",
+          "remembered"
         ],
         "title": "BookingAttributionOut",
         "type": "object"
@@ -7772,6 +8349,209 @@
         "title": "BookingReadinessReason",
         "type": "object"
       },
+      "BrowserConversionOut": {
+        "properties": {
+          "booked_browsers": {
+            "title": "Booked Browsers",
+            "type": "integer"
+          },
+          "booked_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Booked Rate"
+          },
+          "browsers": {
+            "title": "Browsers",
+            "type": "integer"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key"
+          },
+          "kind": {
+            "enum": [
+              "page",
+              "section"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "page": {
+            "title": "Page",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "page",
+          "key",
+          "browsers",
+          "booked_browsers",
+          "booked_rate"
+        ],
+        "title": "BrowserConversionOut",
+        "type": "object"
+      },
+      "BrowserSourceOut": {
+        "properties": {
+          "booked_browsers": {
+            "title": "Booked Browsers",
+            "type": "integer"
+          },
+          "booked_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Booked Rate"
+          },
+          "browsers": {
+            "title": "Browsers",
+            "type": "integer"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "browsers",
+          "booked_browsers",
+          "booked_rate"
+        ],
+        "title": "BrowserSourceOut",
+        "type": "object"
+      },
+      "BrowserStatsOut": {
+        "description": "同一瀏覽器的跨次統計（2026-11-19 §4～6，只看有匿名代號的紀錄）。",
+        "properties": {
+          "booked_browsers": {
+            "title": "Booked Browsers",
+            "type": "integer"
+          },
+          "booked_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Booked Rate"
+          },
+          "browsers": {
+            "title": "Browsers",
+            "type": "integer"
+          },
+          "conversion": {
+            "items": {
+              "$ref": "#/components/schemas/BrowserConversionOut"
+            },
+            "title": "Conversion",
+            "type": "array"
+          },
+          "first_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Day"
+          },
+          "multi_visit_browsers": {
+            "title": "Multi Visit Browsers",
+            "type": "integer"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/BrowserSourceOut"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "visits_before_booking": {
+            "items": {
+              "$ref": "#/components/schemas/BrowserVisitsOut"
+            },
+            "title": "Visits Before Booking",
+            "type": "array"
+          }
+        },
+        "required": [
+          "browsers",
+          "booked_browsers",
+          "booked_rate",
+          "multi_visit_browsers",
+          "first_day",
+          "visits_before_booking",
+          "sources",
+          "conversion"
+        ],
+        "title": "BrowserStatsOut",
+        "type": "object"
+      },
+      "BrowserVisitsOut": {
+        "properties": {
+          "browsers": {
+            "title": "Browsers",
+            "type": "integer"
+          },
+          "visits": {
+            "title": "Visits",
+            "type": "string"
+          }
+        },
+        "required": [
+          "visits",
+          "browsers"
+        ],
+        "title": "BrowserVisitsOut",
+        "type": "object"
+      },
+      "BusinessProfileOut": {
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "locations": {
+            "items": {
+              "$ref": "#/components/schemas/GbpLocationOut"
+            },
+            "title": "Locations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "configured",
+          "locations"
+        ],
+        "title": "BusinessProfileOut",
+        "type": "object"
+      },
       "CalendarSlotOut": {
         "properties": {
           "booked_count": {
@@ -7904,6 +8684,90 @@
           "source"
         ],
         "title": "CalendarVisitOut",
+        "type": "object"
+      },
+      "CampusDestinationRowOut": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "integer"
+          },
+          "booked": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Booked"
+          },
+          "campus_key": {
+            "title": "Campus Key",
+            "type": "string"
+          },
+          "contact_after_empty": {
+            "title": "Contact After Empty",
+            "type": "integer"
+          },
+          "empty": {
+            "title": "Empty",
+            "type": "integer"
+          },
+          "line": {
+            "title": "Line",
+            "type": "integer"
+          },
+          "phone": {
+            "title": "Phone",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "campus_key",
+          "available",
+          "empty",
+          "phone",
+          "line",
+          "booked",
+          "contact_after_empty"
+        ],
+        "title": "CampusDestinationRowOut",
+        "type": "object"
+      },
+      "CampusDestinationsOut": {
+        "properties": {
+          "first_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Day"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/CampusDestinationRowOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "tracked_visits": {
+            "title": "Tracked Visits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tracked_visits",
+          "first_day",
+          "rows"
+        ],
+        "title": "CampusDestinationsOut",
         "type": "object"
       },
       "CampusOut": {
@@ -8044,6 +8908,54 @@
           "open_now"
         ],
         "title": "CampusOutcomeOut",
+        "type": "object"
+      },
+      "CampusPrefRowOut": {
+        "description": "帶著記住的校區（ivy_campus）回來的造訪（2026-11-19 §7）。",
+        "properties": {
+          "booked_other": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Booked Other"
+          },
+          "booked_same": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Booked Same"
+          },
+          "campus_key": {
+            "title": "Campus Key",
+            "type": "string"
+          },
+          "sessions": {
+            "title": "Sessions",
+            "type": "integer"
+          },
+          "visit_sessions": {
+            "title": "Visit Sessions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "campus_key",
+          "sessions",
+          "visit_sessions",
+          "booked_same",
+          "booked_other"
+        ],
+        "title": "CampusPrefRowOut",
         "type": "object"
       },
       "CampusStatusOut": {
@@ -8824,6 +9736,170 @@
         "title": "ClosureYearOut",
         "type": "object"
       },
+      "ContactCampusOut": {
+        "properties": {
+          "campus_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campus Key"
+          },
+          "clicks": {
+            "title": "Clicks",
+            "type": "integer"
+          },
+          "line": {
+            "title": "Line",
+            "type": "integer"
+          },
+          "office": {
+            "title": "Office",
+            "type": "integer"
+          },
+          "phone": {
+            "title": "Phone",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "campus_key",
+          "phone",
+          "line",
+          "clicks",
+          "office"
+        ],
+        "title": "ContactCampusOut",
+        "type": "object"
+      },
+      "ContactCellOut": {
+        "properties": {
+          "hour": {
+            "title": "Hour",
+            "type": "integer"
+          },
+          "line": {
+            "title": "Line",
+            "type": "integer"
+          },
+          "phone": {
+            "title": "Phone",
+            "type": "integer"
+          },
+          "weekday": {
+            "title": "Weekday",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "weekday",
+          "hour",
+          "phone",
+          "line"
+        ],
+        "title": "ContactCellOut",
+        "type": "object"
+      },
+      "ContactChannelOut": {
+        "properties": {
+          "channel": {
+            "enum": [
+              "phone",
+              "line"
+            ],
+            "title": "Channel",
+            "type": "string"
+          },
+          "clicks": {
+            "title": "Clicks",
+            "type": "integer"
+          },
+          "office": {
+            "title": "Office",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "channel",
+          "clicks",
+          "office"
+        ],
+        "title": "ContactChannelOut",
+        "type": "object"
+      },
+      "ContactHoursOut": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "campuses": {
+            "items": {
+              "$ref": "#/components/schemas/ContactCampusOut"
+            },
+            "title": "Campuses",
+            "type": "array"
+          },
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/ContactCellOut"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "channels": {
+            "items": {
+              "$ref": "#/components/schemas/ContactChannelOut"
+            },
+            "title": "Channels",
+            "type": "array"
+          },
+          "clicks": {
+            "title": "Clicks",
+            "type": "integer"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "office": {
+            "title": "Office",
+            "type": "integer"
+          },
+          "office_hours": {
+            "$ref": "#/components/schemas/OfficeHoursOut"
+          },
+          "since": {
+            "format": "date",
+            "title": "Since",
+            "type": "string"
+          },
+          "until": {
+            "format": "date",
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "days",
+          "since",
+          "until",
+          "office_hours",
+          "clicks",
+          "office",
+          "channels",
+          "campuses",
+          "cells",
+          "as_of"
+        ],
+        "title": "ContactHoursOut",
+        "type": "object"
+      },
       "ContactLogCreate": {
         "additionalProperties": false,
         "description": "記錄一次聯絡（規格 6.3）。next_follow_up_at 必填、可為 null：一定要決定下次聯絡的\n時間或「不用再追」，已到期的訪視記完才會離開清單。",
@@ -9361,6 +10437,254 @@
         "title": "ContentRevisionSummaryOut",
         "type": "object"
       },
+      "CrawlerBatchIn": {
+        "additionalProperties": false,
+        "description": "官網伺服器一分鐘的彙總（web/server/plugins/crawler-hits.ts）。",
+        "properties": {
+          "hits": {
+            "items": {
+              "$ref": "#/components/schemas/CrawlerHitIn"
+            },
+            "maxItems": 500,
+            "title": "Hits",
+            "type": "array"
+          },
+          "not_found": {
+            "items": {
+              "$ref": "#/components/schemas/CrawlerNotFoundIn"
+            },
+            "maxItems": 200,
+            "title": "Not Found",
+            "type": "array"
+          }
+        },
+        "required": [
+          "hits"
+        ],
+        "title": "CrawlerBatchIn",
+        "type": "object"
+      },
+      "CrawlerBotOut": {
+        "properties": {
+          "bot": {
+            "title": "Bot",
+            "type": "string"
+          },
+          "errors": {
+            "title": "Errors",
+            "type": "integer"
+          },
+          "group": {
+            "enum": [
+              "ai_user",
+              "ai_search",
+              "ai_train",
+              "search",
+              "social",
+              "seo",
+              "monitor",
+              "other"
+            ],
+            "title": "Group",
+            "type": "string"
+          },
+          "hits": {
+            "title": "Hits",
+            "type": "integer"
+          },
+          "last_day": {
+            "format": "date",
+            "title": "Last Day",
+            "type": "string"
+          },
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/CrawlerPageOut"
+            },
+            "title": "Pages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "bot",
+          "group",
+          "hits",
+          "errors",
+          "pages",
+          "last_day"
+        ],
+        "title": "CrawlerBotOut",
+        "type": "object"
+      },
+      "CrawlerGroupOut": {
+        "properties": {
+          "bots": {
+            "items": {
+              "$ref": "#/components/schemas/CrawlerBotOut"
+            },
+            "title": "Bots",
+            "type": "array"
+          },
+          "group": {
+            "enum": [
+              "ai_user",
+              "ai_search",
+              "ai_train",
+              "search",
+              "social",
+              "seo",
+              "monitor",
+              "other"
+            ],
+            "title": "Group",
+            "type": "string"
+          },
+          "hits": {
+            "title": "Hits",
+            "type": "integer"
+          },
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/CrawlerPageOut"
+            },
+            "title": "Pages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "group",
+          "hits",
+          "bots",
+          "pages"
+        ],
+        "title": "CrawlerGroupOut",
+        "type": "object"
+      },
+      "CrawlerHitIn": {
+        "additionalProperties": false,
+        "properties": {
+          "bot": {
+            "pattern": "^[a-z0-9-]{1,32}$",
+            "title": "Bot",
+            "type": "string"
+          },
+          "hits": {
+            "maximum": 100000.0,
+            "minimum": 1.0,
+            "title": "Hits",
+            "type": "integer"
+          },
+          "page": {
+            "pattern": "^[a-z]{1,16}$",
+            "title": "Page",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "2xx",
+              "3xx",
+              "4xx",
+              "5xx"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bot",
+          "page",
+          "status",
+          "hits"
+        ],
+        "title": "CrawlerHitIn",
+        "type": "object"
+      },
+      "CrawlerNotFoundIn": {
+        "additionalProperties": false,
+        "properties": {
+          "hits": {
+            "maximum": 100000.0,
+            "minimum": 1.0,
+            "title": "Hits",
+            "type": "integer"
+          },
+          "path": {
+            "maxLength": 160,
+            "minLength": 1,
+            "pattern": "^/[^\\x00-\\x1f\\x7f?#]*$",
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "hits"
+        ],
+        "title": "CrawlerNotFoundIn",
+        "type": "object"
+      },
+      "CrawlerPageOut": {
+        "properties": {
+          "hits": {
+            "title": "Hits",
+            "type": "integer"
+          },
+          "page": {
+            "title": "Page",
+            "type": "string"
+          }
+        },
+        "required": [
+          "page",
+          "hits"
+        ],
+        "title": "CrawlerPageOut",
+        "type": "object"
+      },
+      "CrawlerSummaryOut": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/CrawlerGroupOut"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "hits": {
+            "title": "Hits",
+            "type": "integer"
+          },
+          "since": {
+            "format": "date",
+            "title": "Since",
+            "type": "string"
+          },
+          "until": {
+            "format": "date",
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "days",
+          "since",
+          "until",
+          "hits",
+          "groups",
+          "as_of"
+        ],
+        "title": "CrawlerSummaryOut",
+        "type": "object"
+      },
       "CruxDeviceOut": {
         "properties": {
           "form_factor": {
@@ -9690,6 +11014,46 @@
         "title": "EngagementClassOut",
         "type": "object"
       },
+      "EngagementCohortOut": {
+        "properties": {
+          "campus_sessions": {
+            "title": "Campus Sessions",
+            "type": "integer"
+          },
+          "contact_sessions": {
+            "title": "Contact Sessions",
+            "type": "integer"
+          },
+          "returning": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Returning"
+          },
+          "sessions": {
+            "title": "Sessions",
+            "type": "integer"
+          },
+          "visit_sessions": {
+            "title": "Visit Sessions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "returning",
+          "sessions",
+          "campus_sessions",
+          "contact_sessions",
+          "visit_sessions"
+        ],
+        "title": "EngagementCohortOut",
+        "type": "object"
+      },
       "EngagementConversionOut": {
         "properties": {
           "booked_rate": {
@@ -9860,7 +11224,7 @@
         "description": "與 web/shared/engagement.ts 的 validateEngagement 同一套規則（web 端先驗過、這裡再驗一次）。\n一筆是一次頁面瀏覽到目前為止的累計：停留毫秒數、捲動深度、各區塊停留與互動次數。\n只收代碼與數字，不收網址、來源網址或任何家長資料。",
         "properties": {
           "actions": {
-            "maxProperties": 24,
+            "maxProperties": 39,
             "patternProperties": {
               "^[a-z0-9][a-z0-9_:-]{0,47}$": {
                 "maximum": 99.0,
@@ -9876,6 +11240,18 @@
             "minimum": 0.0,
             "title": "Active Ms",
             "type": "integer"
+          },
+          "browser": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{22}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Browser"
           },
           "campaign": {
             "anyOf": [
@@ -9952,6 +11328,35 @@
             "title": "Page",
             "type": "string"
           },
+          "pref": {
+            "anyOf": [
+              {
+                "enum": [
+                  "yihua",
+                  "minghua",
+                  "chongde",
+                  "international",
+                  "renwu"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pref"
+          },
+          "returning": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Returning"
+          },
           "rev": {
             "anyOf": [
               {
@@ -10005,6 +11410,7 @@
             "enum": [
               "direct",
               "search",
+              "ai",
               "facebook",
               "instagram",
               "line",
@@ -10444,11 +11850,24 @@
           "booking_form": {
             "$ref": "#/components/schemas/EngagementFormOut"
           },
+          "browser": {
+            "$ref": "#/components/schemas/BrowserStatsOut"
+          },
           "campaigns": {
             "items": {
               "$ref": "#/components/schemas/EngagementCampaignOut"
             },
             "title": "Campaigns",
+            "type": "array"
+          },
+          "campus_destinations": {
+            "$ref": "#/components/schemas/CampusDestinationsOut"
+          },
+          "campus_prefs": {
+            "items": {
+              "$ref": "#/components/schemas/CampusPrefRowOut"
+            },
+            "title": "Campus Prefs",
             "type": "array"
           },
           "campuses": {
@@ -10463,6 +11882,13 @@
               "$ref": "#/components/schemas/EngagementClassOut"
             },
             "title": "Classes",
+            "type": "array"
+          },
+          "cohorts": {
+            "items": {
+              "$ref": "#/components/schemas/EngagementCohortOut"
+            },
+            "title": "Cohorts",
             "type": "array"
           },
           "conversion": {
@@ -10575,6 +12001,7 @@
           "device",
           "totals",
           "previous",
+          "cohorts",
           "daily",
           "pages",
           "sections",
@@ -10588,7 +12015,10 @@
           "booking_form",
           "journey",
           "hours",
-          "campuses"
+          "campuses",
+          "campus_destinations",
+          "campus_prefs",
+          "browser"
         ],
         "title": "EngagementSummaryOut",
         "type": "object"
@@ -12335,6 +13765,9 @@
           "columns": {
             "$ref": "#/components/schemas/FunnelColumnsOut"
           },
+          "rates": {
+            "$ref": "#/components/schemas/FunnelRatesOut"
+          },
           "school_year": {
             "title": "School Year",
             "type": "integer"
@@ -12357,6 +13790,7 @@
         },
         "required": [
           "columns",
+          "rates",
           "unscoped_count",
           "campus_key",
           "school_year",
@@ -12564,6 +13998,54 @@
         "title": "FunnelEntryOut",
         "type": "object"
       },
+      "FunnelRatesOut": {
+        "description": "看板上方的比率，和招生統計同一套（2026-11-27）：母體是看板這一學年學期的全部訪視，\n預繳＝has_deposit（退出會清掉）、註冊＝enrolled；比率到小數一位，分母 0 為 null。",
+        "properties": {
+          "deposit": {
+            "title": "Deposit",
+            "type": "integer"
+          },
+          "deposit_to_enrolled_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deposit To Enrolled Rate"
+          },
+          "enrolled": {
+            "title": "Enrolled",
+            "type": "integer"
+          },
+          "visit": {
+            "title": "Visit",
+            "type": "integer"
+          },
+          "visit_to_deposit_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visit To Deposit Rate"
+          }
+        },
+        "required": [
+          "visit",
+          "deposit",
+          "enrolled",
+          "visit_to_deposit_rate",
+          "deposit_to_enrolled_rate"
+        ],
+        "title": "FunnelRatesOut",
+        "type": "object"
+      },
       "FunnelReferralOut": {
         "properties": {
           "counts": {
@@ -12674,6 +14156,214 @@
         "title": "GapBlockOut",
         "type": "object"
       },
+      "GbpKeywordOut": {
+        "properties": {
+          "below": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Below"
+          },
+          "impressions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Impressions"
+          },
+          "keyword": {
+            "title": "Keyword",
+            "type": "string"
+          }
+        },
+        "required": [
+          "keyword",
+          "impressions",
+          "below"
+        ],
+        "title": "GbpKeywordOut",
+        "type": "object"
+      },
+      "GbpLocationOut": {
+        "properties": {
+          "campus_key": {
+            "title": "Campus Key",
+            "type": "string"
+          },
+          "campus_name": {
+            "title": "Campus Name",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "boolean"
+          },
+          "keyword_total": {
+            "title": "Keyword Total",
+            "type": "integer"
+          },
+          "keywords": {
+            "items": {
+              "$ref": "#/components/schemas/GbpKeywordOut"
+            },
+            "title": "Keywords",
+            "type": "array"
+          },
+          "keywords_month": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keywords Month"
+          },
+          "last_attempt_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Attempt At"
+          },
+          "last_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Day"
+          },
+          "last_success_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Success At"
+          },
+          "months": {
+            "items": {
+              "$ref": "#/components/schemas/GbpMonthOut"
+            },
+            "title": "Months",
+            "type": "array"
+          }
+        },
+        "required": [
+          "campus_key",
+          "campus_name",
+          "last_success_at",
+          "last_attempt_at",
+          "failed",
+          "error",
+          "last_day",
+          "months",
+          "keywords_month",
+          "keywords",
+          "keyword_total"
+        ],
+        "title": "GbpLocationOut",
+        "type": "object"
+      },
+      "GbpMonthOut": {
+        "properties": {
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "desktop_maps": {
+            "title": "Desktop Maps",
+            "type": "integer"
+          },
+          "desktop_search": {
+            "title": "Desktop Search",
+            "type": "integer"
+          },
+          "directions": {
+            "title": "Directions",
+            "type": "integer"
+          },
+          "last_day": {
+            "format": "date",
+            "title": "Last Day",
+            "type": "string"
+          },
+          "messages": {
+            "title": "Messages",
+            "type": "integer"
+          },
+          "mobile_maps": {
+            "title": "Mobile Maps",
+            "type": "integer"
+          },
+          "mobile_search": {
+            "title": "Mobile Search",
+            "type": "integer"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "website": {
+            "title": "Website",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "month",
+          "days",
+          "last_day",
+          "desktop_search",
+          "mobile_search",
+          "desktop_maps",
+          "mobile_maps",
+          "calls",
+          "directions",
+          "website",
+          "messages"
+        ],
+        "title": "GbpMonthOut",
+        "type": "object"
+      },
       "GoogleLinkStart": {
         "properties": {
           "authorize_url": {
@@ -12744,6 +14434,36 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HealthIssueOut": {
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "key": {
+            "enum": [
+              "traffic_zero",
+              "engagement_low",
+              "attribution_missing",
+              "ga4_silent"
+            ],
+            "title": "Key",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "day",
+          "message"
+        ],
+        "title": "HealthIssueOut",
         "type": "object"
       },
       "HistoryApplyOut": {
@@ -13941,6 +15661,374 @@
         "title": "JourneyWithdrawnOut",
         "type": "object"
       },
+      "Lead": {
+        "description": "一個家長報名／訪視（園務系統的招生一筆）。\n\nid 規則：官網預約是 `vr:<預約 uuid>`（origin＝visit_request，不論有沒有招生訪視）；沒有預約的招生訪視\n（手動建立，或原預約已刪除）是 `rv:<招生訪視 uuid>`（origin＝manual_visit）。個資欄位在預約或招生訪視任一\n已匿名化（anonymized＝true）時一律是 null。",
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "anonymized": {
+            "title": "Anonymized",
+            "type": "boolean"
+          },
+          "birthday": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Birthday"
+          },
+          "booking_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Booking Source"
+          },
+          "booking_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "confirmed",
+                  "completed",
+                  "no_show",
+                  "cancelled"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Booking Status"
+          },
+          "child_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Child Name"
+          },
+          "contact_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Name"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "deposit_collector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deposit Collector"
+          },
+          "district": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "District"
+          },
+          "enrolled": {
+            "title": "Enrolled",
+            "type": "boolean"
+          },
+          "grade": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grade"
+          },
+          "has_deposit": {
+            "title": "Has Deposit",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "month": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Month"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "origin": {
+            "enum": [
+              "visit_request",
+              "manual_visit"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "parent_response": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Response"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "recruitment_visit_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recruitment Visit Id"
+          },
+          "referrer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Referrer"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "enum": [
+                  "visited",
+                  "deposited",
+                  "enrolled",
+                  "withdrawn"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage"
+          },
+          "target_school_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target School Year"
+          },
+          "target_semester": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Semester"
+          },
+          "transfer_term": {
+            "title": "Transfer Term",
+            "type": "boolean"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "visit_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visit Date"
+          },
+          "visit_request_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visit Request Id"
+          }
+        },
+        "required": [
+          "id",
+          "origin",
+          "visit_request_id",
+          "recruitment_visit_id",
+          "booking_status",
+          "booking_source",
+          "stage",
+          "created_at",
+          "updated_at",
+          "visit_date",
+          "month",
+          "child_name",
+          "birthday",
+          "grade",
+          "phone",
+          "contact_name",
+          "address",
+          "district",
+          "source",
+          "referrer",
+          "deposit_collector",
+          "notes",
+          "parent_response",
+          "has_deposit",
+          "enrolled",
+          "transfer_term",
+          "target_school_year",
+          "target_semester",
+          "anonymized"
+        ],
+        "title": "Lead",
+        "type": "object"
+      },
+      "LeadsPage": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "campus_key": {
+            "title": "Campus Key",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Lead"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "campus_key",
+          "as_of",
+          "items"
+        ],
+        "title": "LeadsPage",
+        "type": "object"
+      },
       "LeaveRequest": {
         "additionalProperties": false,
         "properties": {
@@ -13969,7 +16057,7 @@
         "type": "object"
       },
       "LineAccountOut": {
-        "description": "一個設好的官方帳號（2026-11-16）。key：main＝園方群組推播帳號，其餘是校區鍵（該校自己的帳號）。",
+        "description": "一個設好的官方帳號（2026-11-16）。key：main＝園方群組推播帳號，hq＝總部／品牌帳號（2026-11-25），\n其餘是校區鍵（該校自己的帳號）。",
         "properties": {
           "basic_id": {
             "anyOf": [
@@ -13997,6 +16085,11 @@
             "title": "Key",
             "type": "string"
           },
+          "pnp_available": {
+            "default": false,
+            "title": "Pnp Available",
+            "type": "boolean"
+          },
           "quota": {
             "anyOf": [
               {
@@ -14017,6 +16110,16 @@
               }
             ],
             "title": "Quota Error Status"
+          },
+          "rich_menu": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LineRichMenuOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "webhook_url": {
             "anyOf": [
@@ -14123,6 +16226,117 @@
           "target_id"
         ],
         "title": "LineCampusTargetUpdate",
+        "type": "object"
+      },
+      "LineDemographicAccountOut": {
+        "properties": {
+          "ages": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/LineDemographicItemOut"
+            },
+            "title": "Ages",
+            "type": "array"
+          },
+          "areas": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/LineDemographicItemOut"
+            },
+            "title": "Areas",
+            "type": "array"
+          },
+          "available": {
+            "default": false,
+            "title": "Available",
+            "type": "boolean"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "error_status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Status"
+          },
+          "genders": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/LineDemographicItemOut"
+            },
+            "title": "Genders",
+            "type": "array"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "subscription_periods": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/LineDemographicItemOut"
+            },
+            "title": "Subscription Periods",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "LineDemographicAccountOut",
+        "type": "object"
+      },
+      "LineDemographicItemOut": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "percentage": {
+            "title": "Percentage",
+            "type": "number"
+          }
+        },
+        "required": [
+          "key",
+          "percentage"
+        ],
+        "title": "LineDemographicItemOut",
+        "type": "object"
+      },
+      "LineDemographicsOut": {
+        "properties": {
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/LineDemographicAccountOut"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "configured",
+          "accounts"
+        ],
+        "title": "LineDemographicsOut",
         "type": "object"
       },
       "LineFollowerAccountOut": {
@@ -14250,6 +16464,62 @@
           "to_date"
         ],
         "title": "LineFollowerAccountOut",
+        "type": "object"
+      },
+      "LineGroupMembersOut": {
+        "properties": {
+          "count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count"
+          },
+          "names": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Names"
+          },
+          "names_unavailable": {
+            "anyOf": [
+              {
+                "enum": [
+                  "unverified",
+                  "error"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Names Unavailable"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "count",
+          "names",
+          "names_unavailable",
+          "truncated"
+        ],
+        "title": "LineGroupMembersOut",
         "type": "object"
       },
       "LineGroupOut": {
@@ -14457,6 +16727,11 @@
           "linked_upcoming": {
             "title": "Linked Upcoming",
             "type": "integer"
+          },
+          "pnp_enabled": {
+            "default": false,
+            "title": "Pnp Enabled",
+            "type": "boolean"
           }
         },
         "required": [
@@ -14480,6 +16755,11 @@
               }
             ],
             "title": "Account Key"
+          },
+          "pnp_enabled": {
+            "default": false,
+            "title": "Pnp Enabled",
+            "type": "boolean"
           }
         },
         "required": [
@@ -14516,6 +16796,173 @@
           "warning"
         ],
         "title": "LineQuotaOut",
+        "type": "object"
+      },
+      "LineRichMenuAreaOut": {
+        "properties": {
+          "clicks": {
+            "title": "Clicks",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "users": {
+            "title": "Users",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "label",
+          "clicks",
+          "users"
+        ],
+        "title": "LineRichMenuAreaOut",
+        "type": "object"
+      },
+      "LineRichMenuInsightOut": {
+        "properties": {
+          "error_status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Status"
+          },
+          "from_date": {
+            "format": "date",
+            "title": "From Date",
+            "type": "string"
+          },
+          "menus": {
+            "items": {
+              "$ref": "#/components/schemas/LineRichMenuKindOut"
+            },
+            "title": "Menus",
+            "type": "array"
+          },
+          "to_date": {
+            "format": "date",
+            "title": "To Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from_date",
+          "to_date",
+          "menus"
+        ],
+        "title": "LineRichMenuInsightOut",
+        "type": "object"
+      },
+      "LineRichMenuKindOut": {
+        "properties": {
+          "areas": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/LineRichMenuAreaOut"
+            },
+            "title": "Areas",
+            "type": "array"
+          },
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "impression_users": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Impression Users"
+          },
+          "impressions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Impressions"
+          },
+          "kind": {
+            "enum": [
+              "default",
+              "booked"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "available"
+        ],
+        "title": "LineRichMenuKindOut",
+        "type": "object"
+      },
+      "LineRichMenuOut": {
+        "description": "程式建的圖文選單（2026-11-28，docs/specs/2026-11-28-line-apis-design.md §4）。",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "all",
+              "booked"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "outdated": {
+            "title": "Outdated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "mode",
+          "created_at",
+          "outdated"
+        ],
+        "title": "LineRichMenuOut",
+        "type": "object"
+      },
+      "LineRichMenuUpdate": {
+        "properties": {
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "all",
+                  "booked"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "title": "LineRichMenuUpdate",
         "type": "object"
       },
       "LineSettingsOut": {
@@ -14594,6 +17041,115 @@
         "title": "LineVerificationCodeOut",
         "type": "object"
       },
+      "LineWebhookCheckOut": {
+        "properties": {
+          "account_key": {
+            "title": "Account Key",
+            "type": "string"
+          },
+          "active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active"
+          },
+          "endpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endpoint"
+          },
+          "error_status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Status"
+          },
+          "expected_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Url"
+          },
+          "matches": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matches"
+          },
+          "test": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LineWebhookTestOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "account_key",
+          "expected_url"
+        ],
+        "title": "LineWebhookCheckOut",
+        "type": "object"
+      },
+      "LineWebhookTestOut": {
+        "properties": {
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "status_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Code"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "status_code",
+          "reason"
+        ],
+        "title": "LineWebhookTestOut",
+        "type": "object"
+      },
       "LoginRequest": {
         "properties": {
           "email": {
@@ -14605,6 +17161,11 @@
             "maxLength": 128,
             "title": "Password",
             "type": "string"
+          },
+          "remember": {
+            "default": false,
+            "title": "Remember",
+            "type": "boolean"
           }
         },
         "required": [
@@ -15520,6 +18081,852 @@
         "title": "MediaVariantOut",
         "type": "object"
       },
+      "MetaAdAccountOut": {
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "last_attempt_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Attempt At"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "last_success_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Success At"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "token_data_access_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token Data Access Expires At"
+          },
+          "token_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token Expires At"
+          }
+        },
+        "required": [
+          "account_id",
+          "name",
+          "currency",
+          "last_attempt_at",
+          "last_success_at",
+          "last_error",
+          "token_expires_at",
+          "token_data_access_expires_at"
+        ],
+        "title": "MetaAdAccountOut",
+        "type": "object"
+      },
+      "MetaCampaignOut": {
+        "description": "一個 Meta 行銷活動整檔的累計（不受月份區間影響）。",
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "campaign_id": {
+            "title": "Campaign Id",
+            "type": "string"
+          },
+          "completed": {
+            "title": "Completed",
+            "type": "integer"
+          },
+          "converted": {
+            "title": "Converted",
+            "type": "integer"
+          },
+          "cost_per_completed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Per Completed"
+          },
+          "cost_per_deposit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Per Deposit"
+          },
+          "cost_per_lead": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Per Lead"
+          },
+          "deposited": {
+            "title": "Deposited",
+            "type": "integer"
+          },
+          "ended_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended On"
+          },
+          "impressions": {
+            "title": "Impressions",
+            "type": "integer"
+          },
+          "leads": {
+            "title": "Leads",
+            "type": "integer"
+          },
+          "link_clicks": {
+            "title": "Link Clicks",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "objective": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Objective"
+          },
+          "scheduled_end_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduled End On"
+          },
+          "spend": {
+            "title": "Spend",
+            "type": "integer"
+          },
+          "started_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started On"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "required": [
+          "campaign_id",
+          "account_id",
+          "name",
+          "objective",
+          "status",
+          "active",
+          "started_on",
+          "ended_on",
+          "scheduled_end_on",
+          "spend",
+          "impressions",
+          "link_clicks",
+          "leads",
+          "converted",
+          "completed",
+          "deposited",
+          "cost_per_lead",
+          "cost_per_completed",
+          "cost_per_deposit"
+        ],
+        "title": "MetaCampaignOut",
+        "type": "object"
+      },
+      "MetaCampaignsOut": {
+        "properties": {
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/MetaAdAccountOut"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "campaigns": {
+            "items": {
+              "$ref": "#/components/schemas/MetaCampaignOut"
+            },
+            "title": "Campaigns",
+            "type": "array"
+          },
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "configured",
+          "as_of",
+          "accounts",
+          "campaigns"
+        ],
+        "title": "MetaCampaignsOut",
+        "type": "object"
+      },
+      "MetaLeadAnswerOut": {
+        "properties": {
+          "answer": {
+            "title": "Answer",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question",
+          "answer"
+        ],
+        "title": "MetaLeadAnswerOut",
+        "type": "object"
+      },
+      "MetaLeadCounts": {
+        "properties": {
+          "converted": {
+            "default": 0,
+            "title": "Converted",
+            "type": "integer"
+          },
+          "dismissed": {
+            "default": 0,
+            "title": "Dismissed",
+            "type": "integer"
+          },
+          "new": {
+            "default": 0,
+            "title": "New",
+            "type": "integer"
+          }
+        },
+        "title": "MetaLeadCounts",
+        "type": "object"
+      },
+      "MetaLeadListOut": {
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/MetaLeadCounts"
+          },
+          "leads": {
+            "items": {
+              "$ref": "#/components/schemas/MetaLeadOut"
+            },
+            "title": "Leads",
+            "type": "array"
+          },
+          "sync": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MetaLeadSyncStatusOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sync_seconds": {
+            "title": "Sync Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "configured",
+          "sync_seconds",
+          "sync",
+          "counts",
+          "leads"
+        ],
+        "title": "MetaLeadListOut",
+        "type": "object"
+      },
+      "MetaLeadOut": {
+        "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/MetaLeadAnswerOut"
+            },
+            "title": "Answers",
+            "type": "array"
+          },
+          "campus_key": {
+            "title": "Campus Key",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "form_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Form Name"
+          },
+          "handled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handled At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_organic": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Organic"
+          },
+          "parent_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Name"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform"
+          },
+          "status": {
+            "enum": [
+              "new",
+              "converted",
+              "dismissed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "visit_parent_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visit Parent Name"
+          },
+          "visit_request_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visit Request Id"
+          }
+        },
+        "required": [
+          "id",
+          "campus_key",
+          "form_name",
+          "platform",
+          "is_organic",
+          "created_at",
+          "parent_name",
+          "phone",
+          "answers",
+          "status",
+          "visit_request_id",
+          "handled_at"
+        ],
+        "title": "MetaLeadOut",
+        "type": "object"
+      },
+      "MetaLeadPendingOut": {
+        "description": "看得到的各校還沒處理的新名單數（側欄提示用）；只列有新名單的校。",
+        "properties": {
+          "campuses": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Campuses",
+            "type": "object"
+          }
+        },
+        "required": [
+          "campuses"
+        ],
+        "title": "MetaLeadPendingOut",
+        "type": "object"
+      },
+      "MetaLeadSyncIn": {
+        "properties": {
+          "campus_key": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Campus Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "campus_key"
+        ],
+        "title": "MetaLeadSyncIn",
+        "type": "object"
+      },
+      "MetaLeadSyncStatusOut": {
+        "properties": {
+          "last_attempt_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Attempt At"
+          },
+          "last_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Count"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "last_success_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Success At"
+          }
+        },
+        "required": [
+          "last_attempt_at",
+          "last_success_at",
+          "last_error",
+          "last_count"
+        ],
+        "title": "MetaLeadSyncStatusOut",
+        "type": "object"
+      },
+      "MonthlyOut": {
+        "properties": {
+          "booked_sessions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Booked Sessions"
+          },
+          "bookings": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bookings"
+          },
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "computed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Computed At"
+          },
+          "devices": {
+            "items": {
+              "$ref": "#/components/schemas/MonthlyRowOut"
+            },
+            "title": "Devices",
+            "type": "array"
+          },
+          "first_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Day"
+          },
+          "form": {
+            "items": {
+              "$ref": "#/components/schemas/MonthlyRowOut"
+            },
+            "title": "Form",
+            "type": "array"
+          },
+          "last_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Day"
+          },
+          "median_session_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Session Ms"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "page_views": {
+            "title": "Page Views",
+            "type": "integer"
+          },
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/MonthlyRowOut"
+            },
+            "title": "Pages",
+            "type": "array"
+          },
+          "returning": {
+            "items": {
+              "$ref": "#/components/schemas/MonthlyRowOut"
+            },
+            "title": "Returning",
+            "type": "array"
+          },
+          "sessions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sessions"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/MonthlyRowOut"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "visits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visits"
+          }
+        },
+        "required": [
+          "month",
+          "first_day",
+          "last_day",
+          "complete",
+          "page_views",
+          "bookings",
+          "sessions",
+          "visits",
+          "booked_sessions",
+          "median_session_ms",
+          "devices",
+          "sources",
+          "returning",
+          "pages",
+          "form",
+          "computed_at"
+        ],
+        "title": "MonthlyOut",
+        "type": "object"
+      },
+      "MonthlyRowOut": {
+        "properties": {
+          "booked_sessions": {
+            "title": "Booked Sessions",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "median_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Ms"
+          },
+          "sessions": {
+            "title": "Sessions",
+            "type": "integer"
+          },
+          "visits": {
+            "title": "Visits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "sessions",
+          "visits",
+          "booked_sessions",
+          "median_ms"
+        ],
+        "title": "MonthlyRowOut",
+        "type": "object"
+      },
+      "MonthlySummaryOut": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "months": {
+            "items": {
+              "$ref": "#/components/schemas/MonthlyOut"
+            },
+            "title": "Months",
+            "type": "array"
+          },
+          "stats_start": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stats Start"
+          }
+        },
+        "required": [
+          "months",
+          "stats_start",
+          "as_of"
+        ],
+        "title": "MonthlySummaryOut",
+        "type": "object"
+      },
       "NoDepositReasonOption": {
         "properties": {
           "priority": {
@@ -15753,6 +19160,165 @@
           "cold_count"
         ],
         "title": "NoDepositSummaryOut",
+        "type": "object"
+      },
+      "NotFoundIn": {
+        "additionalProperties": false,
+        "description": "與 web/shared/telemetry.ts 的 validateNotFound 同一套規則。",
+        "properties": {
+          "event": {
+            "const": "not_found",
+            "title": "Event",
+            "type": "string"
+          },
+          "path": {
+            "maxLength": 160,
+            "minLength": 1,
+            "pattern": "^/[^\\x00-\\x1f\\x7f?#]*$",
+            "title": "Path",
+            "type": "string"
+          },
+          "ref": {
+            "enum": [
+              "none",
+              "internal",
+              "search",
+              "external"
+            ],
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event",
+          "path",
+          "ref"
+        ],
+        "title": "NotFoundIn",
+        "type": "object"
+      },
+      "NotFoundPathOut": {
+        "properties": {
+          "hits": {
+            "title": "Hits",
+            "type": "integer"
+          },
+          "last_day": {
+            "format": "date",
+            "title": "Last Day",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "refs": {
+            "items": {
+              "$ref": "#/components/schemas/NotFoundRefOut"
+            },
+            "title": "Refs",
+            "type": "array"
+          },
+          "visitor_hits": {
+            "title": "Visitor Hits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "hits",
+          "visitor_hits",
+          "refs",
+          "last_day"
+        ],
+        "title": "NotFoundPathOut",
+        "type": "object"
+      },
+      "NotFoundRefOut": {
+        "properties": {
+          "hits": {
+            "title": "Hits",
+            "type": "integer"
+          },
+          "ref": {
+            "enum": [
+              "none",
+              "internal",
+              "search",
+              "external",
+              "crawler"
+            ],
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "hits"
+        ],
+        "title": "NotFoundRefOut",
+        "type": "object"
+      },
+      "NotFoundSummaryOut": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "paths": {
+            "items": {
+              "$ref": "#/components/schemas/NotFoundPathOut"
+            },
+            "title": "Paths",
+            "type": "array"
+          },
+          "paths_total": {
+            "title": "Paths Total",
+            "type": "integer"
+          },
+          "probe_hits": {
+            "title": "Probe Hits",
+            "type": "integer"
+          },
+          "probe_paths": {
+            "title": "Probe Paths",
+            "type": "integer"
+          },
+          "since": {
+            "format": "date",
+            "title": "Since",
+            "type": "string"
+          },
+          "totals": {
+            "items": {
+              "$ref": "#/components/schemas/NotFoundRefOut"
+            },
+            "title": "Totals",
+            "type": "array"
+          },
+          "until": {
+            "format": "date",
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "days",
+          "since",
+          "until",
+          "paths_total",
+          "totals",
+          "probe_hits",
+          "probe_paths",
+          "paths",
+          "as_of"
+        ],
+        "title": "NotFoundSummaryOut",
         "type": "object"
       },
       "NotificationCampusCountOut": {
@@ -16070,6 +19636,30 @@
           "end_time"
         ],
         "title": "NotificationSlotOut",
+        "type": "object"
+      },
+      "OfficeHoursOut": {
+        "properties": {
+          "hours": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Hours",
+            "type": "array"
+          },
+          "weekdays": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Weekdays",
+            "type": "array"
+          }
+        },
+        "required": [
+          "weekdays",
+          "hours"
+        ],
+        "title": "OfficeHoursOut",
         "type": "object"
       },
       "OutboxDeliveredOut": {
@@ -16450,6 +20040,17 @@
             ],
             "title": "Basic Id"
           },
+          "friend": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Friend"
+          },
           "linked": {
             "title": "Linked",
             "type": "boolean"
@@ -16689,6 +20290,114 @@
           "campus_phone"
         ],
         "title": "ParentVisitRequestOut",
+        "type": "object"
+      },
+      "PasskeyLoginOptionsRequest": {
+        "properties": {
+          "remember": {
+            "default": false,
+            "title": "Remember",
+            "type": "boolean"
+          }
+        },
+        "title": "PasskeyLoginOptionsRequest",
+        "type": "object"
+      },
+      "PasskeyLoginVerify": {
+        "properties": {
+          "credential": {
+            "additionalProperties": true,
+            "title": "Credential",
+            "type": "object"
+          }
+        },
+        "required": [
+          "credential"
+        ],
+        "title": "PasskeyLoginVerify",
+        "type": "object"
+      },
+      "PasskeyOptions": {
+        "description": "WebAuthn 的建立／取得參數（PublicKeyCredentialCreationOptions／RequestOptions 的 JSON 形式），\n前端轉成二進位後交給 navigator.credentials。",
+        "properties": {
+          "public_key": {
+            "additionalProperties": true,
+            "title": "Public Key",
+            "type": "object"
+          }
+        },
+        "required": [
+          "public_key"
+        ],
+        "title": "PasskeyOptions",
+        "type": "object"
+      },
+      "PasskeyOut": {
+        "properties": {
+          "backed_up": {
+            "title": "Backed Up",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "backed_up",
+          "created_at"
+        ],
+        "title": "PasskeyOut",
+        "type": "object"
+      },
+      "PasskeyRegisterVerify": {
+        "properties": {
+          "credential": {
+            "additionalProperties": true,
+            "title": "Credential",
+            "type": "object"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "credential"
+        ],
+        "title": "PasskeyRegisterVerify",
         "type": "object"
       },
       "PasswordChangeRequest": {
@@ -16977,6 +20686,39 @@
           "submitted_by_email"
         ],
         "title": "PendingReviewOut",
+        "type": "object"
+      },
+      "PermissionRowOut": {
+        "description": "權限表的一項（app/auth/permissions.py 的 permission_table）。",
+        "properties": {
+          "grant": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grant"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/Role"
+            },
+            "title": "Roles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "roles"
+        ],
+        "title": "PermissionRowOut",
         "type": "object"
       },
       "PotentialAssumptionOut": {
@@ -17773,9 +21515,19 @@
             ],
             "title": "External Url"
           },
+          "line_liff_enabled": {
+            "default": false,
+            "title": "Line Liff Enabled",
+            "type": "boolean"
+          },
           "line_notify_enabled": {
             "default": false,
             "title": "Line Notify Enabled",
+            "type": "boolean"
+          },
+          "line_pnp_enabled": {
+            "default": false,
+            "title": "Line Pnp Enabled",
             "type": "boolean"
           },
           "line_url": {
@@ -19985,6 +23737,48 @@
         "title": "ReleaseRestoreRequest",
         "type": "object"
       },
+      "RememberedUsageOut": {
+        "description": "這台裝置記住預約的使用次數（2026-11-19 §7），依事件發生的台北日落在期間內。",
+        "properties": {
+          "dismissed": {
+            "title": "Dismissed",
+            "type": "integer"
+          },
+          "first_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Day"
+          },
+          "opened": {
+            "title": "Opened",
+            "type": "integer"
+          },
+          "opened_without_email": {
+            "title": "Opened Without Email",
+            "type": "integer"
+          },
+          "shown": {
+            "title": "Shown",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "shown",
+          "opened",
+          "opened_without_email",
+          "dismissed",
+          "first_day"
+        ],
+        "title": "RememberedUsageOut",
+        "type": "object"
+      },
       "RememberedVisitOut": {
         "description": "這台裝置記住的預約（2026-11-16 規格 §3）：預約頁上方提示列只要這些。刻意不回姓名、電話、\nEmail——共用裝置的其他人看到的也只有日期、場次與校區；要看資料得按「修改或取消」換 session。",
         "properties": {
@@ -20579,6 +24373,109 @@
         "title": "ScheduleRequest",
         "type": "object"
       },
+      "SearchDemandGeoOut": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label"
+        ],
+        "title": "SearchDemandGeoOut",
+        "type": "object"
+      },
+      "SearchDemandOut": {
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "boolean"
+          },
+          "geos": {
+            "items": {
+              "$ref": "#/components/schemas/SearchDemandGeoOut"
+            },
+            "title": "Geos",
+            "type": "array"
+          },
+          "keyword_limit": {
+            "title": "Keyword Limit",
+            "type": "integer"
+          },
+          "keywords": {
+            "items": {
+              "$ref": "#/components/schemas/SearchKeywordOut"
+            },
+            "title": "Keywords",
+            "type": "array"
+          },
+          "last_attempt_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Attempt At"
+          },
+          "last_success_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Success At"
+          },
+          "months": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Months",
+            "type": "array"
+          }
+        },
+        "required": [
+          "configured",
+          "geos",
+          "months",
+          "keywords",
+          "keyword_limit",
+          "last_success_at",
+          "last_attempt_at",
+          "failed",
+          "error"
+        ],
+        "title": "SearchDemandOut",
+        "type": "object"
+      },
       "SearchDeviceRowOut": {
         "properties": {
           "clicks": {
@@ -20665,6 +24562,13 @@
             ],
             "title": "Error"
           },
+          "missed_queries": {
+            "items": {
+              "$ref": "#/components/schemas/SearchQueryRowOut"
+            },
+            "title": "Missed Queries",
+            "type": "array"
+          },
           "pages": {
             "items": {
               "$ref": "#/components/schemas/SearchPageRowOut"
@@ -20677,6 +24581,24 @@
               "$ref": "#/components/schemas/SearchQueryRowOut"
             },
             "title": "Queries",
+            "type": "array"
+          },
+          "queries_seen": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queries Seen"
+          },
+          "query_groups": {
+            "items": {
+              "$ref": "#/components/schemas/SearchQueryGroupOut"
+            },
+            "title": "Query Groups",
             "type": "array"
           },
           "start": {
@@ -20706,6 +24628,87 @@
           "configured"
         ],
         "title": "SearchInsightsOut",
+        "type": "object"
+      },
+      "SearchKeywordIn": {
+        "properties": {
+          "text": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "SearchKeywordIn",
+        "type": "object"
+      },
+      "SearchKeywordOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "synced_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Synced At"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "volumes": {
+            "items": {
+              "$ref": "#/components/schemas/SearchKeywordVolumesOut"
+            },
+            "title": "Volumes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "created_at",
+          "synced_at",
+          "volumes"
+        ],
+        "title": "SearchKeywordOut",
+        "type": "object"
+      },
+      "SearchKeywordVolumesOut": {
+        "properties": {
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/SearchVolumeCellOut"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "geo": {
+            "title": "Geo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "geo",
+          "cells"
+        ],
+        "title": "SearchKeywordVolumesOut",
         "type": "object"
       },
       "SearchMetricsOut": {
@@ -20783,6 +24786,64 @@
         "title": "SearchPageRowOut",
         "type": "object"
       },
+      "SearchQueryGroupOut": {
+        "properties": {
+          "clicks": {
+            "title": "Clicks",
+            "type": "integer"
+          },
+          "ctr": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ctr"
+          },
+          "group": {
+            "enum": [
+              "brand",
+              "local",
+              "category",
+              "other"
+            ],
+            "title": "Group",
+            "type": "string"
+          },
+          "impressions": {
+            "title": "Impressions",
+            "type": "integer"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "queries": {
+            "title": "Queries",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "group",
+          "queries",
+          "clicks",
+          "impressions",
+          "ctr",
+          "position"
+        ],
+        "title": "SearchQueryGroupOut",
+        "type": "object"
+      },
       "SearchQueryRowOut": {
         "properties": {
           "clicks": {
@@ -20792,6 +24853,16 @@
           "ctr": {
             "title": "Ctr",
             "type": "number"
+          },
+          "group": {
+            "enum": [
+              "brand",
+              "local",
+              "category",
+              "other"
+            ],
+            "title": "Group",
+            "type": "string"
           },
           "impressions": {
             "title": "Impressions",
@@ -20808,12 +24879,43 @@
         },
         "required": [
           "query",
+          "group",
           "clicks",
           "impressions",
           "ctr",
           "position"
         ],
         "title": "SearchQueryRowOut",
+        "type": "object"
+      },
+      "SearchVolumeCellOut": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "searches": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Searches"
+          }
+        },
+        "required": [
+          "month",
+          "available",
+          "searches"
+        ],
+        "title": "SearchVolumeCellOut",
         "type": "object"
       },
       "SeatOut": {
@@ -21212,6 +25314,34 @@
           "as_of"
         ],
         "title": "SnapshotRequest",
+        "type": "object"
+      },
+      "StatsHealthOut": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/HealthIssueOut"
+            },
+            "title": "Issues",
+            "type": "array"
+          }
+        },
+        "required": [
+          "day",
+          "issues",
+          "as_of"
+        ],
+        "title": "StatsHealthOut",
         "type": "object"
       },
       "StudentMove": {
@@ -22746,9 +26876,26 @@
             "title": "Is Active",
             "type": "boolean"
           },
+          "last_login_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Login At"
+          },
           "line_linked": {
             "title": "Line Linked",
             "type": "boolean"
+          },
+          "passkey_count": {
+            "default": 0,
+            "title": "Passkey Count",
+            "type": "integer"
           },
           "role": {
             "$ref": "#/components/schemas/Role"
@@ -23532,6 +27679,51 @@
         "title": "VisitHistoryOut",
         "type": "object"
       },
+      "VisitLineNotifyOut": {
+        "description": "這筆預約已經綁了 LINE 通知（2026-11-28：在 LINE App 裡預約時送單當下就綁）。",
+        "properties": {
+          "account_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Name"
+          },
+          "add_friend_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Add Friend Url"
+          },
+          "friend": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Friend"
+          },
+          "linked": {
+            "default": true,
+            "title": "Linked",
+            "type": "boolean"
+          }
+        },
+        "title": "VisitLineNotifyOut",
+        "type": "object"
+      },
       "VisitRequestCancelRequest": {
         "properties": {
           "reason": {
@@ -23645,6 +27837,18 @@
               }
             ],
             "title": "Expected Start"
+          },
+          "line_id_token": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line Id Token"
           },
           "parent_name": {
             "maxLength": 64,
@@ -24034,6 +28238,18 @@
               }
             ],
             "title": "Last Touch Source"
+          },
+          "parent_attendance_confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Attendance Confirmed At"
           },
           "parent_name": {
             "title": "Parent Name",
@@ -24540,6 +28756,18 @@
             ],
             "title": "Last Touch Source"
           },
+          "parent_attendance_confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Attendance Confirmed At"
+          },
           "parent_change_deadline_hours": {
             "title": "Parent Change Deadline Hours",
             "type": "integer"
@@ -24776,6 +29004,18 @@
             ],
             "title": "Expected Start"
           },
+          "meta_lead_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta Lead Id"
+          },
           "note": {
             "anyOf": [
               {
@@ -24903,6 +29143,16 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "line_notify": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VisitLineNotifyOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "manage_path": {
             "anyOf": [
@@ -25437,6 +29687,84 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/website/v1/admin/admissions/ad-conversions": {
+      "get": {
+        "description": "回傳廣告平台的狀態（2026-11-19 docs/specs/2026-11-19-cookie-stats-design.md §8）：近 N 天排入的工作依平台 ×\n事件 × 狀態計數、最近一次送出與最近的問題，以及同期官網預約帶到各平台識別碼的件數。只讀、校區範圍內的案件。",
+        "operationId": "get_ad_conversion_status_api_website_v1_admin_admissions_ad_conversions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 365,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-csrf-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_admin_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdConversionStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Ad Conversion Status",
+        "tags": [
+          "admissions"
+        ]
+      }
+    },
     "/api/website/v1/admin/admissions/ad-roi": {
       "get": {
         "description": "各廣告平台的花費對照預約、到場、預繳（docs/specs/2026-11-16-ad-roi-design.md §7）。\n只讀，不寫稽核；先查完資料庫再放掉交易，才向 GA4 要花費（可能等數十秒）。",
@@ -28203,6 +32531,138 @@
           }
         },
         "summary": "Get Admissions Journey",
+        "tags": [
+          "admissions"
+        ]
+      }
+    },
+    "/api/website/v1/admin/admissions/meta-campaigns": {
+      "get": {
+        "description": "Meta 各行銷活動整檔的花費、曝光、名單，與後台自己的轉案件、到場、預繳。只讀，不寫稽核。",
+        "operationId": "list_meta_campaigns_api_website_v1_admin_admissions_meta_campaigns_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-csrf-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_admin_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetaCampaignsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Meta Campaigns",
+        "tags": [
+          "admissions"
+        ]
+      }
+    },
+    "/api/website/v1/admin/admissions/meta-campaigns/sync": {
+      "post": {
+        "description": "立即向 Meta 重抓一次（不等每小時的自動同步）。失敗寫在回應的 accounts[].last_error，不回錯誤碼。",
+        "operationId": "sync_meta_campaigns_api_website_v1_admin_admissions_meta_campaigns_sync_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-csrf-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_admin_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetaCampaignsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sync Meta Campaigns",
         "tags": [
           "admissions"
         ]
@@ -32220,6 +36680,160 @@
         ]
       }
     },
+    "/api/website/v1/admin/analytics/contact-hours": {
+      "get": {
+        "operationId": "get_contact_hours_api_website_v1_admin_analytics_contact_hours_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 28,
+              "maximum": 90,
+              "minimum": 7,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-csrf-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_admin_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactHoursOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Contact Hours",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
+    "/api/website/v1/admin/analytics/crawlers": {
+      "get": {
+        "operationId": "get_crawlers_api_website_v1_admin_analytics_crawlers_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 28,
+              "maximum": 90,
+              "minimum": 7,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-csrf-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_admin_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrawlerSummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Crawlers",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
     "/api/website/v1/admin/analytics/engagement": {
       "get": {
         "operationId": "get_engagement_api_website_v1_admin_analytics_engagement_get",
@@ -32538,6 +37152,213 @@
           }
         },
         "summary": "Get Analytics Funnel",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
+    "/api/website/v1/admin/analytics/health": {
+      "get": {
+        "operationId": "get_stats_health_api_website_v1_admin_analytics_health_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-csrf-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_admin_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatsHealthOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Stats Health",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
+    "/api/website/v1/admin/analytics/monthly": {
+      "get": {
+        "operationId": "get_monthly_api_website_v1_admin_analytics_monthly_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-csrf-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_admin_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonthlySummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Monthly",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
+    "/api/website/v1/admin/analytics/not-found": {
+      "get": {
+        "operationId": "get_not_found_api_website_v1_admin_analytics_not_found_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 28,
+              "maximum": 90,
+              "minimum": 7,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-csrf-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_admin_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundSummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Not Found",
         "tags": [
           "operations"
         ]
@@ -33175,6 +37996,72 @@
         "summary": "Get Booking Readiness",
         "tags": [
           "booking"
+        ]
+      }
+    },
+    "/api/website/v1/admin/business-profile": {
+      "get": {
+        "description": "Google 商家檔案：各地點按月的曝光、電話、路線、網站點擊、訊息，與最近一個整月的前 25 個搜尋字詞。\n不隨成效統計的期間變動；資料由背景每天同步一次。",
+        "operationId": "get_business_profile_api_website_v1_admin_business_profile_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-csrf-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_admin_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusinessProfileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Business Profile",
+        "tags": [
+          "insights"
         ]
       }
     },
@@ -36058,6 +40945,319 @@
         ]
       }
     },
+    "/api/website/v1/admin/line-insights/demographics": {
+      "get": {
+        "description": "各官方帳號好友的性別、年齡、地區、加好友多久（2026-11-28）。LINE 的估計值，約晚 3 天，好友不到 20 位時沒有資料。",
+        "operationId": "get_line_demographics_api_website_v1_admin_line_insights_demographics_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-csrf-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_admin_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineDemographicsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Line Demographics",
+        "tags": [
+          "insights"
+        ]
+      }
+    },
+    "/api/website/v1/admin/line/accounts/{account_key}/rich-menu": {
+      "put": {
+        "description": "替這個官方帳號建立、重建或停用程式管理的圖文選單。重送同一個模式＝照現在的內容重建（校區改了電話或地址之後用）。",
+        "operationId": "update_line_rich_menu_api_website_v1_admin_line_accounts__account_key__rich_menu_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_key",
+            "required": true,
+            "schema": {
+              "title": "Account Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-csrf-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_admin_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Admin Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LineRichMenuUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineSettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Line Rich Menu",
+        "tags": [
+          "line"
+        ]
+      }
+    },
+    "/api/website/v1/admin/line/accounts/{account_key}/rich-menu/insight": {
+      "get": {
+        "description": "各版選單近 N 天顯示幾次、每一格被點幾次（LINE 的統計，隔天才有；點的人不到 20 位時沒有數字）。",
+        "operationId": "get_line_rich_menu_insight_api_website_v1_admin_line_accounts__account_key__rich_menu_insight_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_key",
+            "required": true,
+            "schema": {
+              "title": "Account Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 28,
+              "maximum": 90,
+              "minimum": 7,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-csrf-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_admin_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineRichMenuInsightOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Line Rich Menu Insight",
+        "tags": [
+          "line"
+        ]
+      }
+    },
+    "/api/website/v1/admin/line/accounts/{account_key}/webhook-check": {
+      "post": {
+        "description": "先查 LINE 後台填的 webhook，查到才請 LINE 對那個網址送一個空事件。不改任何設定、不寫稽核。",
+        "operationId": "check_line_webhook_api_website_v1_admin_line_accounts__account_key__webhook_check_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_key",
+            "required": true,
+            "schema": {
+              "title": "Account Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-csrf-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_admin_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineWebhookCheckOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Line Webhook",
+        "tags": [
+          "line"
+        ]
+      }
+    },
     "/api/website/v1/admin/line/campus-targets/{campus_key}": {
       "put": {
         "operationId": "update_line_campus_target_api_website_v1_admin_line_campus_targets__campus_key__put",
@@ -36295,9 +41495,84 @@
         ]
       }
     },
+    "/api/website/v1/admin/line/groups/{target_id}/members": {
+      "get": {
+        "description": "群組（或多人聊天室）裡有誰：人數與顯示名稱。即時向 LINE 查（main 帳號），每個群組快取 10 分鐘，\n不存資料庫、不回 userId。名單只有認證／進階帳號查得到，其他帳號只回人數。",
+        "operationId": "get_line_group_members_api_website_v1_admin_line_groups__target_id__members_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "target_id",
+            "required": true,
+            "schema": {
+              "title": "Target Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-csrf-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_admin_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineGroupMembersOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Line Group Members",
+        "tags": [
+          "line"
+        ]
+      }
+    },
     "/api/website/v1/admin/line/parent-accounts/{campus_key}": {
       "put": {
-        "description": "選這校的家長 LINE 通知用哪個官方帳號（None＝關閉）。只能選設好金鑰的帳號；\nmain 以外只能選這校自己的帳號（別校的帳號不能拿來發這校的通知）。\n關閉或換帳號時，已綁定的家長之後不再收到 LINE（綁在舊帳號上的 userId 換了帳號也推不到）。",
+        "description": "選這校的家長 LINE 通知用哪個官方帳號（None＝關閉）。只能選設好金鑰的帳號；\nmain、hq（總部帳號）以外只能選這校自己的帳號（別校的帳號不能拿來發這校的通知）。\n關閉或換帳號時，已綁定的家長之後不再收到 LINE（綁在舊帳號上的 userId 換了帳號也推不到）。\npnp_enabled（2026-11-25）：沒留 Email、也沒綁 LINE 的家長改用通知型訊息送；選的帳號要 LINE 已開通。",
         "operationId": "update_line_parent_account_api_website_v1_admin_line_parent_accounts__campus_key__put",
         "parameters": [
           {
@@ -36487,6 +41762,25 @@
               ],
               "description": "檔名、圖片說明、內部備註或標籤片段",
               "title": "Q"
+            }
+          },
+          {
+            "description": "和 q 一起用：名稱含搜尋字的內容種類代號（逗號分隔，後台依中文名稱換算），用在這些內容最新一版的素材也算符合；沒有 q 時不作用",
+            "in": "query",
+            "name": "q_used_in",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "和 q 一起用：名稱含搜尋字的內容種類代號（逗號分隔，後台依中文名稱換算），用在這些內容最新一版的素材也算符合；沒有 q 時不作用",
+              "title": "Q Used In"
             }
           },
           {
@@ -37732,6 +43026,391 @@
         ]
       }
     },
+    "/api/website/v1/admin/meta-leads": {
+      "get": {
+        "description": "這校的名單（新的：舊到新；處理過的：新到舊，最多 200 筆）與拉取狀態。",
+        "operationId": "list_meta_leads_api_website_v1_admin_meta_leads_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "campus_key",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "minLength": 1,
+              "title": "Campus Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "new",
+              "enum": [
+                "new",
+                "converted",
+                "dismissed"
+              ],
+              "title": "Status",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-csrf-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_admin_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetaLeadListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Meta Leads",
+        "tags": [
+          "meta-leads"
+        ]
+      }
+    },
+    "/api/website/v1/admin/meta-leads/pending": {
+      "get": {
+        "description": "看得到的各校還有幾筆新名單（側欄提示用）。",
+        "operationId": "pending_meta_leads_api_website_v1_admin_meta_leads_pending_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-csrf-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_admin_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetaLeadPendingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pending Meta Leads",
+        "tags": [
+          "meta-leads"
+        ]
+      }
+    },
+    "/api/website/v1/admin/meta-leads/sync": {
+      "post": {
+        "description": "立即拉這一校（不等每分鐘的自動拉取）。失敗寫在回應的 sync.last_error，不回錯誤碼。",
+        "operationId": "sync_meta_leads_api_website_v1_admin_meta_leads_sync_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-csrf-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_admin_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Admin Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MetaLeadSyncIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetaLeadListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sync Meta Leads",
+        "tags": [
+          "meta-leads"
+        ]
+      }
+    },
+    "/api/website/v1/admin/meta-leads/{lead_id}/dismiss": {
+      "post": {
+        "description": "不轉成案件（例如打不通、重複、只是問問），收到「略過」；隨時可以放回。",
+        "operationId": "dismiss_meta_lead_api_website_v1_admin_meta_leads__lead_id__dismiss_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lead_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Lead Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-csrf-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_admin_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetaLeadOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dismiss Meta Lead",
+        "tags": [
+          "meta-leads"
+        ]
+      }
+    },
+    "/api/website/v1/admin/meta-leads/{lead_id}/restore": {
+      "post": {
+        "operationId": "restore_meta_lead_api_website_v1_admin_meta_leads__lead_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lead_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Lead Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-csrf-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_admin_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetaLeadOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Meta Lead",
+        "tags": [
+          "meta-leads"
+        ]
+      }
+    },
     "/api/website/v1/admin/my-notifications": {
       "get": {
         "description": "給目前登入者自己的通知，新的在前。每個登入者都能看自己的，不需要案件權限。",
@@ -37944,7 +43623,7 @@
     },
     "/api/website/v1/admin/notification-outbox": {
       "get": {
-        "description": "寄送失敗（已達自動重試上限）的通知，最新的在前，最多 200 則；total 是\n全部的則數，超過 200 則時後台提示重新寄送後再按一次。沒指定校區時列出你\n負責的所有校區。",
+        "description": "寄送失敗（自動重試 5 次仍沒送出；status 是 pending 的還會自動再試）的通知，最新的在前，最多 200 則；total 是\n全部的則數，超過 200 則時後台提示重新寄送後再按一次。沒指定校區時列出你\n負責的所有校區。",
         "operationId": "list_failed_notifications_api_website_v1_admin_notification_outbox_get",
         "parameters": [
           {
@@ -38563,6 +44242,76 @@
         "summary": "Mark Notification Read",
         "tags": [
           "notifications"
+        ]
+      }
+    },
+    "/api/website/v1/admin/permission-table": {
+      "get": {
+        "description": "各角色有哪些權限、哪幾項要逐人授權。使用者頁的對照表與調整角色時的預覽用；只讀，不寫稽核。",
+        "operationId": "get_permission_table_api_website_v1_admin_permission_table_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-csrf-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_admin_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PermissionRowOut"
+                  },
+                  "title": "Response Get Permission Table Api Website V1 Admin Permission Table Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Permission Table",
+        "tags": [
+          "auth"
         ]
       }
     },
@@ -39453,6 +45202,217 @@
         "summary": "Retention Run",
         "tags": [
           "operations"
+        ]
+      }
+    },
+    "/api/website/v1/admin/search-demand": {
+      "get": {
+        "description": "搜尋需求：後台維護的關鍵字在高雄市與五校所在區最近 12 個整月的 Google 搜尋量。沒設定 Keyword Planner 時照樣列出\n關鍵字（可以先加好），數字都是空的。",
+        "operationId": "get_search_demand_api_website_v1_admin_search_demand_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-csrf-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_admin_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchDemandOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Search Demand",
+        "tags": [
+          "insights"
+        ]
+      }
+    },
+    "/api/website/v1/admin/search-demand/keywords": {
+      "post": {
+        "description": "新增一個關鍵字（最多 50 個、不分大小寫不能重複）。下一輪背景同步（一小時內）就會抓它的搜尋量。",
+        "operationId": "create_search_keyword_api_website_v1_admin_search_demand_keywords_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-csrf-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_admin_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Admin Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchKeywordIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchKeywordOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Search Keyword",
+        "tags": [
+          "insights"
+        ]
+      }
+    },
+    "/api/website/v1/admin/search-demand/keywords/{keyword_id}": {
+      "delete": {
+        "description": "刪掉關鍵字與它存過的搜尋量。",
+        "operationId": "delete_search_keyword_api_website_v1_admin_search_demand_keywords__keyword_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "keyword_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Keyword Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-csrf-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_admin_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Search Keyword",
+        "tags": [
+          "insights"
         ]
       }
     },
@@ -43890,6 +49850,7 @@
     },
     "/api/website/v1/auth/google/login": {
       "get": {
+        "description": "remember＝登入頁勾了「記住這台裝置」，放進簽章過的握手，callback 照著建 30 天的 session。",
         "operationId": "google_login_api_website_v1_auth_google_login_get",
         "parameters": [
           {
@@ -43906,6 +49867,16 @@
                 }
               ],
               "title": "Redirect"
+            }
+          },
+          {
+            "in": "query",
+            "name": "remember",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Remember",
+              "type": "boolean"
             }
           }
         ],
@@ -44102,6 +50073,7 @@
     },
     "/api/website/v1/auth/line/login": {
       "get": {
+        "description": "remember＝登入頁勾了「記住這台裝置」，放進簽章過的握手，callback 照著建 30 天的 session。",
         "operationId": "line_login_api_website_v1_auth_line_login_get",
         "parameters": [
           {
@@ -44118,6 +50090,16 @@
                 }
               ],
               "title": "Redirect"
+            }
+          },
+          {
+            "in": "query",
+            "name": "remember",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Remember",
+              "type": "boolean"
             }
           }
         ],
@@ -44381,6 +50363,409 @@
         ]
       }
     },
+    "/api/website/v1/auth/passkeys": {
+      "get": {
+        "operationId": "list_passkeys_api_website_v1_auth_passkeys_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-csrf-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_admin_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PasskeyOut"
+                  },
+                  "title": "Response List Passkeys Api Website V1 Auth Passkeys Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Passkeys",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/website/v1/auth/passkeys/login/options": {
+      "post": {
+        "description": "開始登入：不指定帳號（allowCredentials 留空），由瀏覽器列出這台裝置上本站的 Passkey。",
+        "operationId": "login_options_api_website_v1_auth_passkeys_login_options_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PasskeyLoginOptionsRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyOptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Login Options",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/website/v1/auth/passkeys/login/verify": {
+      "post": {
+        "operationId": "login_verify_api_website_v1_auth_passkeys_login_verify_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyLoginVerify"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Login Verify",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/website/v1/auth/passkeys/register/options": {
+      "post": {
+        "description": "開始登記：回 WebAuthn 的建立參數。新增一條登入管道，要重新驗證（見 app/auth/reauth.py）。",
+        "operationId": "register_options_api_website_v1_auth_passkeys_register_options_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-csrf-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_admin_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Admin Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ReauthRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyOptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Register Options",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/website/v1/auth/passkeys/register/verify": {
+      "post": {
+        "operationId": "register_verify_api_website_v1_auth_passkeys_register_verify_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-csrf-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_admin_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Admin Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyRegisterVerify"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Register Verify",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/website/v1/auth/passkeys/{passkey_id}": {
+      "delete": {
+        "description": "刪掉自己的一組。要重新驗證；用那組登入的其他裝置一併登出（同解除 LINE），目前這個分頁保留。",
+        "operationId": "delete_passkey_api_website_v1_auth_passkeys__passkey_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "passkey_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Passkey Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-csrf-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_admin_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Admin Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ReauthRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Passkey",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/website/v1/auth/password-reset/complete": {
       "post": {
         "description": "用重設連結設定新密碼：連結標成已用、其他還有效的連結作廢、所有 session 登出、\n解除 LINE／Google 綁定、解除密碼登入暫停。不自動登入，前端導回登入頁。\n\n無效的 token 不跑 bcrypt；有效的先算好雜湊（約 250 ms）再上鎖，鎖住期間不做慢的事。\n鎖的順序跟寄連結一樣「帳號 → 連結」。等鎖期間連結可能被用掉或作廢，上鎖後再判斷一次。",
@@ -44499,6 +50884,98 @@
         "summary": "Health"
       }
     },
+    "/api/website/v1/integrations/ivy-management/leads": {
+      "get": {
+        "description": "一校的 lead 清單（官網預約＋沒有預約的招生訪視），游標分頁，取到 next_cursor 為 null 為止。",
+        "operationId": "list_leads_api_website_v1_integrations_ivy_management_leads_get",
+        "parameters": [
+          {
+            "description": "上一頁回傳的 next_cursor；不透明字串，不要自己組",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "上一頁回傳的 next_cursor；不透明字串，不要自己組",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "要拉哪一校的資料（義華 yihua、明華 minghua…）",
+            "in": "query",
+            "name": "campus_key",
+            "required": true,
+            "schema": {
+              "description": "要拉哪一校的資料（義華 yihua、明華 minghua…）",
+              "maxLength": 64,
+              "title": "Campus Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Ivy-Integration-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Ivy-Integration-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeadsPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Leads",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
     "/api/website/v1/public/analytics-events": {
       "post": {
         "operationId": "create_analytics_event_api_website_v1_public_analytics_events_post",
@@ -44604,6 +51081,40 @@
           }
         },
         "summary": "Record Client Error",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
+    "/api/website/v1/public/crawler-hits": {
+      "post": {
+        "operationId": "record_crawler_hits_api_website_v1_public_crawler_hits_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrawlerBatchIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Crawler Hits",
         "tags": [
           "operations"
         ]
@@ -44772,6 +51283,40 @@
         "summary": "Get Public Media Variant",
         "tags": [
           "media-public"
+        ]
+      }
+    },
+    "/api/website/v1/public/not-found": {
+      "post": {
+        "operationId": "record_not_found_api_website_v1_public_not_found_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotFoundIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Not Found",
+        "tags": [
+          "operations"
         ]
       }
     },
@@ -45506,6 +52051,22 @@
                 }
               ],
               "title": "X-Ivy-Parent"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_visit_remember",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Visit Remember"
             }
           }
         ],

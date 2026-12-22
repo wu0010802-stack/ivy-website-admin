@@ -61,7 +61,7 @@ onMounted(editor.load)
 
       <h3 id="section-about-hero" class="sub-title" data-section-anchor tabindex="-1">首屏</h3>
       <PageCopyField v-model="form.hero_title" label="首屏大標" hint="aboutPageTitle" title help="桌機每行超過約 7–10 字，官網會再自動折行，建議每行短一點。" />
-      <PageCopyField v-model="form.hero_lede" label="首屏介紹" hint="aboutPageLede" multiline help="介紹裡寫了創校年份；改下面沿革的年份時記得一起改。" />
+      <PageCopyField v-model="form.hero_lede" label="首屏介紹" hint="aboutPageLede" multiline />
       <PageCopyField v-model="form.hero_caption" label="首屏照片上的一句話" hint="aboutPageCaption" />
       <PagePhotoField
         v-model:photo="form.hero_photo"

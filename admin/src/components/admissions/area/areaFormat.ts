@@ -1,6 +1,6 @@
 import { NO_VALUE, formatRate } from '../../../admissions/statsFormat'
 import type {
-  AreaBabycare, AreaBabycareItem, AreaChange, AreaEnrolled, AreaOpportunity, AreaOpportunityMissing, AreaOpportunityRow, AreaPresale,
+  AdmissionsArea, AreaBabycare, AreaBabycareItem, AreaChange, AreaEnrolled, AreaOpportunity, AreaOpportunityMissing, AreaOpportunityRow, AreaPresale,
   AreaPresaleItem, AreaTrackingSince, AreaTrends, AreaTrendsSchool, AreaTrendsVillage, EnrolledGrade, KidsLevel,
   OpportunitySignal, VillageBoundaries, VisitGeo,
 } from '../../../api/types'
@@ -383,6 +383,97 @@ export function signedPercent(value: number): string {
   return `${value > 0 ? '+' : MINUS}${text}%`
 }
 
+// ---- 同比環比（2026-12-07）----
+
+type TrendsCompare = AreaTrendsVillage['compare']
+export type FlowCompare = TrendsCompare['births']
+
+/** 百分比只在基期夠大時寫（同「出生和前一年比」的門檻）：小數字的比例會亂跳。 */
+const COMPARE_MIN_BASE = 20
+
+/** 差多少：「+16（+5.3%）」「−3」「0」。基期不到 20、或明講不要（percent: false）時只寫差幾位。 */
+export function changeText(now: number, before: number, options: { percent?: boolean } = {}): string {
+  const diff = now - before
+  if (options.percent === false || diff === 0 || before < COMPARE_MIN_BASE) return signedCount(diff)
+  return `${signedCount(diff)}（${signedPercent((diff / before) * 100)}）`
+}
+
+/** 「比上月 −2」「和上月一樣」。 */
+const versus = (period: string, now: number, before: number, options: { percent?: boolean } = {}): string =>
+  now === before ? `和${period}一樣` : `比${period} ${changeText(now, before, options)}`
+
+/**
+ * 人數（2–5 歲、0–1 歲）的環比與同比，一句一行：「比上月 −2」「比去年同月 +16（+5.3%）」。
+ * 比上月只寫差幾位（一個月的變動很小，百分比沒有意思）；沒得比的那句不出現。
+ */
+export function stockCompareLines(now: number | null, monthAgo: number | null, yearAgo: number | null): string[] {
+  if (now === null) return []
+  return [
+    monthAgo === null ? '' : versus('上月', now, monthAgo, { percent: false }),
+    yearAgo === null ? '' : versus('去年同月', now, yearAgo),
+  ].filter(Boolean)
+}
+
+/** 近 3 個月和前 3 個月、去年同期比的那幾段（沒得比的不寫）。 */
+function recentParts(compare: FlowCompare, percent: boolean): string[] {
+  const { last_3m: last, prev_3m: prev, year_ago_3m: yearAgo } = compare
+  if (last === null) return []
+  return [
+    prev === null ? '' : versus('前 3 個月', last, prev, { percent }),
+    yearAgo === null ? '' : versus('去年同期', last, yearAgo, { percent }),
+  ].filter(Boolean)
+}
+
+/**
+ * 每月流量（出生、結婚、淨遷入；now12 是近 12 個月的合計）的同比與環比，一句一行：
+ * 「比前一年 −9（−20.0%）」「近 3 個月 8 位：比前 3 個月 −3・比去年同期 −4」。單一里的單月數字太小，環比看 3 個月。
+ * signed（淨遷入，有正有負）：數字帶正負號、不寫百分比。
+ */
+export function flowCompareLines(
+  now12: number | null, compare: FlowCompare, unit: string, options: { signed?: boolean } = {},
+): string[] {
+  const percent = !options.signed
+  const lines: string[] = []
+  if (now12 !== null && compare.prev_12m !== null) lines.push(versus('前一年', now12, compare.prev_12m, { percent }))
+  if (compare.last_3m !== null) {
+    const amount = options.signed ? signedCount(compare.last_3m) : formatCount(compare.last_3m)
+    const parts = recentParts(compare, percent)
+    lines.push(`近 3 個月 ${amount} ${unit}${parts.length ? `：${parts.join('・')}` : ''}`)
+  }
+  return lines
+}
+
+const taipeiYearMonth = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', timeZone: 'Asia/Taipei' })
+/** 多久內查過來源才敢說「還沒公布」（同步一天看一次；留一天餘裕）。 */
+const PERIOD_CHECK_FRESH_MS = 2 * 24 * 60 * 60 * 1000
+
+/**
+ * 區域分析頁首的資料期別：各里人口是戶政司的月資料（次月公布），不是打開頁面的時間。
+ * 「各里人口 115 年 11 月・最新一期」；上個月的還沒進來、兩天內查過來源：「…・11 月的還沒公布（12/07 查過）」；
+ * 更久沒查過只寫「…・上次查來源 11/20」。月份照台北時間算。
+ */
+export function populationPeriodText(
+  status: Pick<AdmissionsArea['data_status'], 'population_version' | 'population_checked_at'>,
+  now: Date = new Date(),
+): string {
+  const version = status.population_version
+  if (!version) return '各里人口尚未匯入'
+  const label = `各里人口 ${populationVersionLabel(version)}`
+  const parts = Object.fromEntries(taipeiYearMonth.formatToParts(now).map((part) => [part.type, part.value]))
+  // 上個月（民國）：資料要到次月才公布，所以最新可能有的就是上個月。
+  const index = (Number(parts.year) - 1911) * 12 + Number(parts.month) - 2
+  const monthLabel = (value: number): string => `${String(Math.floor(value / 12)).padStart(3, '0')}-${String((value % 12) + 1).padStart(2, '0')}`
+  if (version >= monthLabel(index)) return `${label}・最新一期`
+  const checked = status.population_checked_at ?? null
+  if (!checked) return label
+  const day = taipeiMonthDay(checked)
+  // 「還沒公布」只在剛查過、而且只差上個月那一期時說；落後更多（匯入舊檔、同步出過問題）不替來源下結論。
+  const fresh = now.getTime() - new Date(checked).getTime() <= PERIOD_CHECK_FRESH_MS
+  return fresh && version === monthLabel(index - 1)
+    ? `${label}・${(index % 12) + 1} 月的還沒公布（${day} 查過）`
+    : `${label}・上次查來源 ${day}`
+}
+
 /** 這一年淨增：「+139（+20.6%）」；一年前 1–4 歲是 0 只寫人數；算不出來寫「—」。 */
 export function kidsNetText(row: Pick<AreaTrendsVillage, 'kids_net' | 'kids_base'>): string {
   if (row.kids_net === null || row.kids_base === null) return NO_VALUE
@@ -616,6 +707,10 @@ export function trendsSummary(data: AreaTrends): TrendsSummary | null {
       lead += `；和一年前同一批孩子比，${net < 0 ? '淨減' : '淨增'} ${formatCount(Math.abs(net))} 位（${share}）`
     }
     kids.push(`${lead}。`)
+    // 同比環比（2026-12-07）：同一個年齡層的人數和上月、去年同月比。上一句比的是同一批孩子，兩個數字常常一正一負
+    // （出生變少、但有人搬進來），所以寫明這一句是「人數」。
+    const stock = stockCompareLines(baseline.children, baseline.compare.children_month_ago, baseline.compare.children_year_ago)
+    if (stock.length) kids.push(`2–5 歲的人數${stock.join('、')}。`)
   }
   if (baseline.births_12m !== null) {
     const partial = baseline.births_months < 12 ? `（有 ${baseline.births_months} 個月的資料）` : ''
@@ -625,6 +720,11 @@ export function trendsSummary(data: AreaTrends): TrendsSummary | null {
         ? ''
         : `，比前一年同期${change < 0 ? '少' : '多'} ${Math.abs(change).toFixed(1)}%（比 ${baseline.births_compared_months} 個月）`
     births.push(`近 12 個月出生 ${formatCount(baseline.births_12m)} 位${partial}${compare}。`)
+    const recent = baseline.compare.births
+    if (recent.last_3m !== null) {
+      const parts = recentParts(recent, true)
+      births.push(`近 3 個月出生 ${formatCount(recent.last_3m)} 位${parts.length ? `，${parts.join('、')}` : ''}。`)
+    }
   }
   if (baseline.migration_net_12m !== null) {
     const net = baseline.migration_net_12m

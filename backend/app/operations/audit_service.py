@@ -103,11 +103,13 @@ def _uuid_or_none(value: str) -> uuid.UUID | None:
 
 
 # 例行的登入登出：每人每天都有，操作紀錄頁可以勾選隱藏。登入失敗與帳號
-# 鎖定不算在內，那是要留意的事。
-ROUTINE_LOGIN_ACTIONS = ("user.login_password", "user.login_google", "user.login_line", "user.logout")
+# 鎖定不算在內，那是要留意的事。使用者清單的「最後登入」也看這份：新增登入方式要加進來
+# （2026-12-08：Passkey 漏了，只用指紋登入的人 90 天後被標成「超過 90 天沒登入」）。
+SUCCESSFUL_LOGIN_ACTIONS = ("user.login_password", "user.login_google", "user.login_line", "user.login_passkey")
+ROUTINE_LOGIN_ACTIONS = (*SUCCESSFUL_LOGIN_ACTIONS, "user.logout")
 
-# 只有 admissions.stats（總管理者）做得到的動作。這些紀錄帶校區，metadata 有在籍人數、
-# 歷年註冊學期、未預繳名單筆數；分校帳號用 booking.read 看自己校的操作紀錄時要排除，
+# 只有 admissions.stats（總管理者，或被授權的分校管理者）看得到的動作。這些紀錄帶校區，metadata 有在籍人數、
+# 歷年註冊學期、未預繳名單筆數；分校帳號用 audit.read 看自己校的操作紀錄時要排除，
 # 否則繞過 2026-10-16「招生統計只給總管理者」的裁定。
 STATS_ONLY_ACTIONS = (
     "enrolled_roster.import",
@@ -126,10 +128,14 @@ NOTIFICATION_SETTINGS_ACTIONS = ("line.campus_target.update",)
 # 照樣列出（看得到「LINE 群組標記了到場」），但 metadata 的群組 ID 與按的人的 LINE userId 同上只給
 # notifications.manage：回傳時拿掉（visible_metadata），搜尋時這幾種紀錄也只比對 LINE_GROUP_SEARCH_KEYS，
 # 分校帳號不能用搜尋猜群組 ID。
-LINE_GROUP_ACTIONS = ("line.group.visit_attend", "line.group.visit_no_show", "line.group.recruitment_field")
+LINE_GROUP_ACTIONS = (
+    "line.group.visit_attend", "line.group.visit_no_show", "line.group.recruitment_field",
+    # 2026-11-27：統計異常「知道了」（notifications/line_group_report_actions.py）。
+    "line.group.stats_health_mute",
+)
 LINE_GROUP_PRIVATE_KEYS = frozenset({"group_id", "line_user_id"})
-# 上面那幾種紀錄 metadata 其餘的鍵（line_group_actions 只寫這些）；新增鍵要一起加，否則分校帳號搜不到。
-LINE_GROUP_SEARCH_KEYS = ("from_status", "to_status", "field", "value")
+# 上面那幾種紀錄 metadata 其餘的鍵（line_group_actions、line_group_report_actions 只寫這些）；新增鍵要一起加，否則分校帳號搜不到。
+LINE_GROUP_SEARCH_KEYS = ("from_status", "to_status", "field", "value", "issues", "muted_until", "line_display_name")
 
 
 def visible_metadata(action: str, metadata: dict | None, *, show_line_ids: bool) -> dict:

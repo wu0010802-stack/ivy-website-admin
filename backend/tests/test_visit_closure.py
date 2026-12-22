@@ -270,6 +270,68 @@ async def test_notice_is_skipped_when_the_parent_already_moved(
     assert message.status == "skipped"
 
 
+async def _reopen(client, db_session, day) -> None:
+    """取消停課：刪掉那天的休假。"""
+    exception_id = await db_session.scalar(select(VisitException.id))
+    removed = await client.delete(f"{API}/admin/visit-schedule/yihua/exceptions/{exception_id}")
+    assert removed.status_code == 200, removed.text
+    db_session.expire_all()
+
+
+@pytest.mark.asyncio
+async def test_closing_again_after_the_notice_was_skipped_notifies_the_parent(
+    app, admin_client, public_client, db_session, recording_mail_adapter
+):
+    """2026-12-22：停課→通知還沒寄就取消停課（那封信略過）→同一天再停課。原本去重鍵還占著，家長收不到信，
+    停課視窗卻寫「之前寄過」。"""
+    _enable_smtp(app)
+    booked = await book_slot(admin_client, public_client, days_ahead=3)
+    await _close(admin_client, booked["slot_date"])
+    await _reopen(admin_client, db_session, booked["slot_date"])
+    await _run_outbox(db_session, app, recording_mail_adapter)
+    db_session.expire_all()
+    (skipped,) = await _day_closed_messages(db_session)
+    assert skipped.status == "skipped"
+    assert not [m for m in recording_mail_adapter.sent if "停課" in m["subject"]]
+    first_created_at = skipped.created_at
+
+    preview = (await _close(admin_client, booked["slot_date"], dry_run=True)).json()["campuses"][0]
+    assert (preview["notified"], preview["already_notified"]) == (1, 0)
+    closed = (await _close(admin_client, booked["slot_date"], reason="颱風又來了")).json()["campuses"][0]
+    assert (closed["notified"], closed["already_notified"]) == (1, 0)
+
+    db_session.expire_all()
+    (message,) = await _day_closed_messages(db_session)  # 沿用同一列，不會多一封
+    assert (message.status, message.attempts, message.payload["reason"]) == ("pending", 0, "颱風又來了")
+    assert message.created_at > first_created_at
+    await _run_outbox(db_session, app, recording_mail_adapter)
+    (mail,) = [m for m in recording_mail_adapter.sent if "停課" in m["subject"]]
+    assert "颱風又來了" in mail["body"]
+
+    # 已經寄出之後再按一次，照舊不重寄。
+    again = (await _close(admin_client, booked["slot_date"])).json()["campuses"][0]
+    assert (again["notified"], again["already_notified"]) == (0, 1)
+
+
+@pytest.mark.asyncio
+async def test_closing_again_requeues_a_notice_that_failed(app, admin_client, public_client, db_session):
+    """寄送失敗（重試滿次數）的停課通知：再按一次停課會重新排入，不算「之前寄過」。"""
+    _enable_smtp(app)
+    booked = await book_slot(admin_client, public_client, days_ahead=3)
+    await _close(admin_client, booked["slot_date"])
+    db_session.expire_all()
+    (message,) = await _day_closed_messages(db_session)
+    message.status, message.attempts, message.error_code = "failed", 5, "SMTP_ERROR"
+    await db_session.commit()
+
+    again = (await _close(admin_client, booked["slot_date"])).json()["campuses"][0]
+
+    assert (again["notified"], again["already_notified"]) == (1, 0)
+    db_session.expire_all()
+    (message,) = await _day_closed_messages(db_session)
+    assert (message.status, message.attempts, message.error_code) == ("pending", 0, None)
+
+
 @pytest.mark.asyncio
 async def test_manually_stopped_slot_on_a_day_off_needs_attention(admin_client, public_client, db_session):
     """先「停止申請」（已約的照常參觀），之後那天整天休假：已約的家長一樣不能來。"""

@@ -18,6 +18,7 @@
 - [編班的幼生](#roster_student)：4 個狀態
 - [廣告轉換回傳](#ad_conversion_job)：4 個狀態
 - [粉專貼文收件匣](#facebook_page_post)：3 個狀態
+- [廣告名單收件匣](#meta_lead)：3 個狀態
 
 由欄位推導的：
 
@@ -67,33 +68,37 @@ stateDiagram-v2
 - 實體：`backend/app/booking/models.py` 的 `OutboxMessage`，狀態欄位：`status`
 - 狀態：`pending` 待寄送、`leased` 寄送中、`sent` 已寄出、`failed` 寄送失敗、`skipped` 已略過
 - 可以寫這個狀態的檔案：`backend/app/booking/outbox.py`、`backend/app/notifications/reminders.py`、`backend/app/workers/lease_service.py`
-- 終態（進去就不再變）：`sent`、`skipped`
+- 終態（進去就不再變）：`sent`
 
 ```mermaid
 stateDiagram-v2
     [*] --> pending
+    skipped --> pending
+    failed --> pending
     pending --> leased
+    pending --> skipped
     leased --> sent
     leased --> pending
     leased --> failed
     leased --> skipped
-    failed --> pending
     sent --> [*]
-    skipped --> [*]
 ```
 
 | 從 | 到 | 寫入的函式 | 條件 | 連帶做的事 |
 |---|---|---|---|---|
 | （建立） | `pending` | `backend/app/booking/outbox.py` 的 `enqueue_outbox` | 給園方的通知 | — |
-| （建立） | `pending` | `backend/app/booking/outbox.py` 的 `enqueue_parent_email` | 給家長的信；沒留 Email 不排 | — |
+| （建立） | `pending` | `backend/app/booking/outbox.py` 的 `enqueue_parent_email` | 給家長的信；沒 Email、沒綁 LINE、這校也沒開通知型訊息才不排 | — |
 | （建立） | `pending` | `backend/app/booking/outbox.py` 的 `enqueue_day_closed_email` | 休假日通知，同一天同一案只排一次 | — |
+| `skipped` | `pending` | `backend/app/booking/outbox.py` 的 `enqueue_day_closed_email` | 取消停課後同一天再停課：家長沒收到過，重新排入 | — |
+| `failed` | `pending` | `backend/app/booking/outbox.py` 的 `enqueue_day_closed_email` | 同一天再按一次停課：上次寄送失敗，重新排入 | — |
 | （建立） | `pending` | `backend/app/notifications/reminders.py` 的 `_enqueue` | 定期工作排的提醒 | — |
 | `pending` | `leased` | `backend/app/workers/lease_service.py` 的 `claim_next` | next_attempt_at 已到；租約過期的 leased 也會被重新認領 | — |
+| `pending` | `skipped` | `backend/app/booking/outbox.py` 的 `_supersede` | 給家長的變更信試寄失敗、還在等重試時又有新的變更：作廢，另排一封馬上寄 | — |
 | `leased` | `sent` | `backend/app/workers/lease_service.py` 的 `ack` | — | — |
-| `leased` | `pending` | `backend/app/workers/lease_service.py` 的 `fail` | 未達重試上限：退避 10/30/60/300/900 秒 | — |
-| `leased` | `failed` | `backend/app/workers/lease_service.py` 的 `fail` | 重試滿 MAX_ATTEMPTS 次 | — |
+| `leased` | `pending` | `backend/app/workers/lease_service.py` 的 `fail` | 未達重試上限：間隔從 10 秒逐次拉長到 30 分鐘 | — |
+| `leased` | `failed` | `backend/app/workers/lease_service.py` 的 `fail` | 拒收、金鑰失效重試滿 5 次（約 8 分鐘）；服務掛掉、連不上、當日額度用完滿 25 次（約 10 小時） | — |
 | `leased` | `skipped` | `backend/app/workers/lease_service.py` 的 `skip` | 寄送當下已不適用（改期、取消、已處理） | — |
-| `failed` | `pending` | `backend/app/workers/lease_service.py` 的 `requeue` | 後台手動重新排入；呼叫端先確認是 failed | 重試次數歸零；已送達的管道記在 notification_deliveries，重送時略過 |
+| `failed` | `pending` | `backend/app/workers/lease_service.py` 的 `requeue` | 後台手動重新排入；呼叫端先確認是 failed，或試過 5 次還在自動重試的 pending | 重試次數歸零；已送達的管道記在 notification_deliveries，重送時略過 |
 
 status 欄位沒有資料庫 CHECK，值域只靠 OutboxStatus。案件結案後排隊中的通知不會被取消，而是寄送時由 app/notifications/service.py 依案件狀態決定寄或略過。
 
@@ -349,6 +354,35 @@ stateDiagram-v2
 | `dismissed` | `new` | `backend/app/facebook/routes.py` 的 `restore_facebook_post` | — | — |
 | `new` | `imported` | `backend/app/facebook/routes.py` 的 `import_facebook_post` | 貼文要有照片 | — |
 | `dismissed` | `imported` | `backend/app/facebook/routes.py` 的 `import_facebook_post` | 貼文要有照片 | — |
+
+<a id="meta_lead"></a>
+
+## 廣告名單收件匣（`meta_lead`）
+
+- 實體：`backend/app/meta_leads/models.py` 的 `MetaLead`，狀態欄位：`status`
+- 狀態：`new` 未處理、`converted` 已轉成案件、`dismissed` 已略過
+- 可以寫這個狀態的檔案：`backend/app/meta_leads/service.py`
+- 終態（進去就不再變）：`converted`
+
+```mermaid
+stateDiagram-v2
+    [*] --> new
+    new --> dismissed
+    dismissed --> new
+    new --> converted
+    dismissed --> converted
+    converted --> [*]
+```
+
+| 從 | 到 | 寫入的函式 | 條件 | 連帶做的事 |
+|---|---|---|---|---|
+| （建立） | `new` | `backend/app/meta_leads/sync.py` 的 `_write_leads` | 同步只新增名單，同一筆名單再讀到就略過 | — |
+| `new` | `dismissed` | `backend/app/meta_leads/service.py` 的 `dismiss` | — | — |
+| `dismissed` | `new` | `backend/app/meta_leads/service.py` 的 `restore` | — | — |
+| `new` | `converted` | `backend/app/meta_leads/service.py` 的 `mark_converted` | 後台補登成功（同一個交易，名單與案件同一校） | 記案件 id；清掉名單上的姓名、電話、作答 |
+| `dismissed` | `converted` | `backend/app/meta_leads/service.py` 的 `mark_converted` | 後台補登成功（同一個交易，名單與案件同一校） | 記案件 id；清掉名單上的姓名、電話、作答 |
+
+規格 6.2 不得自動建案：名單只在人員按「轉成參觀案件」、補登成功後才變成案件。沒轉成案件的名單收到 WEBSITE_META_LEADS_RETENTION_DAYS 天後由 maintenance 刪除（不是狀態轉移）。
 
 <a id="parent_access"></a>
 

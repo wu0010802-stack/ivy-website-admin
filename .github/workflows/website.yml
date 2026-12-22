@@ -76,6 +76,11 @@ jobs:
     # postgres service，TRUNCATE 不互相干擾）：10-05 前三次 main 的 pytest 是 10.6–18.7 分鐘，
     # 是整條部署的關鍵路徑。只需要跑一次的檢查（套件漏洞、schema guard、契約、部署腳本）放在第 1 組。
     # 新增很多測試後用 `pytest --store-durations` 重產 .test_durations，分組才會平均；沒更新也能跑。
+    # 2026-12-21：分組改用 least_duration。預設的 duration_based_chunks 照收集順序切連續三段，各組
+    # 測試數差很多（12-16 main：2610／1537／2177 個，pytest 474／274／325 秒）；CI 上每個測試的固定
+    # 成本（建連線、TRUNCATE）占大宗，時間幾乎跟測試數成正比（每個約 0.15–0.18 秒），第 1 組又是
+    # 部署前要等的最長一段。least_duration 把測試依耗時分散到三組（組內仍照收集順序跑），
+    # 用重產的耗時檔算出來是 2117／2118／2122 個、本機各約 321 秒。
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -146,11 +151,17 @@ jobs:
       # 執行期相依套件的已知漏洞（PyPI／OSV 公告，稽核 pillow-outdated-native-decoder-memcorrupt
       # 的後續）：Pillow 這類原生解碼器一有新公告就在這裡擋下部署。確定不影響、又還沒有
       # 修正版時，才加 --ignore-vuln <ID> 並在這裡註明原因。開發用套件（pytest 等）不檢查。
+      # 放行比照 npm 的清單（deploy/npm-audit-allowlist.json）：最多 90 天，到期就會失敗，重新評估或升級後再改。
+      # - CVE-2026-137940（GHSA-rr9w-vmjp-9cg9，Pillow 13.0.0，12-22 時沒有修正版）：ImageMath 對 32 位元整數影像
+      #   除以或取餘 -1 會當掉。後端沒有用 ImageMath（載入全部模組後 PIL.ImageMath 沒被載入），解碼也只開
+      #   JPEG、PNG、WebP，讀不進觸發用的 TIFF。之後若要用 ImageMath，先拿掉這一條。
       - name: Audit runtime Python dependencies
         if: matrix.group == 1
         run: |
           uv export --frozen --no-dev --no-emit-project --format requirements-txt -o "$RUNNER_TEMP/requirements.txt"
-          uvx pip-audit@2.10.1 --disable-pip -r "$RUNNER_TEMP/requirements.txt"
+          ignore=()
+          if [[ "$(date -u +%F)" < "2027-03-22" ]]; then ignore+=(--ignore-vuln CVE-2026-137940); fi
+          uvx pip-audit@2.10.1 --disable-pip -r "$RUNNER_TEMP/requirements.txt" "${ignore[@]}"
         working-directory: backend
       - name: Migrate disposable CI database
         run: uv run --frozen alembic upgrade head
@@ -161,7 +172,7 @@ jobs:
           WEBSITE_TEST_DATABASE_URL: postgresql+asyncpg://localhost/ivy_website_test
           WEBSITE_SESSION_SECRET: ci-only-session-secret-not-for-production
       # 測試自己建立 Settings，不能注入 WEBSITE_* 來掩蓋缺少設定的情境。
-      - run: uv run --frozen pytest -q --splits 3 --group ${{ matrix.group }}
+      - run: uv run --frozen pytest -q --splits 3 --group ${{ matrix.group }} --splitting-algorithm least_duration
         working-directory: backend
       - name: Check production schema guard against migrated CI database
         if: matrix.group == 1
@@ -261,7 +272,15 @@ jobs:
         run: google-chrome --version
       - name: Build admin into web, then web (same as deploy/web.Dockerfile)
         run: npm run e2e:build
+      # 正式版 hydrate 比 dev 快；WebKit 可能在程式還原後才做原生 hash 定位。
+      - name: Install WebKit for production environment-page checks
+        if: success() || failure()
+        run: npx playwright install --with-deps webkit
+      - name: Run environment-page Playwright with production WebKit
+        if: success() || failure()
+        run: E2E_ENVIRONMENT_BUILD=1 npm run test:e2e:environment -- --project=desktop-webkit --project=mobile-webkit
       - name: Run Playwright against the full stack
+        if: success() || failure()
         run: npm run test:e2e:stack
       # 公開站四視口（tests/e2e）：同一份 build，另起自己的 API 與測試庫（tests/e2e/e2e-env.ts）。
       # stack 紅了也照跑，兩組結果都看得到。
@@ -278,6 +297,7 @@ jobs:
             playwright-report/e2e
             test-results/stack
             test-results/e2e
+            test-results/environment-build
             output/e2e-stack/api-prepare.log
             output/e2e-public/api-prepare.log
           retention-days: 7

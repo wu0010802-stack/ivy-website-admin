@@ -88,7 +88,7 @@ export function heartsGeometry(W: number, H: number, count = 5): HeartsGeometry 
   return { W, H, count, cy, s, small, kmax, yEnd, ny }
 }
 /** p（0→1）時的樣子：名稱還要往上移幾成（names）、每顆蓋子的位置與大小、照片的 clip-path（完成時是 none） */
-export function heartsFrame(g: HeartsGeometry, p: number): { names: number; lids: { x: number; y: number; k: number }[]; clip: string } {
+export function heartsFrame(g: HeartsGeometry, p: number): { names: number; lids: { x: number; y: number; k: number }[]; clip: string; tint: number } {
   // 名稱與愛心蓋子先一起落到照片下方（蓋子縮成小愛心停在名稱上面），心形窗再一起長大、連成整張照片
   const fall = easeOut(clamp((p - 0.02) / 0.4))
   const lids: { x: number; y: number; k: number }[] = []
@@ -99,7 +99,9 @@ export function heartsFrame(g: HeartsGeometry, p: number): { names: number; lids
     const k = lerp(0.96, g.kmax, easeInOut(clamp((p - 0.1 - 0.02 * i) / 0.8)))
     windows.push(heartPath(cx, g.cy * g.H, k * g.s))
   }
-  return { names: 1 - fall, lids, clip: p >= 0.999 ? 'none' : `path('${windows.join('')}')` }
+  // 色片（2026-11-20）：蓋子落下去時窗裡還是那顆心的顏色，五扇窗長大相連（p≈.3）前後才褪成照片
+  const tint = 1 - easeInOut(clamp((p - 0.16) / 0.3))
+  return { names: 1 - fall, lids, clip: p >= 0.999 ? 'none' : `path('${windows.join('')}')`, tint }
 }
 
 /** 六個空間舞台上，窗在 w×h 裡的六種形狀：[上、右、下、左的內縮, 四個圓角]（px），依序對到 inset(… round …) */
@@ -114,7 +116,8 @@ export function stopShapes(w: number, h: number): Record<string, StopShape> {
     circle: [(h - d) / 2, (w - d) / 2, (h - d) / 2, (w - d) / 2, d / 2, d / 2, d / 2, d / 2],
     arch: [0, (w - aw) / 2, 0, (w - aw) / 2, aw / 2, aw / 2, 22, 22],
     u: [0, (w - uw) / 2, 0, (w - uw) / 2, 22, 22, uw / 2, uw / 2],
-    dome: [(h - dh) / 2, 0, (h - dh) / 2, 0, w / 2, w / 2, 22, 22],
+    // 半圓貼著底（2026-11-20）：六個形狀的底邊都在同一條線上，換站時窗不會浮在半空
+    dome: [h - dh, 0, 0, 0, w / 2, w / 2, 22, 22],
     leaf: [0, 0, 0, 0, Math.min(h * 0.44, w * 0.4), 32, 32, 32]
   }
 }
@@ -301,6 +304,7 @@ export function createEnvironmentWindows(root: HTMLElement, options: Environment
       const at = frame.lids[i]
       if (at) lid.setAttribute('transform', `translate(${at.x.toFixed(1)} ${at.y.toFixed(1)}) scale(${at.k.toFixed(2)})`)
     })
+    style(hph, '--ht', frame.tint.toFixed(3))
     hph.style.clipPath = frame.clip
     hph.style.setProperty('-webkit-clip-path', frame.clip)
   }
@@ -314,7 +318,7 @@ export function createEnvironmentWindows(root: HTMLElement, options: Environment
   function heartsClear() {
     const { hearts, hph, hnames, lidsSvg } = el
     hearts?.classList.remove('is-armed')
-    if (hph) { hph.style.clipPath = ''; hph.style.removeProperty('-webkit-clip-path') }
+    if (hph) { hph.style.clipPath = ''; hph.style.removeProperty('-webkit-clip-path'); hph.style.removeProperty('--ht') }
     hnames?.style.removeProperty('--np'); hnames?.style.removeProperty('--ny')
     if (lidsSvg) { lidsSvg.style.height = ''; lidsSvg.removeAttribute('viewBox') }
     for (const lid of el.lids) lid.removeAttribute('transform')
@@ -492,18 +496,22 @@ export function createEnvironmentWindows(root: HTMLElement, options: Environment
     stopsTravel = Math.max(1, (el.stopsSec?.offsetHeight ?? 0) - (el.stopsStage?.offsetHeight ?? 0))
     heroLayout(); heartsLayout(); stopsLayout()
   }
-  /** 使用者正在看的那一塊（頂端在頁首以上、最靠下的一塊）與它現在的位置：換版面後把它放回原位 */
+  /** 使用者正在看的那一塊（頁首以下的畫面裡占最高的一塊）與它現在的位置：換版面後把它放回原位。
+   *  不能用「頂端越過頁首線的最後一塊」：剛捲進下一章、它的頂端還在線下幾 px 時會挑到上一塊，釘住版面讓上一塊長高後，
+   *  正在看的章節就被推走 750–945px（2026-12-22 真瀏覽器量到；2026-11-20 WebKit 的小數誤差是同一個原因）。 */
   function anchor(): { target: Element; top: number } | null {
     let found: { target: Element; top: number } | null = null
-    const edge = Math.max(HH, parseFloat(getComputedStyle(html).scrollPaddingTop) || 0) + 1
+    let most = 0
+    const edge = Math.max(HH, parseFloat(getComputedStyle(html).scrollPaddingTop) || 0)
     for (const target of $$(':scope > section, .renv-stops-sec')) {
-      const top = target.getBoundingClientRect().top
-      if (top <= edge) found = { target, top }
+      const { top, bottom } = target.getBoundingClientRect()
+      const seen = Math.min(bottom, innerHeight) - Math.max(top, edge)
+      if (seen > 0 && seen >= most) { most = seen; found = { target, top } }
     }
     return found && found.target !== el.hero ? found : null
   }
-  function landedOnHash(): boolean {
-    if (location.hash.length < 2) return false
+  /** 一般進站（不是重新整理、也不是整頁的上一頁／下一頁）：捲動位置沒有人會再還原。 */
+  function freshLoad(): boolean {
     const nav = performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined
     return nav?.type !== 'reload' && nav?.type !== 'back_forward'
   }
@@ -519,9 +527,10 @@ export function createEnvironmentWindows(root: HTMLElement, options: Environment
     const pin = fx && allowPin && mqPin.matches
     if (started && fx === FX && pin === PIN) return
     const first = !started
-    // 啟動時只有「帶著 #章節 進來」才補位置（瀏覽器已經跳到那一章，加了釘住的高度後要把它放回原位）；
+    // 啟動時：一般進站要補位置。帶著 #章節 進來時瀏覽器已經跳到那一章；沒帶的話，這支腳本晚到（慢網路）時訪客也可能已經往下捲，
+    // 加上釘住的高度會把正在看的章節推走 945–1695px（2026-12-22 正式站實測，CLS 0.57–1.0）。畫面大半還是首屏時 anchor() 回 null，不補。
     // 重新整理、上一頁的絕對位置交給 Router 等版面就緒後還原，這裡不再補一遍。
-    const saved = !first || landedOnHash() ? anchor() : null
+    const saved = !first || freshLoad() ? anchor() : null
     started = true
     FX = fx; PIN = pin
     html.classList.toggle('renv-fx', FX)

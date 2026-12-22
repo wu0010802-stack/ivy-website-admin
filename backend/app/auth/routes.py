@@ -19,8 +19,16 @@ from app.auth.deps import (
     get_db_session,
 )
 from app.auth.models import Session as AuthSession
-from app.auth.models import BOOKING_EXPORT, CREATABLE_ROLES, GRANTABLE_CAPABILITIES, SHARED_CONTENT, Role, User
-from app.auth.permissions import effective_capabilities, require_scope
+from app.auth.models import (
+    ADMISSIONS_STATS,
+    BOOKING_EXPORT,
+    CREATABLE_ROLES,
+    GRANTABLE_CAPABILITIES,
+    SHARED_CONTENT,
+    Role,
+    User,
+)
+from app.auth.permissions import effective_capabilities, permission_table, require_scope
 from app.auth.oauth_common import private
 from app.auth.reauth import login_rate_limited, require_recent_auth
 from app.auth.schemas import (
@@ -30,6 +38,7 @@ from app.auth.schemas import (
     LoginRequest,
     LoginResponse,
     MeResponse,
+    PermissionRowOut,
     UserCreateRequest,
     UserOut,
     UserUpdateActiveRequest,
@@ -42,6 +51,7 @@ from app.auth.schemas import (
 from app.common import ratelimit
 from app.config import Settings
 from app.operations import audit_service
+from app.operations.models import AuditLogEntry
 
 router = APIRouter(prefix="/api/website/v1", tags=["auth"])
 
@@ -57,6 +67,7 @@ def _require_scope_for_role(role: Role, campus_keys: list[str]) -> None:
 _GRANT_ROLE_HINTS = {
     SHARED_CONTENT: "全站共用內容只能授予分校管理者與內容編輯",
     BOOKING_EXPORT: "個資匯出只能授予分校管理者與櫃台",
+    ADMISSIONS_STATS: "招生統計只能授予分校管理者",
 }
 
 
@@ -91,8 +102,9 @@ def _applicable_capabilities(role: Role, capabilities: list[str], *, role_change
     )
 
 
-def _user_out(user: User) -> UserOut:
+def _user_out(user: User, *, last_login_at: datetime | None = None) -> UserOut:
     return UserOut(
+        last_login_at=last_login_at,
         id=user.id,
         email=user.email,
         display_name=user.display_name,
@@ -102,21 +114,29 @@ def _user_out(user: User) -> UserOut:
         capabilities=list(user.capabilities or []),
         effective_capabilities=effective_capabilities(user),
         google_linked=user.google_sub is not None,
+        passkey_count=user.passkey_count or 0,
         line_linked=user.line_sub is not None,
     )
 
 
-def _set_session_cookie(response: Response, settings: Settings, raw_token: str) -> None:
-    # 不設 max_age／expires：瀏覽器 session cookie，關掉瀏覽器就沒了（共用電腦
-    # 上「關視窗以為已離開」的情境）。伺服器端另有閒置逾時與 12 小時上限。
+def _set_session_cookie(response: Response, settings: Settings, raw_token: str, *, remember: bool = False) -> None:
+    # 沒勾「記住這台裝置」時不設 max_age／expires：瀏覽器 session cookie，關掉瀏覽器就沒了
+    # （共用電腦上「關視窗以為已離開」的情境），伺服器端另有閒置逾時與 12 小時上限。
+    # 勾了（2026-11-19）才帶 30 天的 Max-Age，跟伺服器端上限一致（service.REMEMBER_TTL）。
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
         value=raw_token,
+        max_age=int(service.REMEMBER_TTL.total_seconds()) if remember else None,
         httponly=True,
         secure=settings.environment == "production",
         samesite="lax",
         path="/",
     )
+
+
+def login_audit_metadata(remember: bool) -> dict:
+    """登入稽核記下有沒有勾「記住這台裝置」（30 天的 session 要查得到是誰、什麼時候開的）。"""
+    return {"remember": True} if remember else {}
 
 
 def _features(settings: Settings) -> FeatureFlags:
@@ -131,7 +151,8 @@ def _features(settings: Settings) -> FeatureFlags:
 async def providers(request: Request, response: Response) -> AuthProviders:
     private(response)
     settings: Settings = request.app.state.settings
-    return AuthProviders(google=settings.google_oauth_enabled, line=settings.line_oauth_enabled)
+    passkey = bool(settings.admin_origin) or settings.environment != "production"
+    return AuthProviders(google=settings.google_oauth_enabled, line=settings.line_oauth_enabled, passkey=passkey)
 
 
 @router.post("/auth/login", response_model=LoginResponse)
@@ -166,12 +187,19 @@ async def login(
     previous = request.cookies.get(SESSION_COOKIE_NAME)
     if previous:
         await service.revoke_session(db, previous)
-    raw_token, csrf_token = await service.create_session(db, user, idle=service.session_idle(settings))
+    raw_token, csrf_token = await service.create_session(
+        db, user, idle=service.session_idle(settings), remember=payload.remember
+    )
     await audit_service.log_action(
-        db, actor_user_id=user.id, action="user.login_password", target_type="user", target_id=str(user.id)
+        db,
+        actor_user_id=user.id,
+        action="user.login_password",
+        target_type="user",
+        target_id=str(user.id),
+        metadata=login_audit_metadata(payload.remember),
     )
     await db.commit()
-    _set_session_cookie(response, settings, raw_token)
+    _set_session_cookie(response, settings, raw_token, remember=payload.remember)
 
     result = await db.execute(
         select(User).options(selectinload(User.campus_scopes)).where(User.id == user.id)
@@ -260,7 +288,22 @@ async def list_users(
 ) -> list[UserOut]:
     require_scope(current_user, "users.manage")
     result = await db.execute(select(User).options(selectinload(User.campus_scopes)))
-    return [_user_out(u) for u in result.scalars()]
+    # 最後一次成功登入：操作紀錄不會刪（保存政策只清 IP 與裝置），直接從那裡算，不另存欄位。
+    # 使用者清單只有總管理者開、帳號數十個，一次分組查詢就夠。
+    logins = await db.execute(
+        select(AuditLogEntry.actor_user_id, func.max(AuditLogEntry.created_at))
+        .where(AuditLogEntry.action.in_(audit_service.SUCCESSFUL_LOGIN_ACTIONS))
+        .group_by(AuditLogEntry.actor_user_id)
+    )
+    last_login = {user_id: at for user_id, at in logins.all()}
+    return [_user_out(u, last_login_at=last_login.get(u.id)) for u in result.scalars()]
+
+
+@router.get("/admin/permission-table", response_model=list[PermissionRowOut])
+async def get_permission_table(current_user: User = Depends(get_current_user)) -> list[PermissionRowOut]:
+    """各角色有哪些權限、哪幾項要逐人授權。使用者頁的對照表與調整角色時的預覽用；只讀，不寫稽核。"""
+    require_scope(current_user, "users.manage")
+    return [PermissionRowOut(**row) for row in permission_table()]
 
 
 async def _require_recent_auth(
@@ -526,7 +569,7 @@ async def reset_user_password(
     await password_reset.revoke_outstanding(db, user.id)
     # 總管理者直接設密碼多半是帳號出事（忘記密碼或疑似被盜）：只換密碼的話，攻擊者先前綁上的
     # LINE／Google 還能登入。跟重設連結一樣一併解除，本人要用再到「我的帳號」重新綁定（2026-11-12）。
-    unlinked = service.clear_external_logins(user)
+    unlinked = await service.clear_external_logins(db, user)
     await audit_service.log_action(
         db,
         actor_user_id=current_user.id,
@@ -604,7 +647,7 @@ async def clear_user_external_logins(
             detail={"code": "USE_ACCOUNT_PAGE", "message": "要解除自己的綁定，請到「我的帳號」操作"},
         )
     user = await _load_user(db, user_id, lock=True)
-    unlinked = service.clear_external_logins(user)
+    unlinked = await service.clear_external_logins(db, user)
     await db.flush()
     revoked = await service.revoke_user_sessions(db, user.id)
     await audit_service.log_action(

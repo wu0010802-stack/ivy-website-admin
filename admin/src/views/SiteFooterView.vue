@@ -34,7 +34,7 @@ onMounted(editor.load)
 
 <template>
   <ContentEditor :editor="editor">
-    <template #lead>官網每一頁最底下的文字與連結。五校清單與聯絡方式來自「五校介紹」；品牌名稱依 2026-09-19 核可固定，不在這裡修改。</template>
+    <template #lead>官網每一頁最底下的文字與連結。五校清單與聯絡方式來自「五校介紹」；品牌名稱固定，不在這裡修改。</template>
 
     <el-form v-readonly-values="editor.readOnly.value" label-position="top" :disabled="editor.readOnly.value" @submit.prevent>
       <el-form-item label="標語">

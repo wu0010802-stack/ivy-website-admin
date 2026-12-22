@@ -4,6 +4,27 @@
  */
 
 export interface paths {
+    "/api/website/v1/admin/admissions/ad-conversions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Ad Conversion Status
+         * @description 回傳廣告平台的狀態（2026-11-19 docs/specs/2026-11-19-cookie-stats-design.md §8）：近 N 天排入的工作依平台 ×
+         *     事件 × 狀態計數、最近一次送出與最近的問題，以及同期官網預約帶到各平台識別碼的件數。只讀、校區範圍內的案件。
+         */
+        get: operations["get_ad_conversion_status_api_website_v1_admin_admissions_ad_conversions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/website/v1/admin/admissions/ad-roi": {
         parameters: {
             query?: never;
@@ -604,6 +625,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/website/v1/admin/admissions/meta-campaigns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Meta Campaigns
+         * @description Meta 各行銷活動整檔的花費、曝光、名單，與後台自己的轉案件、到場、預繳。只讀，不寫稽核。
+         */
+        get: operations["list_meta_campaigns_api_website_v1_admin_admissions_meta_campaigns_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/website/v1/admin/admissions/meta-campaigns/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sync Meta Campaigns
+         * @description 立即向 Meta 重抓一次（不等每小時的自動同步）。失敗寫在回應的 accounts[].last_error，不回錯誤碼。
+         */
+        post: operations["sync_meta_campaigns_api_website_v1_admin_admissions_meta_campaigns_sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/website/v1/admin/admissions/no-deposit-records": {
         parameters: {
             query?: never;
@@ -1181,6 +1242,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/website/v1/admin/analytics/contact-hours": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Contact Hours */
+        get: operations["get_contact_hours_api_website_v1_admin_analytics_contact_hours_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/website/v1/admin/analytics/crawlers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Crawlers */
+        get: operations["get_crawlers_api_website_v1_admin_analytics_crawlers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/website/v1/admin/analytics/engagement": {
         parameters: {
             query?: never;
@@ -1224,6 +1319,57 @@ export interface paths {
         };
         /** Get Analytics Funnel */
         get: operations["get_analytics_funnel_api_website_v1_admin_analytics_funnel_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/website/v1/admin/analytics/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Stats Health */
+        get: operations["get_stats_health_api_website_v1_admin_analytics_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/website/v1/admin/analytics/monthly": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Monthly */
+        get: operations["get_monthly_api_website_v1_admin_analytics_monthly_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/website/v1/admin/analytics/not-found": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Not Found */
+        get: operations["get_not_found_api_website_v1_admin_analytics_not_found_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1320,6 +1466,27 @@ export interface paths {
          *     後台在切換前顯示「不可啟用原因」與確認框用。
          */
         get: operations["get_booking_readiness_api_website_v1_admin_booking_config__campus_key__readiness_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/website/v1/admin/business-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Business Profile
+         * @description Google 商家檔案：各地點按月的曝光、電話、路線、網站點擊、訊息，與最近一個整月的前 25 個搜尋字詞。
+         *     不隨成效統計的期間變動；資料由背景每天同步一次。
+         */
+        get: operations["get_business_profile_api_website_v1_admin_business_profile_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1930,6 +2097,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/website/v1/admin/line-insights/demographics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Line Demographics
+         * @description 各官方帳號好友的性別、年齡、地區、加好友多久（2026-11-28）。LINE 的估計值，約晚 3 天，好友不到 20 位時沒有資料。
+         */
+        get: operations["get_line_demographics_api_website_v1_admin_line_insights_demographics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/website/v1/admin/line/accounts/{account_key}/rich-menu": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Line Rich Menu
+         * @description 替這個官方帳號建立、重建或停用程式管理的圖文選單。重送同一個模式＝照現在的內容重建（校區改了電話或地址之後用）。
+         */
+        put: operations["update_line_rich_menu_api_website_v1_admin_line_accounts__account_key__rich_menu_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/website/v1/admin/line/accounts/{account_key}/rich-menu/insight": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Line Rich Menu Insight
+         * @description 各版選單近 N 天顯示幾次、每一格被點幾次（LINE 的統計，隔天才有；點的人不到 20 位時沒有數字）。
+         */
+        get: operations["get_line_rich_menu_insight_api_website_v1_admin_line_accounts__account_key__rich_menu_insight_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/website/v1/admin/line/accounts/{account_key}/webhook-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Line Webhook
+         * @description 先查 LINE 後台填的 webhook，查到才請 LINE 對那個網址送一個空事件。不改任何設定、不寫稽核。
+         */
+        post: operations["check_line_webhook_api_website_v1_admin_line_accounts__account_key__webhook_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/website/v1/admin/line/campus-targets/{campus_key}": {
         parameters: {
             query?: never;
@@ -1987,6 +2234,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/website/v1/admin/line/groups/{target_id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Line Group Members
+         * @description 群組（或多人聊天室）裡有誰：人數與顯示名稱。即時向 LINE 查（main 帳號），每個群組快取 10 分鐘，
+         *     不存資料庫、不回 userId。名單只有認證／進階帳號查得到，其他帳號只回人數。
+         */
+        get: operations["get_line_group_members_api_website_v1_admin_line_groups__target_id__members_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/website/v1/admin/line/parent-accounts/{campus_key}": {
         parameters: {
             query?: never;
@@ -1998,8 +2266,9 @@ export interface paths {
         /**
          * Update Line Parent Account
          * @description 選這校的家長 LINE 通知用哪個官方帳號（None＝關閉）。只能選設好金鑰的帳號；
-         *     main 以外只能選這校自己的帳號（別校的帳號不能拿來發這校的通知）。
+         *     main、hq（總部帳號）以外只能選這校自己的帳號（別校的帳號不能拿來發這校的通知）。
          *     關閉或換帳號時，已綁定的家長之後不再收到 LINE（綁在舊帳號上的 userId 換了帳號也推不到）。
+         *     pnp_enabled（2026-11-25）：沒留 Email、也沒綁 LINE 的家長改用通知型訊息送；選的帳號要 LINE 已開通。
          */
         put: operations["update_line_parent_account_api_website_v1_admin_line_parent_accounts__campus_key__put"];
         post?: never;
@@ -2283,6 +2552,103 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/website/v1/admin/meta-leads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Meta Leads
+         * @description 這校的名單（新的：舊到新；處理過的：新到舊，最多 200 筆）與拉取狀態。
+         */
+        get: operations["list_meta_leads_api_website_v1_admin_meta_leads_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/website/v1/admin/meta-leads/pending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pending Meta Leads
+         * @description 看得到的各校還有幾筆新名單（側欄提示用）。
+         */
+        get: operations["pending_meta_leads_api_website_v1_admin_meta_leads_pending_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/website/v1/admin/meta-leads/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sync Meta Leads
+         * @description 立即拉這一校（不等每分鐘的自動拉取）。失敗寫在回應的 sync.last_error，不回錯誤碼。
+         */
+        post: operations["sync_meta_leads_api_website_v1_admin_meta_leads_sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/website/v1/admin/meta-leads/{lead_id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss Meta Lead
+         * @description 不轉成案件（例如打不通、重複、只是問問），收到「略過」；隨時可以放回。
+         */
+        post: operations["dismiss_meta_lead_api_website_v1_admin_meta_leads__lead_id__dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/website/v1/admin/meta-leads/{lead_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Meta Lead */
+        post: operations["restore_meta_lead_api_website_v1_admin_meta_leads__lead_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/website/v1/admin/my-notifications": {
         parameters: {
             query?: never;
@@ -2346,7 +2712,7 @@ export interface paths {
         };
         /**
          * List Failed Notifications
-         * @description 寄送失敗（已達自動重試上限）的通知，最新的在前，最多 200 則；total 是
+         * @description 寄送失敗（自動重試 5 次仍沒送出；status 是 pending 的還會自動再試）的通知，最新的在前，最多 200 則；total 是
          *     全部的則數，超過 200 則時後台提示重新寄送後再按一次。沒指定校區時列出你
          *     負責的所有校區。
          */
@@ -2477,6 +2843,26 @@ export interface paths {
         put?: never;
         /** Mark Notification Read */
         post: operations["mark_notification_read_api_website_v1_admin_notifications__notification_id__read_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/website/v1/admin/permission-table": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Permission Table
+         * @description 各角色有哪些權限、哪幾項要逐人授權。使用者頁的對照表與調整角色時的預覽用；只讀，不寫稽核。
+         */
+        get: operations["get_permission_table_api_website_v1_admin_permission_table_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2697,6 +3083,67 @@ export interface paths {
          */
         post: operations["retention_run_api_website_v1_admin_retention_run_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/website/v1/admin/search-demand": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Search Demand
+         * @description 搜尋需求：後台維護的關鍵字在高雄市與五校所在區最近 12 個整月的 Google 搜尋量。沒設定 Keyword Planner 時照樣列出
+         *     關鍵字（可以先加好），數字都是空的。
+         */
+        get: operations["get_search_demand_api_website_v1_admin_search_demand_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/website/v1/admin/search-demand/keywords": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Search Keyword
+         * @description 新增一個關鍵字（最多 50 個、不分大小寫不能重複）。下一輪背景同步（一小時內）就會抓它的搜尋量。
+         */
+        post: operations["create_search_keyword_api_website_v1_admin_search_demand_keywords_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/website/v1/admin/search-demand/keywords/{keyword_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Search Keyword
+         * @description 刪掉關鍵字與它存過的搜尋量。
+         */
+        delete: operations["delete_search_keyword_api_website_v1_admin_search_demand_keywords__keyword_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3553,7 +4000,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Google Login */
+        /**
+         * Google Login
+         * @description remember＝登入頁勾了「記住這台裝置」，放進簽章過的握手，callback 照著建 30 天的 session。
+         */
         get: operations["google_login_api_website_v1_auth_google_login_get"];
         put?: never;
         post?: never;
@@ -3609,7 +4059,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Line Login */
+        /**
+         * Line Login
+         * @description remember＝登入頁勾了「記住這台裝置」，放進簽章過的握手，callback 照著建 30 天的 session。
+         */
         get: operations["line_login_api_website_v1_auth_line_login_get"];
         put?: never;
         post?: never;
@@ -3678,6 +4131,117 @@ export interface paths {
          *     CSRF／Origin 檢查（get_current_user）。
          */
         patch: operations["update_me_api_website_v1_auth_me_patch"];
+        trace?: never;
+    };
+    "/api/website/v1/auth/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Passkeys */
+        get: operations["list_passkeys_api_website_v1_auth_passkeys_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/website/v1/auth/passkeys/login/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Login Options
+         * @description 開始登入：不指定帳號（allowCredentials 留空），由瀏覽器列出這台裝置上本站的 Passkey。
+         */
+        post: operations["login_options_api_website_v1_auth_passkeys_login_options_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/website/v1/auth/passkeys/login/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Login Verify */
+        post: operations["login_verify_api_website_v1_auth_passkeys_login_verify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/website/v1/auth/passkeys/register/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Register Options
+         * @description 開始登記：回 WebAuthn 的建立參數。新增一條登入管道，要重新驗證（見 app/auth/reauth.py）。
+         */
+        post: operations["register_options_api_website_v1_auth_passkeys_register_options_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/website/v1/auth/passkeys/register/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Register Verify */
+        post: operations["register_verify_api_website_v1_auth_passkeys_register_verify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/website/v1/auth/passkeys/{passkey_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Passkey
+         * @description 刪掉自己的一組。要重新驗證；用那組登入的其他裝置一併登出（同解除 LINE），目前這個分頁保留。
+         */
+        delete: operations["delete_passkey_api_website_v1_auth_passkeys__passkey_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/website/v1/auth/password-reset/complete": {
@@ -3759,6 +4323,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/website/v1/integrations/ivy-management/leads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Leads
+         * @description 一校的 lead 清單（官網預約＋沒有預約的招生訪視），游標分頁，取到 next_cursor 為 null 為止。
+         */
+        get: operations["list_leads_api_website_v1_integrations_ivy_management_leads_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/website/v1/public/analytics-events": {
         parameters: {
             query?: never;
@@ -3804,6 +4388,23 @@ export interface paths {
         put?: never;
         /** Record Client Error */
         post: operations["record_client_error_api_website_v1_public_client_errors_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/website/v1/public/crawler-hits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record Crawler Hits */
+        post: operations["record_crawler_hits_api_website_v1_public_crawler_hits_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3858,6 +4459,23 @@ export interface paths {
         get: operations["get_public_media_variant_api_website_v1_public_media__media_id__variants__variant__get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/website/v1/public/not-found": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record Not Found */
+        post: operations["record_not_found_api_website_v1_public_not_found_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4110,6 +4728,59 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AdConversionEventOut */
+        AdConversionEventOut: {
+            /**
+             * Event
+             * @enum {string}
+             */
+            event: "visit_attended" | "deposit_paid";
+            /** Failed */
+            failed: number;
+            /** Pending */
+            pending: number;
+            /** Sent */
+            sent: number;
+            /** Skipped */
+            skipped: number;
+        };
+        /** AdConversionPlatformOut */
+        AdConversionPlatformOut: {
+            /** Cases With Ids */
+            cases_with_ids: number;
+            /** Configured */
+            configured: boolean;
+            /** Events */
+            events: components["schemas"]["AdConversionEventOut"][];
+            /** Last Problem */
+            last_problem: string | null;
+            /** Last Problem At */
+            last_problem_at: string | null;
+            /** Last Sent At */
+            last_sent_at: string | null;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "ga4" | "meta" | "openai" | "line";
+        };
+        /**
+         * AdConversionStatusOut
+         * @description 回傳廣告平台的狀態（2026-11-19 docs/specs/2026-11-19-cookie-stats-design.md §8）。
+         */
+        AdConversionStatusOut: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Cases */
+            cases: number;
+            /** Days */
+            days: number;
+            /** Platforms */
+            platforms: components["schemas"]["AdConversionPlatformOut"][];
+        };
         /** AdRoiCampusOut */
         AdRoiCampusOut: {
             /** Campus Key */
@@ -4190,6 +4861,12 @@ export interface components {
         };
         /** AdRoiRowOut */
         AdRoiRowOut: {
+            /** Assist Cases */
+            assist_cases: number;
+            /** Assist Completed */
+            assist_completed: number;
+            /** Assist Deposited */
+            assist_deposited: number;
             /** Cases */
             cases: number;
             /** Clicks */
@@ -4370,6 +5047,8 @@ export interface components {
             last_touch_on?: string | null;
             /** Last Touch Source */
             last_touch_source?: string | null;
+            /** Parent Attendance Confirmed At */
+            parent_attendance_confirmed_at?: string | null;
             /** Parent Change Deadline Hours */
             parent_change_deadline_hours: number;
             /** Parent Name */
@@ -5292,6 +5971,8 @@ export interface components {
             doorplates_synced_at: string | null;
             /** Kindergartens Synced At */
             kindergartens_synced_at: string | null;
+            /** Population Checked At */
+            population_checked_at?: string | null;
             /** Population Synced At */
             population_synced_at: string | null;
             /** Population Version */
@@ -5955,6 +6636,9 @@ export interface components {
             births_series: components["schemas"]["AreaTrendsBirthPeriodOut"][];
             /** Children */
             children: number | null;
+            compare: components["schemas"]["AreaTrendsCompareOut"];
+            /** Infants */
+            infants: number | null;
             /** Kids Base */
             kids_base: number | null;
             /** Kids Net */
@@ -6006,6 +6690,41 @@ export interface components {
             months: number;
             /** Starts */
             starts: string;
+        };
+        /**
+         * AreaTrendsCompareOut
+         * @description 同比環比的素材（2026-12-07）。children＝2–5 歲、infants＝0–1 歲：month_ago 是上月、year_ago 是去年同月
+         *     同一個年齡層的人數（「這一年淨增」比的是同一批孩子，這裡比的是同一個年齡層）；和這一年淨增一樣，
+         *     算不出來（缺那個月的年齡、遷入遷出不足以判斷里界）是 null。五校並排（kids_only）全是 null。
+         */
+        AreaTrendsCompareOut: {
+            births: components["schemas"]["AreaTrendsFlowCompareOut"];
+            /** Children Month Ago */
+            children_month_ago: number | null;
+            /** Children Year Ago */
+            children_year_ago: number | null;
+            /** Infants Month Ago */
+            infants_month_ago: number | null;
+            /** Infants Year Ago */
+            infants_year_ago: number | null;
+            marriages: components["schemas"]["AreaTrendsFlowCompareOut"];
+            migration: components["schemas"]["AreaTrendsFlowCompareOut"];
+        };
+        /**
+         * AreaTrendsFlowCompareOut
+         * @description 一種每月流量（出生、結婚、全年齡淨遷入）拿來比的數字（2026-12-07 同比環比）：prev_12m＝近 12 個月的前 12 個月
+         *     （同比）；last_3m、prev_3m＝近 3 個月與再往前 3 個月（環比，單一里的單月數字太小不比單月）；year_ago_3m＝去年同 3 個月。
+         *     那段期間的月份在表裡不齊、這一列在那段期間沒有資料是 null；prev_12m、year_ago_3m 在前一年里界調整過的列也是 null。
+         */
+        AreaTrendsFlowCompareOut: {
+            /** Last 3M */
+            last_3m: number | null;
+            /** Prev 12M */
+            prev_12m: number | null;
+            /** Prev 3M */
+            prev_3m: number | null;
+            /** Year Ago 3M */
+            year_ago_3m: number | null;
         };
         /**
          * AreaTrendsIncomeSourceOut
@@ -6157,6 +6876,7 @@ export interface components {
             children: number | null;
             /** Codes */
             codes: string[];
+            compare: components["schemas"]["AreaTrendsCompareOut"];
             /** Distance M */
             distance_m: number;
             /** District */
@@ -6165,6 +6885,8 @@ export interface components {
             income_boundary_changed: boolean;
             /** Income Median */
             income_median: number | null;
+            /** Infants */
+            infants: number | null;
             /** Key */
             key: string;
             /** Kids Base */
@@ -6262,6 +6984,82 @@ export interface components {
             /** No Show */
             no_show: number;
         };
+        /** AttributionDelayOut */
+        AttributionDelayOut: {
+            /** Days 1 3 */
+            days_1_3: number;
+            /** Days 31 Plus */
+            days_31_plus: number;
+            /** Days 4 7 */
+            days_4_7: number;
+            /** Days 8 30 */
+            days_8_30: number;
+            /** Same Day */
+            same_day: number;
+            /** Unrecorded */
+            unrecorded: number;
+        };
+        /**
+         * AttributionDelayRowOut
+         * @description 依第一次來源拆開的天數分段（只算有第一次進站日期的案件）。
+         */
+        AttributionDelayRowOut: {
+            /** Cases */
+            cases: number;
+            /** Days 1 3 */
+            days_1_3: number;
+            /** Days 31 Plus */
+            days_31_plus: number;
+            /** Days 4 7 */
+            days_4_7: number;
+            /** Days 8 30 */
+            days_8_30: number;
+            /** Median Days */
+            median_days: number | null;
+            /** Same Day */
+            same_day: number;
+            /** Source */
+            source: string;
+        };
+        /**
+         * AttributionPathOut
+         * @description 第一次 × 最後一次來源組合；last 是 no_external＝之後只直接進站過。
+         */
+        AttributionPathOut: {
+            attendance_rate: components["schemas"]["AdmissionsRate"];
+            /** Cases */
+            cases: number;
+            /** Completed */
+            completed: number;
+            deposit_rate: components["schemas"]["AdmissionsRate"];
+            /** Deposited */
+            deposited: number;
+            /** First */
+            first: string;
+            /** Last */
+            last: string;
+            /** No Show */
+            no_show: number;
+        };
+        /**
+         * AttributionReferralOut
+         * @description 家長自填「如何知道常春藤」的一個選項（none＝沒勾）× 網站記到的第一次來源；複選的案件每個選項各算一次。
+         */
+        AttributionReferralOut: {
+            /** Cases */
+            cases: number;
+            /** Referral */
+            referral: string;
+            /** Sources */
+            sources: components["schemas"]["AttributionReferralSourceOut"][];
+        };
+        /** AttributionReferralSourceOut */
+        AttributionReferralSourceOut: {
+            /** Cases */
+            cases: number;
+            /** Source */
+            source: string;
+        };
         /** AttributionSourceOut */
         AttributionSourceOut: {
             attendance_rate: components["schemas"]["AdmissionsRate"];
@@ -6345,6 +7143,11 @@ export interface components {
             google: boolean;
             /** Line */
             line: boolean;
+            /**
+             * Passkey
+             * @default false
+             */
+            passkey: boolean;
         };
         /** Body_parse_holiday_calendar_api_website_v1_admin_holiday_calendar_parse_post */
         Body_parse_holiday_calendar_api_website_v1_admin_holiday_calendar_parse_post: {
@@ -6380,8 +7183,18 @@ export interface components {
             date_from: string | null;
             /** Date To */
             date_to: string | null;
+            /** Delay Rows */
+            delay_rows: components["schemas"]["AttributionDelayRowOut"][];
+            delays: components["schemas"]["AttributionDelayOut"];
+            /** Median Days */
+            median_days: number | null;
+            /** Referral Rows */
+            referral_rows: components["schemas"]["AttributionReferralOut"][];
+            remembered: components["schemas"]["RememberedUsageOut"];
             /** Rows */
             rows: components["schemas"]["AttributionSourceOut"][];
+            /** Source Paths */
+            source_paths: components["schemas"]["AttributionPathOut"][];
             totals: components["schemas"]["AttributionCountsOut"];
             /**
              * Touch
@@ -6498,6 +7311,71 @@ export interface components {
             /** Message */
             message: string;
         };
+        /** BrowserConversionOut */
+        BrowserConversionOut: {
+            /** Booked Browsers */
+            booked_browsers: number;
+            /** Booked Rate */
+            booked_rate: number | null;
+            /** Browsers */
+            browsers: number;
+            /** Key */
+            key: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "page" | "section";
+            /** Page */
+            page: string;
+        };
+        /** BrowserSourceOut */
+        BrowserSourceOut: {
+            /** Booked Browsers */
+            booked_browsers: number;
+            /** Booked Rate */
+            booked_rate: number | null;
+            /** Browsers */
+            browsers: number;
+            /** Source */
+            source: string;
+        };
+        /**
+         * BrowserStatsOut
+         * @description 同一瀏覽器的跨次統計（2026-11-19 §4～6，只看有匿名代號的紀錄）。
+         */
+        BrowserStatsOut: {
+            /** Booked Browsers */
+            booked_browsers: number;
+            /** Booked Rate */
+            booked_rate: number | null;
+            /** Browsers */
+            browsers: number;
+            /** Conversion */
+            conversion: components["schemas"]["BrowserConversionOut"][];
+            /** First Day */
+            first_day: string | null;
+            /** Multi Visit Browsers */
+            multi_visit_browsers: number;
+            /** Sources */
+            sources: components["schemas"]["BrowserSourceOut"][];
+            /** Visits Before Booking */
+            visits_before_booking: components["schemas"]["BrowserVisitsOut"][];
+        };
+        /** BrowserVisitsOut */
+        BrowserVisitsOut: {
+            /** Browsers */
+            browsers: number;
+            /** Visits */
+            visits: string;
+        };
+        /** BusinessProfileOut */
+        BusinessProfileOut: {
+            /** Configured */
+            configured: boolean;
+            /** Locations */
+            locations: components["schemas"]["GbpLocationOut"][];
+        };
         /** CalendarSlotOut */
         CalendarSlotOut: {
             /** Booked Count */
@@ -6558,6 +7436,32 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** CampusDestinationRowOut */
+        CampusDestinationRowOut: {
+            /** Available */
+            available: number;
+            /** Booked */
+            booked: number | null;
+            /** Campus Key */
+            campus_key: string;
+            /** Contact After Empty */
+            contact_after_empty: number;
+            /** Empty */
+            empty: number;
+            /** Line */
+            line: number;
+            /** Phone */
+            phone: number;
+        };
+        /** CampusDestinationsOut */
+        CampusDestinationsOut: {
+            /** First Day */
+            first_day: string | null;
+            /** Rows */
+            rows: components["schemas"]["CampusDestinationRowOut"][];
+            /** Tracked Visits */
+            tracked_visits: number;
+        };
         /** CampusOut */
         CampusOut: {
             /** Active */
@@ -6606,6 +7510,22 @@ export interface components {
             upcoming: number;
             /** Web Cases */
             web_cases: number;
+        };
+        /**
+         * CampusPrefRowOut
+         * @description 帶著記住的校區（ivy_campus）回來的造訪（2026-11-19 §7）。
+         */
+        CampusPrefRowOut: {
+            /** Booked Other */
+            booked_other: number | null;
+            /** Booked Same */
+            booked_same: number | null;
+            /** Campus Key */
+            campus_key: string;
+            /** Sessions */
+            sessions: number;
+            /** Visit Sessions */
+            visit_sessions: number;
         };
         /** CampusStatusOut */
         CampusStatusOut: {
@@ -6849,6 +7769,73 @@ export interface components {
             /** Weighted */
             weighted: number;
         };
+        /** ContactCampusOut */
+        ContactCampusOut: {
+            /** Campus Key */
+            campus_key: string | null;
+            /** Clicks */
+            clicks: number;
+            /** Line */
+            line: number;
+            /** Office */
+            office: number;
+            /** Phone */
+            phone: number;
+        };
+        /** ContactCellOut */
+        ContactCellOut: {
+            /** Hour */
+            hour: number;
+            /** Line */
+            line: number;
+            /** Phone */
+            phone: number;
+            /** Weekday */
+            weekday: number;
+        };
+        /** ContactChannelOut */
+        ContactChannelOut: {
+            /**
+             * Channel
+             * @enum {string}
+             */
+            channel: "phone" | "line";
+            /** Clicks */
+            clicks: number;
+            /** Office */
+            office: number;
+        };
+        /** ContactHoursOut */
+        ContactHoursOut: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Campuses */
+            campuses: components["schemas"]["ContactCampusOut"][];
+            /** Cells */
+            cells: components["schemas"]["ContactCellOut"][];
+            /** Channels */
+            channels: components["schemas"]["ContactChannelOut"][];
+            /** Clicks */
+            clicks: number;
+            /** Days */
+            days: number;
+            /** Office */
+            office: number;
+            office_hours: components["schemas"]["OfficeHoursOut"];
+            /**
+             * Since
+             * Format: date
+             */
+            since: string;
+            /**
+             * Until
+             * Format: date
+             */
+            until: string;
+        };
         /**
          * ContactLogCreate
          * @description 記錄一次聯絡（規格 6.3）。next_follow_up_at 必填、可為 null：一定要決定下次聯絡的
@@ -7053,6 +8040,103 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * CrawlerBatchIn
+         * @description 官網伺服器一分鐘的彙總（web/server/plugins/crawler-hits.ts）。
+         */
+        CrawlerBatchIn: {
+            /** Hits */
+            hits: components["schemas"]["CrawlerHitIn"][];
+            /** Not Found */
+            not_found?: components["schemas"]["CrawlerNotFoundIn"][];
+        };
+        /** CrawlerBotOut */
+        CrawlerBotOut: {
+            /** Bot */
+            bot: string;
+            /** Errors */
+            errors: number;
+            /**
+             * Group
+             * @enum {string}
+             */
+            group: "ai_user" | "ai_search" | "ai_train" | "search" | "social" | "seo" | "monitor" | "other";
+            /** Hits */
+            hits: number;
+            /**
+             * Last Day
+             * Format: date
+             */
+            last_day: string;
+            /** Pages */
+            pages: components["schemas"]["CrawlerPageOut"][];
+        };
+        /** CrawlerGroupOut */
+        CrawlerGroupOut: {
+            /** Bots */
+            bots: components["schemas"]["CrawlerBotOut"][];
+            /**
+             * Group
+             * @enum {string}
+             */
+            group: "ai_user" | "ai_search" | "ai_train" | "search" | "social" | "seo" | "monitor" | "other";
+            /** Hits */
+            hits: number;
+            /** Pages */
+            pages: components["schemas"]["CrawlerPageOut"][];
+        };
+        /** CrawlerHitIn */
+        CrawlerHitIn: {
+            /** Bot */
+            bot: string;
+            /** Hits */
+            hits: number;
+            /** Page */
+            page: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "2xx" | "3xx" | "4xx" | "5xx";
+        };
+        /** CrawlerNotFoundIn */
+        CrawlerNotFoundIn: {
+            /** Hits */
+            hits: number;
+            /** Path */
+            path: string;
+        };
+        /** CrawlerPageOut */
+        CrawlerPageOut: {
+            /** Hits */
+            hits: number;
+            /** Page */
+            page: string;
+        };
+        /** CrawlerSummaryOut */
+        CrawlerSummaryOut: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Days */
+            days: number;
+            /** Groups */
+            groups: components["schemas"]["CrawlerGroupOut"][];
+            /** Hits */
+            hits: number;
+            /**
+             * Since
+             * Format: date
+             */
+            since: string;
+            /**
+             * Until
+             * Format: date
+             */
+            until: string;
+        };
         /** CruxDeviceOut */
         CruxDeviceOut: {
             /**
@@ -7162,6 +8246,19 @@ export interface components {
             /** Visits */
             visits: number;
         };
+        /** EngagementCohortOut */
+        EngagementCohortOut: {
+            /** Campus Sessions */
+            campus_sessions: number;
+            /** Contact Sessions */
+            contact_sessions: number;
+            /** Returning */
+            returning: boolean | null;
+            /** Sessions */
+            sessions: number;
+            /** Visit Sessions */
+            visit_sessions: number;
+        };
         /** EngagementConversionOut */
         EngagementConversionOut: {
             /** Booked Rate */
@@ -7237,6 +8334,8 @@ export interface components {
             };
             /** Active Ms */
             active_ms: number;
+            /** Browser */
+            browser?: string | null;
             /** Campaign */
             campaign?: string | null;
             /** Campus */
@@ -7263,6 +8362,10 @@ export interface components {
              * @enum {string}
              */
             page: "home" | "campus" | "visit" | "about" | "curriculum" | "environment" | "admission" | "news" | "anniversary";
+            /** Pref */
+            pref?: ("yihua" | "minghua" | "chongde" | "international" | "renwu") | null;
+            /** Returning */
+            returning?: boolean | null;
             /** Rev */
             rev?: number | null;
             /** Scroll */
@@ -7282,7 +8385,7 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "direct" | "search" | "facebook" | "instagram" | "line" | "youtube" | "ads" | "other";
+            source: "direct" | "search" | "ai" | "facebook" | "instagram" | "line" | "youtube" | "ads" | "other";
         };
         /** EngagementJourneyOut */
         EngagementJourneyOut: {
@@ -7410,12 +8513,18 @@ export interface components {
              */
             as_of: string;
             booking_form: components["schemas"]["EngagementFormOut"];
+            browser: components["schemas"]["BrowserStatsOut"];
             /** Campaigns */
             campaigns: components["schemas"]["EngagementCampaignOut"][];
+            campus_destinations: components["schemas"]["CampusDestinationsOut"];
+            /** Campus Prefs */
+            campus_prefs: components["schemas"]["CampusPrefRowOut"][];
             /** Campuses */
             campuses: components["schemas"]["EngagementCampusOut"][];
             /** Classes */
             classes: components["schemas"]["EngagementClassOut"][];
+            /** Cohorts */
+            cohorts: components["schemas"]["EngagementCohortOut"][];
             /** Conversion */
             conversion: components["schemas"]["EngagementConversionOut"][];
             /** Daily */
@@ -8054,6 +9163,7 @@ export interface components {
             /** Campus Key */
             campus_key: string;
             columns: components["schemas"]["FunnelColumnsOut"];
+            rates: components["schemas"]["FunnelRatesOut"];
             /** School Year */
             school_year: number;
             /** Semester */
@@ -8117,6 +9227,23 @@ export interface components {
             /** Entry */
             entry: string;
         };
+        /**
+         * FunnelRatesOut
+         * @description 看板上方的比率，和招生統計同一套（2026-11-27）：母體是看板這一學年學期的全部訪視，
+         *     預繳＝has_deposit（退出會清掉）、註冊＝enrolled；比率到小數一位，分母 0 為 null。
+         */
+        FunnelRatesOut: {
+            /** Deposit */
+            deposit: number;
+            /** Deposit To Enrolled Rate */
+            deposit_to_enrolled_rate: number | null;
+            /** Enrolled */
+            enrolled: number;
+            /** Visit */
+            visit: number;
+            /** Visit To Deposit Rate */
+            visit_to_deposit_rate: number | null;
+        };
         /** FunnelReferralOut */
         FunnelReferralOut: {
             /** Counts */
@@ -8157,6 +9284,68 @@ export interface components {
             };
             tier: components["schemas"]["TierOut"];
         };
+        /** GbpKeywordOut */
+        GbpKeywordOut: {
+            /** Below */
+            below: number | null;
+            /** Impressions */
+            impressions: number | null;
+            /** Keyword */
+            keyword: string;
+        };
+        /** GbpLocationOut */
+        GbpLocationOut: {
+            /** Campus Key */
+            campus_key: string;
+            /** Campus Name */
+            campus_name: string;
+            /** Error */
+            error: string | null;
+            /** Failed */
+            failed: boolean;
+            /** Keyword Total */
+            keyword_total: number;
+            /** Keywords */
+            keywords: components["schemas"]["GbpKeywordOut"][];
+            /** Keywords Month */
+            keywords_month: string | null;
+            /** Last Attempt At */
+            last_attempt_at: string | null;
+            /** Last Day */
+            last_day: string | null;
+            /** Last Success At */
+            last_success_at: string | null;
+            /** Months */
+            months: components["schemas"]["GbpMonthOut"][];
+        };
+        /** GbpMonthOut */
+        GbpMonthOut: {
+            /** Calls */
+            calls: number;
+            /** Days */
+            days: number;
+            /** Desktop Maps */
+            desktop_maps: number;
+            /** Desktop Search */
+            desktop_search: number;
+            /** Directions */
+            directions: number;
+            /**
+             * Last Day
+             * Format: date
+             */
+            last_day: string;
+            /** Messages */
+            messages: number;
+            /** Mobile Maps */
+            mobile_maps: number;
+            /** Mobile Search */
+            mobile_search: number;
+            /** Month */
+            month: string;
+            /** Website */
+            website: number;
+        };
         /** GoogleLinkStart */
         GoogleLinkStart: {
             /** Authorize Url */
@@ -8184,6 +9373,21 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HealthIssueOut */
+        HealthIssueOut: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Key
+             * @enum {string}
+             */
+            key: "traffic_zero" | "engagement_low" | "attribution_missing" | "ga4_silent";
+            /** Message */
+            message: string;
         };
         /** HistoryApplyOut */
         HistoryApplyOut: {
@@ -8618,6 +9822,94 @@ export interface components {
             /** Total */
             total: number;
         };
+        /**
+         * Lead
+         * @description 一個家長報名／訪視（園務系統的招生一筆）。
+         *
+         *     id 規則：官網預約是 `vr:<預約 uuid>`（origin＝visit_request，不論有沒有招生訪視）；沒有預約的招生訪視
+         *     （手動建立，或原預約已刪除）是 `rv:<招生訪視 uuid>`（origin＝manual_visit）。個資欄位在預約或招生訪視任一
+         *     已匿名化（anonymized＝true）時一律是 null。
+         */
+        Lead: {
+            /** Address */
+            address: string | null;
+            /** Anonymized */
+            anonymized: boolean;
+            /** Birthday */
+            birthday: string | null;
+            /** Booking Source */
+            booking_source: string | null;
+            /** Booking Status */
+            booking_status: ("confirmed" | "completed" | "no_show" | "cancelled") | null;
+            /** Child Name */
+            child_name: string | null;
+            /** Contact Name */
+            contact_name: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Deposit Collector */
+            deposit_collector: string | null;
+            /** District */
+            district: string | null;
+            /** Enrolled */
+            enrolled: boolean;
+            /** Grade */
+            grade: string | null;
+            /** Has Deposit */
+            has_deposit: boolean;
+            /** Id */
+            id: string;
+            /** Month */
+            month: string | null;
+            /** Notes */
+            notes: string | null;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "visit_request" | "manual_visit";
+            /** Parent Response */
+            parent_response: string | null;
+            /** Phone */
+            phone: string | null;
+            /** Recruitment Visit Id */
+            recruitment_visit_id: string | null;
+            /** Referrer */
+            referrer: string | null;
+            /** Source */
+            source: string | null;
+            /** Stage */
+            stage: ("visited" | "deposited" | "enrolled" | "withdrawn") | null;
+            /** Target School Year */
+            target_school_year: number | null;
+            /** Target Semester */
+            target_semester: number | null;
+            /** Transfer Term */
+            transfer_term: boolean;
+            /** Updated At */
+            updated_at: string | null;
+            /** Visit Date */
+            visit_date: string | null;
+            /** Visit Request Id */
+            visit_request_id: string | null;
+        };
+        /** LeadsPage */
+        LeadsPage: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Campus Key */
+            campus_key: string;
+            /** Items */
+            items: components["schemas"]["Lead"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+        };
         /** LeaveRequest */
         LeaveRequest: {
             /** Expected Version */
@@ -8627,7 +9919,8 @@ export interface components {
         };
         /**
          * LineAccountOut
-         * @description 一個設好的官方帳號（2026-11-16）。key：main＝園方群組推播帳號，其餘是校區鍵（該校自己的帳號）。
+         * @description 一個設好的官方帳號（2026-11-16）。key：main＝園方群組推播帳號，hq＝總部／品牌帳號（2026-11-25），
+         *     其餘是校區鍵（該校自己的帳號）。
          */
         LineAccountOut: {
             /** Basic Id */
@@ -8636,9 +9929,15 @@ export interface components {
             display_name: string | null;
             /** Key */
             key: string;
+            /**
+             * Pnp Available
+             * @default false
+             */
+            pnp_available: boolean;
             quota: components["schemas"]["LineQuotaOut"] | null;
             /** Quota Error Status */
             quota_error_status?: number | null;
+            rich_menu?: components["schemas"]["LineRichMenuOut"] | null;
             /** Webhook Url */
             webhook_url: string | null;
         };
@@ -8666,6 +9965,54 @@ export interface components {
         LineCampusTargetUpdate: {
             /** Target Id */
             target_id: string | null;
+        };
+        /** LineDemographicAccountOut */
+        LineDemographicAccountOut: {
+            /**
+             * Ages
+             * @default []
+             */
+            ages: components["schemas"]["LineDemographicItemOut"][];
+            /**
+             * Areas
+             * @default []
+             */
+            areas: components["schemas"]["LineDemographicItemOut"][];
+            /**
+             * Available
+             * @default false
+             */
+            available: boolean;
+            /** Display Name */
+            display_name?: string | null;
+            /** Error Status */
+            error_status?: number | null;
+            /**
+             * Genders
+             * @default []
+             */
+            genders: components["schemas"]["LineDemographicItemOut"][];
+            /** Key */
+            key: string;
+            /**
+             * Subscription Periods
+             * @default []
+             */
+            subscription_periods: components["schemas"]["LineDemographicItemOut"][];
+        };
+        /** LineDemographicItemOut */
+        LineDemographicItemOut: {
+            /** Key */
+            key: string;
+            /** Percentage */
+            percentage: number;
+        };
+        /** LineDemographicsOut */
+        LineDemographicsOut: {
+            /** Accounts */
+            accounts: components["schemas"]["LineDemographicAccountOut"][];
+            /** Configured */
+            configured: boolean;
         };
         /**
          * LineFollowerAccountOut
@@ -8702,6 +10049,17 @@ export interface components {
              * Format: date
              */
             to_date: string;
+        };
+        /** LineGroupMembersOut */
+        LineGroupMembersOut: {
+            /** Count */
+            count: number | null;
+            /** Names */
+            names: string[] | null;
+            /** Names Unavailable */
+            names_unavailable: ("unverified" | "error") | null;
+            /** Truncated */
+            truncated: boolean;
         };
         /** LineGroupOut */
         LineGroupOut: {
@@ -8796,11 +10154,21 @@ export interface components {
             campus_name: string;
             /** Linked Upcoming */
             linked_upcoming: number;
+            /**
+             * Pnp Enabled
+             * @default false
+             */
+            pnp_enabled: boolean;
         };
         /** LineParentCampusUpdate */
         LineParentCampusUpdate: {
             /** Account Key */
             account_key: string | null;
+            /**
+             * Pnp Enabled
+             * @default false
+             */
+            pnp_enabled: boolean;
         };
         /** LineQuotaOut */
         LineQuotaOut: {
@@ -8810,6 +10178,74 @@ export interface components {
             used: number;
             /** Warning */
             warning: boolean;
+        };
+        /** LineRichMenuAreaOut */
+        LineRichMenuAreaOut: {
+            /** Clicks */
+            clicks: number;
+            /** Label */
+            label: string;
+            /** Users */
+            users: number;
+        };
+        /** LineRichMenuInsightOut */
+        LineRichMenuInsightOut: {
+            /** Error Status */
+            error_status?: number | null;
+            /**
+             * From Date
+             * Format: date
+             */
+            from_date: string;
+            /** Menus */
+            menus: components["schemas"]["LineRichMenuKindOut"][];
+            /**
+             * To Date
+             * Format: date
+             */
+            to_date: string;
+        };
+        /** LineRichMenuKindOut */
+        LineRichMenuKindOut: {
+            /**
+             * Areas
+             * @default []
+             */
+            areas: components["schemas"]["LineRichMenuAreaOut"][];
+            /** Available */
+            available: boolean;
+            /** Impression Users */
+            impression_users?: number | null;
+            /** Impressions */
+            impressions?: number | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "default" | "booked";
+        };
+        /**
+         * LineRichMenuOut
+         * @description 程式建的圖文選單（2026-11-28，docs/specs/2026-11-28-line-apis-design.md §4）。
+         */
+        LineRichMenuOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "all" | "booked";
+            /** Outdated */
+            outdated: boolean;
+        };
+        /** LineRichMenuUpdate */
+        LineRichMenuUpdate: {
+            /** Mode */
+            mode: ("all" | "booked") | null;
         };
         /** LineSettingsOut */
         LineSettingsOut: {
@@ -8842,6 +10278,31 @@ export interface components {
              */
             expires_at: string;
         };
+        /** LineWebhookCheckOut */
+        LineWebhookCheckOut: {
+            /** Account Key */
+            account_key: string;
+            /** Active */
+            active?: boolean | null;
+            /** Endpoint */
+            endpoint?: string | null;
+            /** Error Status */
+            error_status?: number | null;
+            /** Expected Url */
+            expected_url: string | null;
+            /** Matches */
+            matches?: boolean | null;
+            test?: components["schemas"]["LineWebhookTestOut"] | null;
+        };
+        /** LineWebhookTestOut */
+        LineWebhookTestOut: {
+            /** Reason */
+            reason: string;
+            /** Status Code */
+            status_code: number | null;
+            /** Success */
+            success: boolean;
+        };
         /** LoginRequest */
         LoginRequest: {
             /**
@@ -8851,6 +10312,11 @@ export interface components {
             email: string;
             /** Password */
             password: string;
+            /**
+             * Remember
+             * @default false
+             */
+            remember: boolean;
         };
         /** LoginResponse */
         LoginResponse: {
@@ -9136,6 +10602,243 @@ export interface components {
             /** Width */
             width: number | null;
         };
+        /** MetaAdAccountOut */
+        MetaAdAccountOut: {
+            /** Account Id */
+            account_id: string;
+            /** Currency */
+            currency: string | null;
+            /** Last Attempt At */
+            last_attempt_at: string | null;
+            /** Last Error */
+            last_error: string | null;
+            /** Last Success At */
+            last_success_at: string | null;
+            /** Name */
+            name: string | null;
+            /** Token Data Access Expires At */
+            token_data_access_expires_at: string | null;
+            /** Token Expires At */
+            token_expires_at: string | null;
+        };
+        /**
+         * MetaCampaignOut
+         * @description 一個 Meta 行銷活動整檔的累計（不受月份區間影響）。
+         */
+        MetaCampaignOut: {
+            /** Account Id */
+            account_id: string;
+            /** Active */
+            active: boolean;
+            /** Campaign Id */
+            campaign_id: string;
+            /** Completed */
+            completed: number;
+            /** Converted */
+            converted: number;
+            /** Cost Per Completed */
+            cost_per_completed: number | null;
+            /** Cost Per Deposit */
+            cost_per_deposit: number | null;
+            /** Cost Per Lead */
+            cost_per_lead: number | null;
+            /** Deposited */
+            deposited: number;
+            /** Ended On */
+            ended_on: string | null;
+            /** Impressions */
+            impressions: number;
+            /** Leads */
+            leads: number;
+            /** Link Clicks */
+            link_clicks: number;
+            /** Name */
+            name: string;
+            /** Objective */
+            objective: string | null;
+            /** Scheduled End On */
+            scheduled_end_on: string | null;
+            /** Spend */
+            spend: number;
+            /** Started On */
+            started_on: string | null;
+            /** Status */
+            status: string | null;
+        };
+        /** MetaCampaignsOut */
+        MetaCampaignsOut: {
+            /** Accounts */
+            accounts: components["schemas"]["MetaAdAccountOut"][];
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Campaigns */
+            campaigns: components["schemas"]["MetaCampaignOut"][];
+            /** Configured */
+            configured: boolean;
+        };
+        /** MetaLeadAnswerOut */
+        MetaLeadAnswerOut: {
+            /** Answer */
+            answer: string;
+            /** Question */
+            question: string;
+        };
+        /** MetaLeadCounts */
+        MetaLeadCounts: {
+            /**
+             * Converted
+             * @default 0
+             */
+            converted: number;
+            /**
+             * Dismissed
+             * @default 0
+             */
+            dismissed: number;
+            /**
+             * New
+             * @default 0
+             */
+            new: number;
+        };
+        /** MetaLeadListOut */
+        MetaLeadListOut: {
+            /** Configured */
+            configured: boolean;
+            counts: components["schemas"]["MetaLeadCounts"];
+            /** Leads */
+            leads: components["schemas"]["MetaLeadOut"][];
+            sync: components["schemas"]["MetaLeadSyncStatusOut"] | null;
+            /** Sync Seconds */
+            sync_seconds: number;
+        };
+        /** MetaLeadOut */
+        MetaLeadOut: {
+            /** Answers */
+            answers: components["schemas"]["MetaLeadAnswerOut"][];
+            /** Campus Key */
+            campus_key: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Form Name */
+            form_name: string | null;
+            /** Handled At */
+            handled_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Organic */
+            is_organic: boolean | null;
+            /** Parent Name */
+            parent_name: string | null;
+            /** Phone */
+            phone: string | null;
+            /** Platform */
+            platform: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "new" | "converted" | "dismissed";
+            /** Visit Parent Name */
+            visit_parent_name?: string | null;
+            /** Visit Request Id */
+            visit_request_id: string | null;
+        };
+        /**
+         * MetaLeadPendingOut
+         * @description 看得到的各校還沒處理的新名單數（側欄提示用）；只列有新名單的校。
+         */
+        MetaLeadPendingOut: {
+            /** Campuses */
+            campuses: {
+                [key: string]: number;
+            };
+        };
+        /** MetaLeadSyncIn */
+        MetaLeadSyncIn: {
+            /** Campus Key */
+            campus_key: string;
+        };
+        /** MetaLeadSyncStatusOut */
+        MetaLeadSyncStatusOut: {
+            /** Last Attempt At */
+            last_attempt_at: string | null;
+            /** Last Count */
+            last_count: number | null;
+            /** Last Error */
+            last_error: string | null;
+            /** Last Success At */
+            last_success_at: string | null;
+        };
+        /** MonthlyOut */
+        MonthlyOut: {
+            /** Booked Sessions */
+            booked_sessions: number | null;
+            /** Bookings */
+            bookings: number | null;
+            /** Complete */
+            complete: boolean;
+            /** Computed At */
+            computed_at: string | null;
+            /** Devices */
+            devices: components["schemas"]["MonthlyRowOut"][];
+            /** First Day */
+            first_day: string | null;
+            /** Form */
+            form: components["schemas"]["MonthlyRowOut"][];
+            /** Last Day */
+            last_day: string | null;
+            /** Median Session Ms */
+            median_session_ms: number | null;
+            /** Month */
+            month: string;
+            /** Page Views */
+            page_views: number;
+            /** Pages */
+            pages: components["schemas"]["MonthlyRowOut"][];
+            /** Returning */
+            returning: components["schemas"]["MonthlyRowOut"][];
+            /** Sessions */
+            sessions: number | null;
+            /** Sources */
+            sources: components["schemas"]["MonthlyRowOut"][];
+            /** Visits */
+            visits: number | null;
+        };
+        /** MonthlyRowOut */
+        MonthlyRowOut: {
+            /** Booked Sessions */
+            booked_sessions: number;
+            /** Key */
+            key: string;
+            /** Median Ms */
+            median_ms: number | null;
+            /** Sessions */
+            sessions: number;
+            /** Visits */
+            visits: number;
+        };
+        /** MonthlySummaryOut */
+        MonthlySummaryOut: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Months */
+            months: components["schemas"]["MonthlyOut"][];
+            /** Stats Start */
+            stats_start: string | null;
+        };
         /** NoDepositReasonOption */
         NoDepositReasonOption: {
             /** Priority */
@@ -9204,6 +10907,80 @@ export interface components {
             high_potential_count: number;
             /** Overdue Followup Count */
             overdue_followup_count: number;
+        };
+        /**
+         * NotFoundIn
+         * @description 與 web/shared/telemetry.ts 的 validateNotFound 同一套規則。
+         */
+        NotFoundIn: {
+            /**
+             * Event
+             * @constant
+             */
+            event: "not_found";
+            /** Path */
+            path: string;
+            /**
+             * Ref
+             * @enum {string}
+             */
+            ref: "none" | "internal" | "search" | "external";
+        };
+        /** NotFoundPathOut */
+        NotFoundPathOut: {
+            /** Hits */
+            hits: number;
+            /**
+             * Last Day
+             * Format: date
+             */
+            last_day: string;
+            /** Path */
+            path: string;
+            /** Refs */
+            refs: components["schemas"]["NotFoundRefOut"][];
+            /** Visitor Hits */
+            visitor_hits: number;
+        };
+        /** NotFoundRefOut */
+        NotFoundRefOut: {
+            /** Hits */
+            hits: number;
+            /**
+             * Ref
+             * @enum {string}
+             */
+            ref: "none" | "internal" | "search" | "external" | "crawler";
+        };
+        /** NotFoundSummaryOut */
+        NotFoundSummaryOut: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Days */
+            days: number;
+            /** Paths */
+            paths: components["schemas"]["NotFoundPathOut"][];
+            /** Paths Total */
+            paths_total: number;
+            /** Probe Hits */
+            probe_hits: number;
+            /** Probe Paths */
+            probe_paths: number;
+            /**
+             * Since
+             * Format: date
+             */
+            since: string;
+            /** Totals */
+            totals: components["schemas"]["NotFoundRefOut"][];
+            /**
+             * Until
+             * Format: date
+             */
+            until: string;
         };
         /** NotificationCampusCountOut */
         NotificationCampusCountOut: {
@@ -9334,6 +11111,13 @@ export interface components {
              * Format: time
              */
             start_time: string;
+        };
+        /** OfficeHoursOut */
+        OfficeHoursOut: {
+            /** Hours */
+            hours: number[];
+            /** Weekdays */
+            weekdays: number[];
         };
         /**
          * OutboxDeliveredOut
@@ -9490,6 +11274,8 @@ export interface components {
             available: boolean;
             /** Basic Id */
             basic_id?: string | null;
+            /** Friend */
+            friend?: boolean | null;
             /** Linked */
             linked: boolean;
         };
@@ -9575,6 +11361,60 @@ export interface components {
             status: string;
             /** Version */
             version: number;
+        };
+        /** PasskeyLoginOptionsRequest */
+        PasskeyLoginOptionsRequest: {
+            /**
+             * Remember
+             * @default false
+             */
+            remember: boolean;
+        };
+        /** PasskeyLoginVerify */
+        PasskeyLoginVerify: {
+            /** Credential */
+            credential: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * PasskeyOptions
+         * @description WebAuthn 的建立／取得參數（PublicKeyCredentialCreationOptions／RequestOptions 的 JSON 形式），
+         *     前端轉成二進位後交給 navigator.credentials。
+         */
+        PasskeyOptions: {
+            /** Public Key */
+            public_key: {
+                [key: string]: unknown;
+            };
+        };
+        /** PasskeyOut */
+        PasskeyOut: {
+            /** Backed Up */
+            backed_up: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Last Used At */
+            last_used_at?: string | null;
+            /** Name */
+            name: string;
+        };
+        /** PasskeyRegisterVerify */
+        PasskeyRegisterVerify: {
+            /** Credential */
+            credential: {
+                [key: string]: unknown;
+            };
+            /** Name */
+            name?: string | null;
         };
         /**
          * PasswordChangeRequest
@@ -9689,6 +11529,18 @@ export interface components {
             submitted_by_email: string | null;
             /** Version */
             version: number;
+        };
+        /**
+         * PermissionRowOut
+         * @description 權限表的一項（app/auth/permissions.py 的 permission_table）。
+         */
+        PermissionRowOut: {
+            /** Grant */
+            grant?: string | null;
+            /** Key */
+            key: string;
+            /** Roles */
+            roles: components["schemas"]["Role"][];
         };
         /**
          * PotentialAssumptionOut
@@ -9940,10 +11792,20 @@ export interface components {
             /** External Url */
             external_url: string | null;
             /**
+             * Line Liff Enabled
+             * @default false
+             */
+            line_liff_enabled: boolean;
+            /**
              * Line Notify Enabled
              * @default false
              */
             line_notify_enabled: boolean;
+            /**
+             * Line Pnp Enabled
+             * @default false
+             */
+            line_pnp_enabled: boolean;
             /** Line Url */
             line_url: string | null;
             /** Message */
@@ -10554,6 +12416,22 @@ export interface components {
             expected_current_release_id?: string | null;
         };
         /**
+         * RememberedUsageOut
+         * @description 這台裝置記住預約的使用次數（2026-11-19 §7），依事件發生的台北日落在期間內。
+         */
+        RememberedUsageOut: {
+            /** Dismissed */
+            dismissed: number;
+            /** First Day */
+            first_day: string | null;
+            /** Opened */
+            opened: number;
+            /** Opened Without Email */
+            opened_without_email: number;
+            /** Shown */
+            shown: number;
+        };
+        /**
          * RememberedVisitOut
          * @description 這台裝置記住的預約（2026-11-16 規格 §3）：預約頁上方提示列只要這些。刻意不回姓名、電話、
          *     Email——共用裝置的其他人看到的也只有日期、場次與校區；要看資料得按「修改或取消」換 session。
@@ -10791,6 +12669,34 @@ export interface components {
              */
             revision_id: string;
         };
+        /** SearchDemandGeoOut */
+        SearchDemandGeoOut: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+        };
+        /** SearchDemandOut */
+        SearchDemandOut: {
+            /** Configured */
+            configured: boolean;
+            /** Error */
+            error: string | null;
+            /** Failed */
+            failed: boolean;
+            /** Geos */
+            geos: components["schemas"]["SearchDemandGeoOut"][];
+            /** Keyword Limit */
+            keyword_limit: number;
+            /** Keywords */
+            keywords: components["schemas"]["SearchKeywordOut"][];
+            /** Last Attempt At */
+            last_attempt_at: string | null;
+            /** Last Success At */
+            last_success_at: string | null;
+            /** Months */
+            months: string[];
+        };
         /** SearchDeviceRowOut */
         SearchDeviceRowOut: {
             /** Clicks */
@@ -10819,13 +12725,47 @@ export interface components {
             end?: string | null;
             /** Error */
             error?: string | null;
+            /** Missed Queries */
+            missed_queries?: components["schemas"]["SearchQueryRowOut"][];
             /** Pages */
             pages?: components["schemas"]["SearchPageRowOut"][];
             /** Queries */
             queries?: components["schemas"]["SearchQueryRowOut"][];
+            /** Queries Seen */
+            queries_seen?: number | null;
+            /** Query Groups */
+            query_groups?: components["schemas"]["SearchQueryGroupOut"][];
             /** Start */
             start?: string | null;
             totals?: components["schemas"]["SearchMetricsOut"] | null;
+        };
+        /** SearchKeywordIn */
+        SearchKeywordIn: {
+            /** Text */
+            text: string;
+        };
+        /** SearchKeywordOut */
+        SearchKeywordOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: string;
+            /** Synced At */
+            synced_at: string | null;
+            /** Text */
+            text: string;
+            /** Volumes */
+            volumes: components["schemas"]["SearchKeywordVolumesOut"][];
+        };
+        /** SearchKeywordVolumesOut */
+        SearchKeywordVolumesOut: {
+            /** Cells */
+            cells: components["schemas"]["SearchVolumeCellOut"][];
+            /** Geo */
+            geo: string;
         };
         /** SearchMetricsOut */
         SearchMetricsOut: {
@@ -10851,18 +12791,50 @@ export interface components {
             /** Position */
             position: number;
         };
+        /** SearchQueryGroupOut */
+        SearchQueryGroupOut: {
+            /** Clicks */
+            clicks: number;
+            /** Ctr */
+            ctr: number | null;
+            /**
+             * Group
+             * @enum {string}
+             */
+            group: "brand" | "local" | "category" | "other";
+            /** Impressions */
+            impressions: number;
+            /** Position */
+            position: number | null;
+            /** Queries */
+            queries: number;
+        };
         /** SearchQueryRowOut */
         SearchQueryRowOut: {
             /** Clicks */
             clicks: number;
             /** Ctr */
             ctr: number;
+            /**
+             * Group
+             * @enum {string}
+             */
+            group: "brand" | "local" | "category" | "other";
             /** Impressions */
             impressions: number;
             /** Position */
             position: number;
             /** Query */
             query: string;
+        };
+        /** SearchVolumeCellOut */
+        SearchVolumeCellOut: {
+            /** Available */
+            available: boolean;
+            /** Month */
+            month: string;
+            /** Searches */
+            searches: number | null;
         };
         /**
          * SeatOut
@@ -11034,6 +13006,21 @@ export interface components {
             overwrite: boolean;
             /** School Year */
             school_year: number;
+        };
+        /** StatsHealthOut */
+        StatsHealthOut: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Issues */
+            issues: components["schemas"]["HealthIssueOut"][];
         };
         /** StudentMove */
         StudentMove: {
@@ -11423,8 +13410,15 @@ export interface components {
             id: string;
             /** Is Active */
             is_active: boolean;
+            /** Last Login At */
+            last_login_at?: string | null;
             /** Line Linked */
             line_linked: boolean;
+            /**
+             * Passkey Count
+             * @default 0
+             */
+            passkey_count: number;
             role: components["schemas"]["Role"];
         };
         /**
@@ -11699,6 +13693,23 @@ export interface components {
             /** Source */
             source: string | null;
         };
+        /**
+         * VisitLineNotifyOut
+         * @description 這筆預約已經綁了 LINE 通知（2026-11-28：在 LINE App 裡預約時送單當下就綁）。
+         */
+        VisitLineNotifyOut: {
+            /** Account Name */
+            account_name?: string | null;
+            /** Add Friend Url */
+            add_friend_url?: string | null;
+            /** Friend */
+            friend?: boolean | null;
+            /**
+             * Linked
+             * @default true
+             */
+            linked: boolean;
+        };
         /** VisitRequestCancelRequest */
         VisitRequestCancelRequest: {
             /** Reason */
@@ -11727,6 +13738,8 @@ export interface components {
             email?: string | null;
             /** Expected Start */
             expected_start?: string | null;
+            /** Line Id Token */
+            line_id_token?: string | null;
             /** Parent Name */
             parent_name: string;
             /** Party Size */
@@ -11817,6 +13830,8 @@ export interface components {
             last_touch_on?: string | null;
             /** Last Touch Source */
             last_touch_source?: string | null;
+            /** Parent Attendance Confirmed At */
+            parent_attendance_confirmed_at?: string | null;
             /** Parent Name */
             parent_name: string;
             /** Party Size */
@@ -11943,6 +13958,8 @@ export interface components {
             last_touch_on?: string | null;
             /** Last Touch Source */
             last_touch_source?: string | null;
+            /** Parent Attendance Confirmed At */
+            parent_attendance_confirmed_at?: string | null;
             /** Parent Change Deadline Hours */
             parent_change_deadline_hours: number;
             /** Parent Name */
@@ -12000,6 +14017,8 @@ export interface components {
             email?: string | null;
             /** Expected Start */
             expected_start?: string | null;
+            /** Meta Lead Id */
+            meta_lead_id?: string | null;
             /** Note */
             note?: string | null;
             /** Parent Name */
@@ -12034,6 +14053,7 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            line_notify?: components["schemas"]["VisitLineNotifyOut"] | null;
             /** Manage Path */
             manage_path?: string | null;
             /**
@@ -12284,6 +14304,41 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    get_ad_conversion_status_api_website_v1_admin_admissions_ad_conversions_get: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ivy_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdConversionStatusOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_ad_roi_api_website_v1_admin_admissions_ad_roi_get: {
         parameters: {
             query: {
@@ -13402,6 +15457,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JourneyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_meta_campaigns_api_website_v1_admin_admissions_meta_campaigns_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ivy_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetaCampaignsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sync_meta_campaigns_api_website_v1_admin_admissions_meta_campaigns_sync_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ivy_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetaCampaignsOut"];
                 };
             };
             /** @description Validation Error */
@@ -14779,6 +16900,76 @@ export interface operations {
             };
         };
     };
+    get_contact_hours_api_website_v1_admin_analytics_contact_hours_get: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ivy_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactHoursOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_crawlers_api_website_v1_admin_analytics_crawlers_get: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ivy_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrawlerSummaryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_engagement_api_website_v1_admin_analytics_engagement_get: {
         parameters: {
             query?: {
@@ -14881,6 +17072,107 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AnalyticsFunnelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_stats_health_api_website_v1_admin_analytics_health_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ivy_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatsHealthOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_monthly_api_website_v1_admin_analytics_monthly_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ivy_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonthlySummaryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_not_found_api_website_v1_admin_analytics_not_found_get: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ivy_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotFoundSummaryOut"];
                 };
             };
             /** @description Validation Error */
@@ -15115,6 +17407,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BookingReadinessOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_business_profile_api_website_v1_admin_business_profile_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ivy_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BusinessProfileOut"];
                 };
             };
             /** @description Validation Error */
@@ -16377,6 +18702,150 @@ export interface operations {
             };
         };
     };
+    get_line_demographics_api_website_v1_admin_line_insights_demographics_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ivy_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LineDemographicsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_line_rich_menu_api_website_v1_admin_line_accounts__account_key__rich_menu_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path: {
+                account_key: string;
+            };
+            cookie?: {
+                ivy_admin_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LineRichMenuUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LineSettingsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_line_rich_menu_insight_api_website_v1_admin_line_accounts__account_key__rich_menu_insight_get: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path: {
+                account_key: string;
+            };
+            cookie?: {
+                ivy_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LineRichMenuInsightOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_line_webhook_api_website_v1_admin_line_accounts__account_key__webhook_check_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path: {
+                account_key: string;
+            };
+            cookie?: {
+                ivy_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LineWebhookCheckOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     update_line_campus_target_api_website_v1_admin_line_campus_targets__campus_key__put: {
         parameters: {
             query?: never;
@@ -16488,6 +18957,41 @@ export interface operations {
             };
         };
     };
+    get_line_group_members_api_website_v1_admin_line_groups__target_id__members_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path: {
+                target_id: string;
+            };
+            cookie?: {
+                ivy_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LineGroupMembersOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     update_line_parent_account_api_website_v1_admin_line_parent_accounts__campus_key__put: {
         parameters: {
             query?: never;
@@ -16567,6 +19071,8 @@ export interface operations {
                 tag?: string | null;
                 /** @description 檔名、圖片說明、內部備註或標籤片段 */
                 q?: string | null;
+                /** @description 和 q 一起用：名稱含搜尋字的內容種類代號（逗號分隔，後台依中文名稱換算），用在這些內容最新一版的素材也算符合；沒有 q 時不作用 */
+                q_used_in?: string | null;
                 /** @description active＝一般素材（選圖器用這個）；archived＝已封存；deleted＝待清理 */
                 state?: "active" | "archived" | "deleted";
                 /** @description __shared＝只列跨校共用；校區代號＝只列那一校（看不到的校區沒有結果）；不帶＝看得到的全部 */
@@ -17111,6 +19617,182 @@ export interface operations {
             };
         };
     };
+    list_meta_leads_api_website_v1_admin_meta_leads_get: {
+        parameters: {
+            query: {
+                campus_key: string;
+                status?: "new" | "converted" | "dismissed";
+            };
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ivy_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetaLeadListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pending_meta_leads_api_website_v1_admin_meta_leads_pending_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ivy_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetaLeadPendingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sync_meta_leads_api_website_v1_admin_meta_leads_sync_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ivy_admin_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MetaLeadSyncIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetaLeadListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dismiss_meta_lead_api_website_v1_admin_meta_leads__lead_id__dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path: {
+                lead_id: string;
+            };
+            cookie?: {
+                ivy_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetaLeadOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_meta_lead_api_website_v1_admin_meta_leads__lead_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path: {
+                lead_id: string;
+            };
+            cookie?: {
+                ivy_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetaLeadOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_my_notifications_api_website_v1_admin_my_notifications_get: {
         parameters: {
             query?: never;
@@ -17456,6 +20138,39 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_permission_table_api_website_v1_admin_permission_table_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ivy_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PermissionRowOut"][];
                 };
             };
             /** @description Validation Error */
@@ -17874,6 +20589,109 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["RetentionReportOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_search_demand_api_website_v1_admin_search_demand_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ivy_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchDemandOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_search_keyword_api_website_v1_admin_search_demand_keywords_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ivy_admin_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SearchKeywordIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchKeywordOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_search_keyword_api_website_v1_admin_search_demand_keywords__keyword_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path: {
+                keyword_id: string;
+            };
+            cookie?: {
+                ivy_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -19692,6 +22510,7 @@ export interface operations {
         parameters: {
             query?: {
                 redirect?: string | null;
+                remember?: boolean;
             };
             header?: never;
             path?: never;
@@ -19811,6 +22630,7 @@ export interface operations {
         parameters: {
             query?: {
                 redirect?: string | null;
+                remember?: boolean;
             };
             header?: never;
             path?: never;
@@ -19970,6 +22790,216 @@ export interface operations {
             };
         };
     };
+    list_passkeys_api_website_v1_auth_passkeys_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ivy_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    login_options_api_website_v1_auth_passkeys_login_options_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PasskeyLoginOptionsRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyOptions"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    login_verify_api_website_v1_auth_passkeys_login_verify_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyLoginVerify"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    register_options_api_website_v1_auth_passkeys_register_options_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ivy_admin_session?: string | null;
+            };
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ReauthRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyOptions"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    register_verify_api_website_v1_auth_passkeys_register_verify_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ivy_admin_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyRegisterVerify"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_passkey_api_website_v1_auth_passkeys__passkey_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path: {
+                passkey_id: string;
+            };
+            cookie?: {
+                ivy_admin_session?: string | null;
+            };
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ReauthRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     complete_password_reset_api_website_v1_auth_password_reset_complete_post: {
         parameters: {
             query?: never;
@@ -20076,6 +23106,43 @@ export interface operations {
             };
         };
     };
+    list_leads_api_website_v1_integrations_ivy_management_leads_get: {
+        parameters: {
+            query: {
+                /** @description 上一頁回傳的 next_cursor；不透明字串，不要自己組 */
+                cursor?: string | null;
+                limit?: number;
+                /** @description 要拉哪一校的資料（義華 yihua、明華 minghua…） */
+                campus_key: string;
+            };
+            header?: {
+                "X-Ivy-Integration-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeadsPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     create_analytics_event_api_website_v1_public_analytics_events_post: {
         parameters: {
             query?: never;
@@ -20148,6 +23215,37 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ClientErrorIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_crawler_hits_api_website_v1_public_crawler_hits_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CrawlerBatchIn"];
             };
         };
         responses: {
@@ -20255,6 +23353,37 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_not_found_api_website_v1_public_not_found_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotFoundIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -20694,7 +23823,9 @@ export interface operations {
                 "X-Ivy-Parent"?: string | null;
             };
             path?: never;
-            cookie?: never;
+            cookie?: {
+                ivy_visit_remember?: string | null;
+            };
         };
         requestBody?: never;
         responses: {

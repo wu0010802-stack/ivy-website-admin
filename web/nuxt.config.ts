@@ -1,5 +1,6 @@
 import { MOTION_LAYOUT_SCRIPT } from './app/utils/inline-scripts'
 import { normalizeSiteOrigin } from './app/utils/seo'
+import { liffOnlyManifestKeys } from './shared/line-liff'
 import fontManifest from './app/generated/font-manifest.json'
 
 // https://nuxt.com/docs/api/configuration/nuxt-config
@@ -69,6 +70,8 @@ export default defineNuxtConfig({
         // 就漏掉了，首頁以外每頁又 prefetch 了 three（2026-10-21 正式站掃描發現），兩個來源都要排除。
         if (/(?:^|\/)(?:node_modules\/three\/|utils\/three-lite\.ts)/.test(entry.src ?? key)) entry.prefetch = false
       }
+      // 2026-11-28 LIFF SDK：只有 LINE App 內的瀏覽器才 import（app/utils/line-liff.ts），其他訪客在預約頁不預先下載。
+      for (const key of liffOnlyManifestKeys(manifest)) manifest[key]!.prefetch = false
     }
   },
 
@@ -88,6 +91,9 @@ export default defineNuxtConfig({
     // 2026-11-11：30 週年紀念影片的影片、預告、封面、縮圖（build-anniversary-film.py 產生，檔名都帶雜湊）
     '/assets/anniversary-film/**': { headers: { 'cache-control': 'public, max-age=31536000, immutable' } },
     '/assets/fonts/subsets/**': { headers: { 'cache-control': 'public, max-age=31536000, immutable' } },
+    // 後台的 JS、CSS、圖片（vite build）檔名都帶內容雜湊（2026-12-22）：原本沒有這個標頭，每次重新打開後台都要把
+    // 三十到六十幾個檔案逐一問過伺服器。後台的 HTML 不在這個路徑底下，照舊不快取。
+    '/admin/assets/**': { headers: { 'cache-control': 'public, max-age=31536000, immutable' } },
     '/favicon.ico': { headers: { 'cache-control': 'public, max-age=86400, stale-while-revalidate=604800' } }
   },
 
@@ -109,7 +115,7 @@ export default defineNuxtConfig({
       // styles.css，不再另載一支阻塞渲染的 brand-fonts.css。只預載首屏
       // 一定會用到的小檔：LINE Seed TW 首屏 critical 分片（Bold 約 14 KB；
       // scripts/subset-critical-fonts.py 產生，URL 取自 font-manifest.json 的
-      // preload。ExtraBold 目前沒有首屏文字，不預載）與兩個品牌子集（woff2 合計 11 KB，2026-10-20 前是 woff 14 KB）；
+      // preload；ExtraBold 的 critical 約 12 KB 也預載，首頁標語的關鍵字 .hero-key 是 800，2026-12-21）與兩個品牌子集（woff2 合計 11 KB，2026-10-20 前是 woff 14 KB）；
       // 其餘 unicode-range 分片（font-subsets.css 與執行時才掛上的 lineseed-extended-*.css，
       // 見 plugins/title-font-slices.client.ts）等頁面用到那些字才下載，不跟 LCP 圖片搶手機頻寬。
       link: [
@@ -172,7 +178,11 @@ export default defineNuxtConfig({
       // ChatGPT 廣告的 OpenAI 評估像素（2026-11-15）：NUXT_PUBLIC_OPENAI_PIXEL_ID，規則同上（預設空白＝關）。
       openaiPixelId: '',
       // LINE Tag（2026-11-16）：NUXT_PUBLIC_LINE_TAG_ID（UUID），規則同上（預設空白＝關）。
-      lineTagId: ''
+      lineTagId: '',
+      // 在 LINE 裡預約、預約當下綁 LINE（2026-11-28，app/utils/line-liff.ts、CSP 見 shared/line-liff.ts）：
+      // NUXT_PUBLIC_LINE_LIFF_ID（數字-英數，例如 1234567890-AbcdEfgh），規則同 gaMeasurementId：預設空白＝關、不讀 process.env。
+      // 格式不符視同未設定。API 端要同時設 WEBSITE_LINE_LIFF_ID 才生效。
+      lineLiffId: ''
     }
   }
 

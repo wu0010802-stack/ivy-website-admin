@@ -30,6 +30,9 @@ export const ERROR_CODE_MESSAGES: Record<string, string> = {
   LINE_NOT_CONFIGURED: '尚未設定 LINE 官方帳號的 Messaging API 金鑰',
   LINE_GROUP_UNAVAILABLE: '官方帳號不在這個群組裡，請重新把它拉進群組',
   LINE_ACCOUNT_UNAVAILABLE: '這個官方帳號還沒設定金鑰，或不能用在這個校區',
+  // 圖文選單（2026-11-28）
+  LINE_RICH_MENU_UNAVAILABLE: '還沒設定官網網址，不能建立圖文選單',
+  LINE_RICH_MENU_FAILED: 'LINE 沒有建立成功，請稍後再試',
   LINE_GROUP_UNVERIFIED: '這個群組還沒驗證：請先產生驗證碼，貼到要綁定的 LINE 群組裡，再選這個群組',
   RECRUITMENT_VISIT_VERSION_CONFLICT: '這筆招生訪視剛被其他人修改，請重新載入後再操作',
   RECRUITMENT_VISIT_ANONYMIZED: '這筆招生訪視已依保存政策匿名化，不能再修改',
@@ -44,6 +47,7 @@ export const ERROR_CODE_MESSAGES: Record<string, string> = {
   FOLLOW_UP_NOT_TRACKED: '已到場或已取消的案件不會列入到期待追蹤；參觀後的追蹤請記在招生訪視',
   // 2026-10-06 稽核修正（後端同步加的代碼；訊息以後端為準，這裡只在沒給 message 時用）
   SLOT_DUPLICATE: '這個時間已經有一場了',
+  SLOT_DAY_OFF: '這天設了整天休假，請先取消休假',
   RECRUITMENT_ENROLLED_TERM_LOCKED: '已註冊的訪視不能直接改入學學期，要改請先取消註冊',
   RECRUITMENT_SEAT_TERM_LOCKED: '已保留座位的訪視要改學期，請用保留座位調整',
   CONTENT_REVISION_REJECTED: '這一版已被退回，請修改後重新儲存',

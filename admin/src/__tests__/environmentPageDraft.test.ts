@@ -64,7 +64,7 @@ describe('環境頁的內建內容（初稿）', () => {
     expect(draft.spaces[0]!.title).not.toBe('改過')
   })
 
-  it('餐點時間是 HH:MM 且由早到晚（官網太陽弧的位置照序號固定）', () => {
+  it('餐點時間是 HH:MM 且由早到晚（官網五個盤子的圖示照序號固定）', () => {
     const times = environmentPageDraft().meals.map((meal) => meal.time)
     expect(times.every((time) => mealTimeError(time) === '')).toBe(true)
     expect([...times].sort()).toEqual(times)
@@ -225,7 +225,7 @@ describe('側欄、標籤與網址', () => {
     const item = items.find((i) => i.name === 'environment-page')!
     expect(item.path).toBe('/content/environment-page')
     expect(item.title).toBe('常春藤環境頁')
-    expect(item.roles).toEqual(['super_admin'])
+    expect(item.capability).toBe('content.shared')
     expect(item.shared).toBe(true)
     for (const word of ['環境', '餐點', '保育', '校園']) expect(item.keywords, word).toContain(word)
     expect(items.findIndex((i) => i.name === 'environment-page')).toBe(items.findIndex((i) => i.name === 'curriculum-page') + 1)

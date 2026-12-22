@@ -20,11 +20,18 @@ export interface TurnstileApi {
   remove(widgetId?: string): void
 }
 
-let loading: Promise<TurnstileApi> | null = null
+// 腳本這麼久沒有回應（連線卡住，不會有 error 事件）就先告訴家長載入失敗、給「重新載入驗證」（2026-12-22，VisitForm.vue）；
+// 不放棄這次載入，晚到的腳本照樣接上。
+export const TURNSTILE_SLOW_MS = 20_000
 
-/** 測試用：忘掉進行中的載入。 */
+let loading: Promise<TurnstileApi> | null = null
+let loadingScript: HTMLScriptElement | null = null
+
+/** 放棄進行中的載入：下次呼叫 loadTurnstile 會重新插入腳本（家長按「重新載入驗證」、測試）。 */
 export function resetTurnstileLoader(): void {
   loading = null
+  loadingScript?.remove()
+  loadingScript = null
 }
 
 /** 載入一次 Turnstile 腳本；失敗時移除腳本，下次呼叫可以重試。 */
@@ -47,6 +54,7 @@ export function loadTurnstile(doc: Document = document): Promise<TurnstileApi> {
     throw error
   })
   loading = pending
+  loadingScript = script
   doc.head.appendChild(script)
   return pending
 }

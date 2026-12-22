@@ -50,8 +50,8 @@ const search = (overrides: Partial<SearchInsights> = {}): SearchInsights => ({
   as_of: '2026-11-12T06:00:00Z',
   totals: { clicks: 42, impressions: 1000, ctr: 0.042, position: 8.8 },
   queries: [
-    { query: '常春藤幼兒園', clicks: 20, impressions: 300, ctr: 0.0667, position: 2.3 },
-    { query: '義華 幼兒園', clicks: 9, impressions: 200, ctr: 0.045, position: 5.5 },
+    { query: '常春藤幼兒園', group: 'brand', clicks: 20, impressions: 300, ctr: 0.0667, position: 2.3 },
+    { query: '義華 幼兒園', group: 'brand', clicks: 9, impressions: 200, ctr: 0.045, position: 5.5 },
   ],
   pages: [
     { page: '/', clicks: 25, impressions: 500, ctr: 0.05, position: 4 },
@@ -84,12 +84,46 @@ describe('Google 搜尋面板', () => {
     const totals = wrapper.find('[data-test="search-totals"]')
     expect(totals.text()).toContain('點進官網')
     expect(totals.text()).toContain('42')
-    expect(totals.text()).toContain('1000')
+    // 2026-11-20：四位數以上加千分位。
+    expect(totals.text()).toContain('1,000')
     expect(totals.text()).toContain('4.2%')
     expect(totals.text()).toContain('8.8')
     // 期間、單位與涵蓋範圍；資料延遲寫在區塊小字。
     expect(wrapper.text()).toContain('2026/10/16–2026/11/12')
     expect(wrapper.text()).toContain('2–3 天延遲')
+  })
+
+  it('2026-11-20 可讀性：字詞類的表加千分位、名稱欄以詞為下限、表頭標了斷行位置', async () => {
+    const { wrapper } = await mountPanel(search({
+      queries_seen: 312,
+      query_groups: [
+        { group: 'brand', queries: 41, clicks: 1280, impressions: 19200, ctr: 0.0667, position: 2.8 },
+        { group: 'category', queries: 1180, clicks: 27, impressions: 1410, ctr: 0.0191, position: 18.9 },
+      ],
+      missed_queries: [{ query: '高雄 幼兒園 推薦', group: 'local', clicks: 2, impressions: 3840, ctr: 0.0005, position: 11.2 }],
+    }))
+    const groups = wrapper.get('[data-test="search-groups"]')
+    expect(groups.findAll('tbody tr')[0]!.findAll('td').map((cell) => cell.text()).slice(0, 3)).toEqual(['41', '1,280', '19,200'])
+    expect(groups.findAll('tbody tr')[1]!.findAll('td')[0]!.text()).toBe('1,180')
+    expect(wrapper.get('[data-test="search-missed"] tbody td').text()).toBe('3,840')
+    // 表頭文字不變，只多了可以斷行的位置。
+    expect(groups.findAll('thead th').map((th) => th.text())).toEqual(['字詞', '字詞數', '點進官網', '出現次數', '比例', '排名'])
+    expect(groups.findAll('thead th')[2]!.find('wbr').exists()).toBe(true)
+    for (const name of ['search-groups', 'search-missed', 'search-queries']) expect(wrapper.get(`[data-test="${name}"]`).classes()).toContain('search__table--words')
+    // 頁面表的路徑沒有空格可斷，照舊任意斷。
+    expect(wrapper.get('[data-test="search-pages"]').classes()).not.toContain('search__table--words')
+  })
+
+  it('2026-11-20：搜尋字詞超過 10 個先列前 10 個，可以展開', async () => {
+    const queries = Array.from({ length: 14 }, (_, index) => ({ query: `字詞 ${index + 1}`, group: 'other' as const, clicks: 20 - index, impressions: 300, ctr: 0.05, position: 3 }))
+    const { wrapper } = await mountPanel(search({ queries }))
+    expect(wrapper.findAll('[data-test="search-queries"] tbody tr')).toHaveLength(10)
+    const toggle = wrapper.get('[data-test="search-queries-toggle"]')
+    expect(toggle.text()).toBe('顯示全部 14 項')
+    await toggle.trigger('click')
+    expect(wrapper.findAll('[data-test="search-queries"] tbody tr')).toHaveLength(14)
+    // 頁面只有 2 列，不出現展開鈕。
+    expect(wrapper.find('[data-test="search-pages-toggle"]').exists()).toBe(false)
   })
 
   it('搜尋字詞與頁面各一張表；頁面對得上的寫名稱加路徑，其餘只寫路徑', async () => {
@@ -167,13 +201,14 @@ describe('Google 搜尋面板', () => {
   it('不在這一類時換期間，等切過來才用新期間讀', async () => {
     const { wrapper, get } = await mountPanel(search())
     await wrapper.setProps({ active: false })
-    await wrapper.setProps({ days: 90 })
+    // 用 7 天：近 28 天與近 90 天在統計起算日（STATS_START）後的頭幾週會是同一段，不會重讀。
+    await wrapper.setProps({ days: 7 })
     await flushPromises()
     expect(get).toHaveBeenCalledTimes(1)
     await wrapper.setProps({ active: true })
     await flushPromises()
     expect(get).toHaveBeenCalledTimes(2)
-    expect(get).toHaveBeenLastCalledWith(`/admin/search-insights?start=${searchPeriod(90).start}&end=${searchPeriod(90).end}`)
+    expect(get).toHaveBeenLastCalledWith(`/admin/search-insights?start=${searchPeriod(7).start}&end=${searchPeriod(7).end}`)
   })
 
   it('讀取中保留上一次的數字並告訴頁首更新中', async () => {
@@ -258,6 +293,8 @@ describe('Chrome 真實使用者面板', () => {
     expect(lcp[0]!.text()).toContain('2.2 秒')
     expect(lcp[0]!.text()).toContain('良好')
     expect(lcp[0]!.text()).toContain('良好 82%・需要改善 15%・不佳 3%')
+    // 2026-11-20：三段各自不拆開，欄位窄時在「・」後面換行（原本整串不換行，手機上蓋到隔壁欄）。
+    expect(lcp[0]!.findAll('.crux__dist > span').map((part) => part.text())).toEqual(['良好 82%・', '需要改善 15%・', '不佳 3%'])
     expect(lcp[1]!.text()).toContain('3.1 秒')
     expect(lcp[1]!.text()).toContain('需要改善')
     expect(rows[1]!.findAll('td')[0]!.text()).toContain('204 毫秒')
@@ -288,12 +325,21 @@ describe('Chrome 真實使用者面板', () => {
     expect(trend.findAll('[role="region"]').every((region) => region.attributes('tabindex') === '0')).toBe(true)
   })
 
-  it('一個裝置資料量不足：那一欄寫「Chrome 使用者數量還不夠」，另一欄照常', async () => {
+  it('2026-11-26：一個裝置資料量不足時不留那一欄，表格下面寫一句；另一個裝置照常', async () => {
     const { wrapper } = await mountPanel(crux([okDevice('phone', 2200), insufficient('desktop')]))
+    // 原本電腦那一欄三列各寫一次「Chrome 使用者數量還不夠」，手機上把有數據的那一欄擠成三行。
+    expect(wrapper.findAll('[data-test="crux-table"] thead th').map((th) => th.text())).toEqual(['項目', '手機'])
     const lcp = wrapper.findAll('[data-test="crux-table"] tbody tr')[0]!.findAll('td')
+    expect(lcp).toHaveLength(1)
     expect(lcp[0]!.text()).toContain('2.2 秒')
-    expect(lcp[1]!.text()).toBe('Chrome 使用者數量還不夠')
+    expect(wrapper.find('[data-test="crux-missing-desktop"]').text()).toBe('電腦：Chrome 使用者數量還不夠，Google 沒有提供數據。')
+    expect(wrapper.text().match(/Chrome 使用者數量還不夠/g)).toHaveLength(1)
     expect(wrapper.findAll('[data-test="crux-trend"] table')).toHaveLength(1)
+  })
+
+  it('兩個裝置都有數據時不寫缺數據的那一句', async () => {
+    const { wrapper } = await mountPanel(crux([okDevice('phone', 2200), okDevice('desktop', 3100)]))
+    expect(wrapper.find('[data-test^="crux-missing-"]').exists()).toBe(false)
   })
 
   it('兩個裝置都資料量不足：整區只寫一句話', async () => {

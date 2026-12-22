@@ -176,6 +176,7 @@ describe('useVisitCase（2026-10-06 從案件明細抽出）', () => {
       })
       const onChanged = vi.fn()
       const { vc } = await mountCase('case-a', { onChanged })
+      await vc().openReschedule()
       vc().rescheduleSlotId = openSlot.id
       await vc().reschedule()
       await flushPromises()
@@ -200,6 +201,7 @@ describe('useVisitCase（2026-10-06 從案件明細抽出）', () => {
       const onChanged = vi.fn()
       const { vc } = await mountCase('case-a', { onChanged })
 
+      await vc().openReschedule()
       vc().rescheduleSlotId = openSlot.id
       const readsBefore = caseReads()
       await vc().reschedule()

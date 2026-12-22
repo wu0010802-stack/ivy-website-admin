@@ -132,6 +132,10 @@ async def _data_status(db: AsyncSession) -> dict[str, Any]:
         "boundary_version": boundaries.BOUNDARY_VERSION,
         "population_version": population.label if population_imported else None,
         "population_synced_at": population.synced_at if population_imported else None,
+        # 上次確認過來源的時間（換版或確認月份沒變，取較晚的）：頁首寫「幾月幾日查過」（2026-12-07）。
+        "population_checked_at": (
+            max(filter(None, (population.checked_at, population.synced_at)), default=None) if population_imported else None
+        ),
     }
 
 

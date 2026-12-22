@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 # 回傳廣告平台的待送表（2026-11-16）只在函式內匯入，這裡先註冊模型（schema 比對、測試清表都靠 Base.metadata）。
 from app.ad_conversions import models as _ad_conversion_models  # noqa: F401
+from app.insights import models as _insights_models  # noqa: F401
 from app.auth.routes import router as auth_router
 from app.auth.password_reset_routes import router as password_reset_router
 from app.common.body_limit import BodySizeLimitMiddleware
@@ -27,6 +28,7 @@ from app.common.request_id import REQUEST_ID_HEADER, RequestIdMiddleware, reques
 from app.common.ratelimit import RateLimiter
 from app.auth.google import configure_google_oauth, router as google_auth_router
 from app.auth.line import configure_line_oauth, router as line_auth_router
+from app.auth.passkey import router as passkey_auth_router
 from app.booking.access_routes import router as booking_access_router
 from app.admissions.geo import boundaries as geo_boundaries
 from app.admissions.ad_roi_routes import router as admissions_ad_roi_router
@@ -38,17 +40,24 @@ from app.booking.schedule_routes import router as booking_schedule_router
 from app.campuses.routes import router as campuses_router
 from app.contact_phrases.routes import router as contact_phrases_router
 from app.facebook.routes import router as facebook_router
+from app.meta_ads.routes import router as meta_ads_router
+from app.meta_leads.routes import router as meta_leads_router
 from app.insights.crux import CruxHistory
 from app.insights.ga4_ads import Ga4Ads
+from app.insights.google_data_routes import router as google_data_router
 from app.insights.routes import router as insights_router
 from app.insights.search_console import SearchConsole
+from app.integrations.ivy_management.routes import router as ivy_sync_router
 from app.content.release_routes import router as content_release_router
 from app.content.routes import router as content_router
 from app.media.routes import public_router as media_public_router
 from app.media.routes import router as media_router
+from app.notifications.line_rich_menu_routes import router as line_rich_menu_router
 from app.notifications.line_routes import router as line_router
+from app.notifications.line_tools_routes import router as line_tools_router
 from app.notifications.push_routes import router as push_router
 from app.notifications.routes import router as notifications_router
+from app.operations.analytics_more_routes import router as analytics_more_router
 from app.operations.routes import router as operations_router
 from app.config import Settings, get_settings
 from app.logging_config import configure_logging
@@ -56,8 +65,11 @@ from app.operations import error_reports
 from app.db import create_engine, create_rate_limit_engine, create_session_factory
 from app.workers.facebook_loop import FacebookSyncLoop
 from app.workers.geo_loop import GeoSyncLoop
+from app.workers.google_loop import GoogleSyncLoop
 from app.workers.maintenance import MaintenanceLoop
 from app.workers.media_loop import MediaJobLoop
+from app.workers.meta_ads_loop import MetaAdsSyncLoop
+from app.workers.meta_leads_loop import MetaLeadSyncLoop
 
 logger = logging.getLogger("app")
 
@@ -65,7 +77,7 @@ _INTERNAL_ERROR = {"code": "INTERNAL_ERROR", "message": "系統發生未預期�
 
 # 後台與登入的回應（家長個資清單、CSV 匯出、一次性家長連結、session 資訊）
 # 不能留在瀏覽器或中間快取；路由自己設了 Cache-Control（例如素材縮圖）就尊重。
-_NO_STORE_PREFIXES = ("/api/website/v1/admin/", "/api/website/v1/auth/")
+_NO_STORE_PREFIXES = ("/api/website/v1/admin/", "/api/website/v1/auth/", "/api/website/v1/integrations/")
 
 
 def _error_body(detail, request_id: str | None) -> dict:
@@ -95,6 +107,12 @@ def _json_safe(value):
     if isinstance(value, (list, tuple)):
         return [_json_safe(item) for item in value]
     return value
+
+
+# Content-Type 不是 JSON（例如 text/plain）時，FastAPI 直接拿原始 bytes 驗證收 JSON 模型的端點，422 的 input
+# 就是那串 bytes；jsonable_encoder 對 bytes 用嚴格的 decode()，不是 UTF-8 就在 _json_safe 之前丟
+# UnicodeDecodeError，同樣讓 422 變 500（2026-11-26）。解不開的位元組換成 U+FFFD，和 _json_safe 一致。
+_LENIENT_BYTES_ENCODER = {bytes: lambda raw: raw.decode("utf-8", "replace")}
 
 
 def _error_response(request: Request, status_code: int, detail, headers: dict | None = None) -> JSONResponse:
@@ -138,7 +156,9 @@ def _register_exception_handlers(app: FastAPI) -> None:
             "HTTP %s %s → 422 validation request_id=%s", request.method, request.url.path, request_id_of(request)
         )
         return _error_response(
-            request, status.HTTP_422_UNPROCESSABLE_ENTITY, _json_safe(jsonable_encoder(exc.errors()))
+            request,
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            _json_safe(jsonable_encoder(exc.errors(), custom_encoder=_LENIENT_BYTES_ENCODER)),
         )
 
     @app.exception_handler(SQLAlchemyError)
@@ -197,12 +217,37 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.session_factory, settings, interval_seconds=settings.facebook_sync_seconds
             )
             app.state.facebook_sync.start()
+        # Meta 名單型廣告的名單（app/workers/meta_leads_loop.py）；WEBSITE_META_LEADS_ENABLED 開著才跑。
+        if settings.meta_leads_sync_enabled:
+            app.state.meta_leads_sync = MetaLeadSyncLoop(
+                app.state.session_factory, settings, interval_seconds=settings.meta_leads_sync_seconds
+            )
+            app.state.meta_leads_sync.start()
+        # Meta 廣告活動的花費（app/workers/meta_ads_loop.py）；權杖與廣告帳號都設了、招生功能開著才跑。
+        if settings.meta_ads_enabled and settings.admissions_enabled:
+            app.state.meta_ads_sync = MetaAdsSyncLoop(
+                app.state.session_factory, settings, interval_seconds=settings.meta_ads_sync_seconds
+            )
+            app.state.meta_ads_sync.start()
+        # Google 商家檔案與 Keyword Planner（app/workers/google_loop.py）；任一個設定好才跑。
+        if settings.gbp_enabled or settings.google_ads_enabled:
+            app.state.google_sync = GoogleSyncLoop(
+                app.state.session_factory, settings, interval_seconds=settings.google_sync_seconds
+            )
+            app.state.google_sync.start()
         try:
             yield
         finally:
             # 公開資料同步與轉檔迴圈各自最多等 10 秒，並行停，不疊加成 20 秒。先停轉檔迴圈：做到一半
             # 的影片放回佇列，下一個程序馬上接手（不算一次嘗試）；兩者都停了才停 maintenance。
-            stops = [loop.stop() for loop in (app.state.geo_sync, app.state.facebook_sync, app.state.media_jobs) if loop is not None]
+            stops = [
+                loop.stop()
+                for loop in (
+                    app.state.geo_sync, app.state.facebook_sync, app.state.meta_leads_sync, app.state.meta_ads_sync,
+                    app.state.google_sync, app.state.media_jobs,
+                )
+                if loop is not None
+            ]
             for outcome in await asyncio.gather(*stops, return_exceptions=True):
                 if isinstance(outcome, BaseException):
                     logger.error("背景迴圈停止時出錯", exc_info=outcome)
@@ -227,6 +272,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.media_jobs = None
     app.state.geo_sync = None
     app.state.facebook_sync = None
+    app.state.meta_leads_sync = None
+    app.state.meta_ads_sync = None
+    app.state.google_sync = None
     app.state.facebook_transport = None
     # Search Console 與 CrUX（app/insights）：權杖與結果快取各自在這兩個物件裡，測試注入 google_transport。
     app.state.search_console = SearchConsole()
@@ -281,6 +329,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(password_reset_router)
     app.include_router(google_auth_router)
     app.include_router(line_auth_router)
+    app.include_router(passkey_auth_router)
     app.include_router(campuses_router)
     app.include_router(media_router)
     app.include_router(media_public_router)
@@ -291,17 +340,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(booking_access_router)
     app.include_router(notifications_router)
     app.include_router(line_router)
+    app.include_router(line_rich_menu_router)
+    app.include_router(line_tools_router)
     app.include_router(push_router)
     app.include_router(operations_router)
+    app.include_router(analytics_more_router)
     app.include_router(contact_phrases_router)
     app.include_router(facebook_router)
+    app.include_router(meta_leads_router)
     app.include_router(insights_router)
+    app.include_router(google_data_router)
     if settings.admissions_enabled:
         # 預設關閉（見 Settings.admissions_enabled）：沒開就不掛路由，招生端點一律 404。
         app.include_router(admissions_router)
         app.include_router(admissions_import_router)
         app.include_router(admissions_ad_roi_router)
+        app.include_router(meta_ads_router)
         app.include_router(admissions_roster_router)
+    if settings.ivy_sync_enabled:
+        # 園務系統拉招生資料的唯讀端點（2026-11-20）：沒設任何校區的金鑰雜湊就不掛路由（404）。
+        # 不綁 admissions_enabled：招生關閉時仍可回預約資料，只是沒有招生訪視。
+        app.include_router(ivy_sync_router)
 
     return app
 

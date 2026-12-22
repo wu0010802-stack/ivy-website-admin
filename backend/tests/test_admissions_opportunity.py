@@ -195,6 +195,20 @@ async def test_area_data_status_reads_population_month(admin_client, db_session)
     status = (await admin_client.get(f"{AREA}?campus_key=yihua&{TERM}")).json()["data_status"]
     assert status["population_version"] == "115-09"
     assert status["population_synced_at"] == "2026-10-13T04:00:00Z"
+    # 還沒再看過來源：上次確認就是換版那一刻。
+    assert status["population_checked_at"] == "2026-10-13T04:00:00Z"
+
+
+async def test_area_data_status_has_the_last_time_the_population_source_was_checked(admin_client, db_session):
+    """頁首寫「幾月幾日查過來源」（2026-12-07）：換版之後又確認過（月份沒變）就是確認的時間；沒匯入過是 null。"""
+    area = (await admin_client.get(f"{AREA}?campus_key=yihua&{TERM}")).json()
+    assert area["data_status"]["population_checked_at"] is None
+    await _seed_population(db_session)
+    status = await db_session.get(GeoDatasetStatus, "population")
+    status.checked_at = datetime(2026, 12, 7, 1, 30, tzinfo=timezone.utc)
+    await db_session.commit()
+    area = (await admin_client.get(f"{AREA}?campus_key=yihua&{TERM}")).json()
+    assert area["data_status"]["population_checked_at"] == "2026-12-07T01:30:00Z"
 
 
 async def test_opportunity_village_with_no_children(admin_client, db_session, located_campus):

@@ -53,9 +53,9 @@ describe('Turnstile 腳本延遲載入（使用者 2026-09-29 裁定）', () => 
 })
 
 describe('伺服器錯誤訊息', () => {
-  it('BOT_CHECK_FAILED 顯示伺服器給的訊息，沒有才用預設', () => {
-    expect(serverMessage({ code: 'BOT_CHECK_FAILED', message: '請完成機器人驗證後再送出' }, '預設')).toBe('請完成機器人驗證後再送出')
-    expect(serverMessage({ code: 'BOT_CHECK_FAILED' }, '預設')).toBe('預設')
+  it('顯示伺服器給的訊息（例如 BOOKING_LIMIT 說是哪一種上限），沒有才用預設', () => {
+    expect(serverMessage({ code: 'BOOKING_LIMIT', message: '這個網路已經約了兩個場次' }, '預設')).toBe('這個網路已經約了兩個場次')
+    expect(serverMessage({ code: 'BOOKING_LIMIT' }, '預設')).toBe('預設')
     expect(serverMessage('bad', '預設')).toBe('預設')
     expect(serverMessage({ message: '  ' }, '預設')).toBe('預設')
   })

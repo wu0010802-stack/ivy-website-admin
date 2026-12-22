@@ -12,7 +12,7 @@
 // trustedClientIp 從 X-Forwarded-For 右邊取，不採信訪客可自填的最左段。
 import { apiProxyTarget, escapesApiPrefix, isMediaUploadPath, proxyBodyLimit } from '../../../../../shared/request-guard'
 import { boundariesGzip, isBoundariesRequest, jsonGzip } from '../../../../utils/gzip-boundaries'
-import { assertApiProxyMethod, proxyApiRequest } from '../../../../utils/api-proxy'
+import { apiTimeoutSeconds, assertApiProxyMethod, proxyApiRequest } from '../../../../utils/api-proxy'
 import { streamProxy } from '../../../../utils/stream-proxy'
 
 const CLIENT_IP_HEADER = 'x-website-client-ip'
@@ -24,7 +24,8 @@ const MEDIA_PATH = /^\/(?:public|admin)\/media\//
 // web/server/api/client-errors.post.ts 打。從這裡直接打會繞過那兩支的 Origin／Sec-Fetch-Site
 // 檢查、4 KB 本文上限與每來源配額（稽核 public-telemetry-analytics-storage-flood；
 // engagement 2026-11-12 補上）。
-const SERVER_ONLY_PATH = /^\/+public\/+(?:telemetry|engagement|client-errors)\/*$/
+// not-found（訪客 404，經 telemetry.post.ts）與 crawler-hits（伺服器每分鐘彙總，server/plugins/crawler-hits.ts）2026-11-20 加。
+const SERVER_ONLY_PATH = /^\/+public\/+(?:telemetry|engagement|client-errors|not-found|crawler-hits)\/*$/
 
 export default defineEventHandler(async (event) => {
   // 方法白名單放最前面：不支援的方法（TRACE…）回 405，不進路徑判斷、不送上游。
@@ -74,7 +75,7 @@ export default defineEventHandler(async (event) => {
   return proxyApiRequest(event, target.url.href, {
     streamRequest,
     overrides: clientIpHeader,
-    timeoutSeconds: Number(config.apiProxyTimeoutSeconds),
+    timeoutSeconds: apiTimeoutSeconds(event.method, target.apiPath, Number(config.apiProxyTimeoutSeconds)),
     // h3 代理不轉 accept-encoding，上游壓不了，由這一層對收 gzip 的客戶端壓縮（見 utils/gzip-boundaries.ts）：
     // 後台區域分析的里界 GeoJSON（約 600 KB）依 ETag 快取壓好的結果；其他 JSON 回應每次壓（1 KB 以下不壓）。
     onResponse: isBoundariesRequest(event.method, target.apiPath) ? boundariesGzip : jsonGzip

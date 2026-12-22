@@ -1,12 +1,14 @@
 """每週規則、休假日與依規則產生時段（規格 6.3）。"""
 from __future__ import annotations
 
-from datetime import date, timedelta
+import uuid
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
 from app.booking import schedule_service
+from app.booking.models import VisitSlot
 from app.booking.service import get_or_create_config
 from app.common.timezones import today_local
 from tests.test_visit_workflow import _enable_slots, _slot_payload
@@ -259,6 +261,64 @@ async def test_removing_holiday_reopens_only_slots_it_closed(app, admin_client, 
     # 找不到（或別校的）休假日照舊回 404。
     again = await admin_client.delete(f"{API}/admin/visit-schedule/yihua/exceptions/{exc.json()['id']}")
     assert again.status_code == 404
+
+
+# 2026-12-16 Codex 查核第 03 項：整天休假還在，單場「恢復開放」或「加開一場」都不能讓這天出現可預約的場次。
+# 手動停的那場休假時保留 manual 來源（取消休假才不會被打開），但恢復要先取消休假。
+
+
+@pytest.mark.asyncio
+async def test_holiday_blocks_reopening_a_manually_closed_slot(admin_client):
+    await _set_rules(admin_client, [WED_MORNING])
+    wed = _next_weekday(2)
+    first = (await _slots_on(admin_client, wed))[0]
+    stopped = await admin_client.patch(f"{API}/admin/slots/{first['id']}", json={"closed": True, "expected_version": first["version"]})
+    assert stopped.status_code == 200, stopped.text
+    exc = await admin_client.post(f"{API}/admin/visit-schedule/yihua/exceptions", json={"exception_date": wed.isoformat()})
+    assert exc.status_code in (200, 201), exc.text
+
+    reopen = await admin_client.patch(
+        f"{API}/admin/slots/{first['id']}", json={"closed": False, "expected_version": stopped.json()["version"]}
+    )
+    assert reopen.status_code == 409, reopen.text
+    assert reopen.json()["detail"]["code"] == "SLOT_DAY_OFF"
+    assert all(s["closed"] for s in await _slots_on(admin_client, wed))
+    # 名額照樣能調（不會把場次打開）。
+    resized = await admin_client.patch(
+        f"{API}/admin/slots/{first['id']}", json={"capacity": 3, "expected_version": stopped.json()["version"]}
+    )
+    assert resized.status_code == 200, resized.text
+    assert resized.json()["closed"] is True
+
+    # 取消休假後，手動停的那場仍關著，這時才能恢復。
+    removed = await admin_client.delete(f"{API}/admin/visit-schedule/yihua/exceptions/{exc.json()['id']}")
+    assert removed.status_code == 200, removed.text
+    again = await admin_client.patch(
+        f"{API}/admin/slots/{first['id']}", json={"closed": False, "expected_version": resized.json()["version"]}
+    )
+    assert again.status_code == 200, again.text
+    assert again.json()["closed"] is False
+
+
+@pytest.mark.asyncio
+async def test_holiday_blocks_adding_a_slot(admin_client):
+    day = today_local() + timedelta(days=3)
+    exc = await admin_client.post(f"{API}/admin/visit-schedule/yihua/exceptions", json={"exception_date": day.isoformat()})
+    assert exc.status_code in (200, 201), exc.text
+    body = {"slot_date": day.isoformat(), "start_time": "10:00:00", "end_time": "11:00:00", "capacity": 1}
+
+    blocked = await admin_client.post(f"{API}/admin/slots?campus_key=yihua", json=body)
+    assert blocked.status_code == 409, blocked.text
+    assert blocked.json()["detail"]["code"] == "SLOT_DAY_OFF"
+    assert await _slots_on(admin_client, day) == []
+    # 別校同一天沒有休假，照常加開。
+    other = await admin_client.post(f"{API}/admin/slots?campus_key=minghua", json=body)
+    assert other.status_code == 201, other.text
+
+    removed = await admin_client.delete(f"{API}/admin/visit-schedule/yihua/exceptions/{exc.json()['id']}")
+    assert removed.status_code == 200, removed.text
+    added = await admin_client.post(f"{API}/admin/slots?campus_key=yihua", json=body)
+    assert added.status_code == 201, added.text
 
 
 @pytest.mark.asyncio
@@ -812,3 +872,41 @@ async def test_an_existing_past_slot_can_still_be_closed_or_resized(admin_client
     )
     assert patched.status_code == 200, patched.text
     assert patched.json()["capacity"] == 5 and patched.json()["closed"] is True
+
+
+# 2026-12-22（#175）：場次長度改過後，舊長度的場次停用留著；手動恢復它會讓同一個開始時間有兩場同時可約。
+@pytest.mark.asyncio
+async def test_reopening_is_blocked_when_another_slot_is_open_at_the_same_time(admin_client, db_session):
+    day = today_local() + timedelta(days=3)
+    first = await admin_client.post(f"{API}/admin/slots?campus_key=yihua", json={
+        "slot_date": day.isoformat(), "start_time": "09:00:00", "end_time": "09:30:00", "capacity": 1})
+    assert first.status_code == 201, first.text
+    old = first.json()
+    stopped = await admin_client.patch(f"{API}/admin/slots/{old['id']}", json={"closed": True, "expected_version": old["version"]})
+    # 新長度的那一場由規則產生，不經過加開的檢查；這裡直接寫入。
+    db_session.add(VisitSlot(
+        id=uuid.uuid4(), campus_key="yihua", slot_date=day, start_time=time(9, 0), end_time=time(9, 45), capacity=1,
+        closed=False, created_at=datetime.now(timezone.utc),
+    ))
+    # 部分重疊、開始時間不同的不擋：這種場次本來就能手動加開。
+    db_session.add(VisitSlot(
+        id=uuid.uuid4(), campus_key="yihua", slot_date=day, start_time=time(9, 15), end_time=time(9, 50), capacity=1,
+        closed=True, closed_source="manual", created_at=datetime.now(timezone.utc),
+    ))
+    await db_session.commit()
+    body = {"closed": False, "expected_version": stopped.json()["version"]}
+    blocked = await admin_client.patch(f"{API}/admin/slots/{old['id']}", json=body)
+    assert blocked.status_code == 409, blocked.text
+    assert blocked.json()["detail"]["code"] == "SLOT_DUPLICATE"
+
+    slots = {(s["start_time"][:5], s["end_time"][:5]): s for s in await _slots_on(admin_client, day)}
+    assert slots[("09:00", "09:30")]["closed"] is True
+    overlap = slots[("09:15", "09:50")]
+    ok = await admin_client.patch(f"{API}/admin/slots/{overlap['id']}", json={"closed": False, "expected_version": overlap["version"]})
+    assert ok.status_code == 200, ok.text
+
+    # 停掉新的那場之後就能恢復。
+    newer = slots[("09:00", "09:45")]
+    await admin_client.patch(f"{API}/admin/slots/{newer['id']}", json={"closed": True, "expected_version": newer["version"]})
+    again = await admin_client.patch(f"{API}/admin/slots/{old['id']}", json=body)
+    assert again.status_code == 200, again.text

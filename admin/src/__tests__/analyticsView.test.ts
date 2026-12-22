@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import { defineComponent, h } from 'vue'
@@ -7,6 +7,7 @@ import { createPinia } from 'pinia'
 import type { Role } from '../api/types'
 import { useAuthStore } from '../stores/auth'
 import AnalyticsView from '../views/AnalyticsView.vue'
+import { ANALYTICS_SECTIONS, STATS_START } from '../components/analytics/filters'
 import { testUser } from './fixtures'
 
 // 成效統計（2026-11-12）：18 張表分成四類、整頁共用一組期間與裝置，三個選擇都寫在網址。
@@ -39,6 +40,26 @@ const SearchStub = defineComponent({
   setup: (props) => () => h('div', { 'data-stub': 'search', 'data-days': props.days, 'data-active': String(props.active) }),
 })
 
+const AttributionStub = defineComponent({
+  name: 'BookingAttributionPanel',
+  props: { range: Object, periodLabel: String, deviceFiltered: Boolean },
+  setup: (props) => () => h('div', { 'data-stub': 'attribution', 'data-from': (props.range as { from: string } | undefined)?.from, 'data-period': props.periodLabel, 'data-device-filtered': String(props.deviceFiltered) }),
+})
+
+// 2026-11-20 新增的面板：這裡只看分類切換，各面板自己的測試在 analyticsMore.test.ts。
+const simpleStub = (name: string, stub: string) => defineComponent({
+  name,
+  props: { days: Number, active: Boolean, deviceFiltered: Boolean },
+  setup: (props) => () => h('div', { 'data-stub': stub, 'data-active': String(props.active), 'data-device-filtered': String(props.deviceFiltered) }),
+})
+const MORE_STUBS = {
+  StatsHealthBanner: simpleStub('StatsHealthBanner', 'health'),
+  MonthlyPanel: simpleStub('MonthlyPanel', 'monthly'),
+  NotFoundPanel: simpleStub('NotFoundPanel', 'not-found'),
+  CrawlerPanel: simpleStub('CrawlerPanel', 'crawlers'),
+  ContactHoursPanel: simpleStub('ContactHoursPanel', 'contact-hours'),
+}
+
 async function mountView(query: LocationQueryRaw = {}, role: Role = 'super_admin') {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/analytics', component: AnalyticsView }] })
   await router.push({ path: '/analytics', query })
@@ -49,7 +70,7 @@ async function mountView(query: LocationQueryRaw = {}, role: Role = 'super_admin
     attachTo: document.body,
     global: {
       plugins: [router, ElementPlus, pinia],
-      stubs: { SiteTrafficPanel: TrafficStub, ContentInterestPanel: InterestStub, CruxPanel: CruxStub, SearchInsightsPanel: SearchStub },
+      stubs: { SiteTrafficPanel: TrafficStub, ContentInterestPanel: InterestStub, CruxPanel: CruxStub, SearchInsightsPanel: SearchStub, BookingAttributionPanel: AttributionStub, ...MORE_STUBS },
     },
   })
   wrappers.push(wrapper)
@@ -64,9 +85,52 @@ async function mountView(query: LocationQueryRaw = {}, role: Role = 'super_admin
 }
 
 describe('成效統計的分類與條件', () => {
+  it('2026-11-20：每月比較自己一類，不放期間與裝置；404 與爬蟲在瀏覽與速度、電話與 LINE 時段在走到預約', async () => {
+    const { wrapper, traffic, interest, pressed } = await mountView({ tab: 'monthly' })
+    expect(pressed()).toEqual(['每月比較'])
+    expect(wrapper.get('[data-stub="monthly"]').isVisible()).toBe(true)
+    expect(wrapper.get('[data-stub="monthly"]').attributes('data-active')).toBe('true')
+    expect(traffic().isVisible()).toBe(false)
+    expect(interest().isVisible()).toBe(false)
+    expect(wrapper.find('.analytics__filters').exists()).toBe(false)
+    expect(wrapper.find('[data-stub="health"]').exists()).toBe(true)
+    const first = await mountView()
+    expect(first.wrapper.get('[data-stub="not-found"]').isVisible()).toBe(true)
+    expect(first.wrapper.get('[data-stub="crawlers"]').isVisible()).toBe(true)
+    expect(first.wrapper.get('[data-stub="contact-hours"]').isVisible()).toBe(false)
+    const convert = await mountView({ tab: 'convert' })
+    expect(convert.wrapper.get('[data-stub="contact-hours"]').isVisible()).toBe(true)
+    expect(convert.wrapper.get('[data-stub="not-found"]').isVisible()).toBe(false)
+  })
+
+  // 2026-12-16：裝置篩選只套用在官網造訪的表；同一分頁不分裝置的兩張表要知道上面選了單一裝置，自己寫出來。
+  it('「走到預約」選了只看手機時，網站來源與電話 LINE 時段兩張表收到 deviceFiltered', async () => {
+    const all = (await mountView({ tab: 'convert' })).wrapper
+    expect(all.get('[data-stub="attribution"]').attributes('data-device-filtered')).toBe('false')
+    expect(all.get('[data-stub="contact-hours"]').attributes('data-device-filtered')).toBe('false')
+    const mobile = (await mountView({ tab: 'convert', device: 'mobile' })).wrapper
+    expect(mobile.get('[data-stub="attribution"]').attributes('data-device-filtered')).toBe('true')
+    expect(mobile.get('[data-stub="contact-hours"]').attributes('data-device-filtered')).toBe('true')
+  })
+
+  it('2026-11-20：「走到預約」的網站來源和整頁同一段期間（不早於起算日），日期用斜線', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-20T04:00:00Z'))
+    try {
+      const { wrapper } = await mountView({ tab: 'convert' })
+      const panel = wrapper.get('[data-stub="attribution"]')
+      expect(panel.attributes('data-from')).toBe(STATS_START)
+      expect(panel.attributes('data-period')).toBe('2026/11/13–2026/11/20')
+      const week = (await mountView({ tab: 'convert', days: '7' })).wrapper.get('[data-stub="attribution"]')
+      expect(week.attributes('data-period')).toBe('2026/11/14–2026/11/20')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('四類寫成家長會問的問題，預設在「瀏覽與速度」、近 28 天', async () => {
     const { wrapper, traffic, interest, tabs, pressed } = await mountView()
-    expect(tabs().map((tab) => tab.text())).toEqual(['瀏覽與速度', '看了什麼', '怎麼來、怎麼逛', '走到預約'])
+    expect(tabs().map((tab) => tab.text())).toEqual(['瀏覽與速度', '看了什麼', '怎麼來、怎麼逛', '走到預約', '每月比較'])
     expect(pressed()).toEqual(['瀏覽與速度'])
     expect(wrapper.find('.status-tabs').attributes('role')).toBe('group')
     expect(traffic().isVisible()).toBe(true)
@@ -199,5 +263,54 @@ describe('成效統計的分類與條件', () => {
     other.wrapper.findComponent(SearchStub).vm.$emit('updating', true)
     await flushPromises()
     expect(other.wrapper.find('.analytics__bar [role="status"]').text()).toBe('')
+  })
+})
+
+describe('2026-11-26 第五輪：類內目次、換分類回到開頭', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    Object.defineProperty(window, 'scrollY', { value: 0, configurable: true })
+  })
+
+  it('條件列第二行是這一類的目次，換分類跟著換', async () => {
+    const { wrapper, tabs } = await mountView()
+    const toc = () => wrapper.findComponent({ name: 'AnalyticsToc' })
+    expect(wrapper.find('.analytics__bar [data-test="analytics-toc"]').exists()).toBe(true)
+    expect(toc().props('sections')).toEqual(ANALYTICS_SECTIONS.traffic)
+    await tabs()[2]!.trigger('click')
+    await flushPromises()
+    expect(toc().props('sections')).toEqual(ANALYTICS_SECTIONS.journey)
+    await tabs()[4]!.trigger('click')
+    await flushPromises()
+    expect(toc().props('sections')).toEqual(ANALYTICS_SECTIONS.monthly)
+  })
+
+  it('頁首說明只留一句；「每月比較」與招生統計的指引收在「說明」裡', async () => {
+    const { wrapper } = await mountView()
+    const lead = wrapper.get('.page-header__lead').text()
+    expect(lead).toContain('官網有多少人看、看了什麼、從哪裡來、有沒有走到預約；全站五校合計。')
+    expect(lead).not.toContain('每月比較')
+    expect(wrapper.get('.page-header__more').text()).toContain('「每月比較」可以和去年同月比')
+    expect(wrapper.get('.page-header__more').text()).toContain('招生統計 → 參觀預約')
+  })
+
+  it('在頁面中段換分類：捲回這一類的開頭（停在頁首下面、留平常的間距）', async () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    const { wrapper, tabs } = await mountView({ tab: 'journey' })
+    // 已經捲了 3,000px：這一類的開頭在視窗上方 2,500px。
+    Object.defineProperty(window, 'scrollY', { value: 3000, configurable: true })
+    vi.spyOn(wrapper.get('.analytics__start').element, 'getBoundingClientRect').mockReturnValue({ top: -2500 } as DOMRect)
+    await tabs()[3]!.trigger('click')
+    await flushPromises()
+    // 測試環境沒有樣式（條件列不黏）：線在頁首 64px 底下，再留 20px。3000 − 2500 − 20 − 64。
+    expect(scrollTo).toHaveBeenCalledWith({ top: 416 })
+  })
+
+  it('還在頁面最上面時換分類不捲動', async () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    const { tabs } = await mountView()
+    await tabs()[1]!.trigger('click')
+    await flushPromises()
+    expect(scrollTo).not.toHaveBeenCalled()
   })
 })

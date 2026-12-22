@@ -19,7 +19,7 @@ import { lengthHintText, LENGTH_HINTS, textLength } from '../composables/content
 import { useCampusContent } from '../composables/useCampusContent'
 import { useAuthStore } from '../stores/auth'
 import { useOpenRequestsStore } from '../stores/openRequests'
-import { navItem } from '../router/nav'
+import { canSeeNavItem, navItem } from '../router/nav'
 import type { UserOut } from '../api/types'
 import { testUser } from './fixtures'
 import CampusSelect from '../components/CampusSelect.vue'
@@ -403,7 +403,9 @@ describe('發布紀錄頁（第 56 條）', () => {
   it('側欄在官網內容區有「發布紀錄」，看得到內容的角色都能進', () => {
     const item = navItem('releases')!
     expect(item.path).toBe('/releases')
-    expect(item.roles).toEqual(['super_admin', 'campus_admin', 'editor', 'readonly'])
+    expect(item.capability).toBe('content.browse')
+    for (const role of ['super_admin', 'campus_admin', 'editor', 'readonly'] as const) expect(canSeeNavItem(item, testUser(role))).toBe(true)
+    expect(canSeeNavItem(item, testUser('reception'))).toBe(false)
   })
 
   it('列出每次發布換掉的內容與版本；總管理者可以整站還原，帶上目前版本', async () => {
@@ -569,7 +571,7 @@ describe('總覽的待發布、素材與排程失敗（第 54、58 條）', () =
     expect(text).not.toMatch(/第 \d+ 版/)
     expect(wrapper.find('a[href="/content/campus-news?campus=renwu"]').exists()).toBe(true)
     expect(text).toContain('內容缺少素材或素材還沒處理好')
-    expect(text).toContain('官網上1 個已刪除')
+    expect(text).toContain('官網上 1 個已刪除')
     expect(wrapper.find('a[href="/content/campus-tour?campus=yihua"]').exists()).toBe(true)
     expect(text).toContain('排程發布沒有執行')
     expect(text).toContain('排定 09/25 09:00 發布的草稿沒有執行：素材還沒處理好')

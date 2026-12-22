@@ -117,6 +117,8 @@ export const AUDIT_HIDDEN_METADATA_KEYS = new Set([
   'requested_slot_id',
   'related_request_id',
   'visit_request_id',
+  // 從廣告名單補登（visit_request.manual_create）：來源 Meta 名單的編號。
+  'meta_lead_id',
   'restored_from_release_id',
   'content_type',
   'verification_code_id',
@@ -204,6 +206,19 @@ const LINE_GROUP_KIND_LABELS: Record<string, string> = {
   visit_request_confirmed: '參觀預約已確認',
   visit_request_rescheduled: '參觀預約已改期',
   visit_request_cancelled: '參觀預約已取消',
+  // 2026-11-20：總部群組的官網統計異常提醒（backend/app/operations/stats_health.py）。
+  stats_health: '官網統計異常',
+  // 2026-11-26：總部群組的週報、月報（backend/app/notifications/line_reports.py）。
+  weekly_report: '每週一週報',
+  monthly_report: '每月 1 日月報',
+}
+
+// 統計異常的問題代碼（backend/app/operations/stats_health.py 的 ISSUE_LABELS，同一組字）。
+const STATS_HEALTH_ISSUE_LABELS: Record<string, string> = {
+  traffic_zero: '瀏覽是 0',
+  engagement_low: '內容興趣偏少',
+  attribution_missing: '預約沒記到來源',
+  ga4_silent: 'GA4 沒收到事件',
 }
 
 // 在 LINE 群組填招生結果欄位（line.group.recruitment_field，2026-11-17）：一次一個欄位。
@@ -212,6 +227,8 @@ const LINE_RECRUITMENT_FIELD_LABELS: Record<string, string> = {
   no_deposit_reason: '未預繳原因',
   source_category: '來源分類',
   rides_bus: '搭交通車',
+  // 2026-11-25：結果卡的下次聯絡按鈕，值是天數（明天＝1、3 天後、1 週後＝7），時間是台北 10:00。
+  follow_up_at: '下次聯絡',
 }
 // 來源分類（2026-10-06 裁定收斂六項）：LINE 群組的分類卡同後台表單只列這六項短標籤（後端 constants.LINE_SOURCE_CHOICES），
 // 稽核記代碼。列成表也讓「家長介紹」這類字在操作紀錄搜得到代碼。
@@ -223,7 +240,14 @@ function lineRecruitmentValue(field: string, value: unknown): string {
   if (field === 'rides_bus') return value ? '搭' : '不搭'
   if (field === 'no_deposit_reason') return typeof value === 'number' ? (NO_DEPOSIT_REASONS[value] ?? `第 ${value + 1} 項`) : String(value)
   if (field === 'source_category') return SOURCE_CATEGORY_AUDIT_LABELS[String(value)] ?? String(value)
+  if (field === 'follow_up_at') return value === 1 ? '明天 10:00' : value === 7 ? '1 週後 10:00' : `${String(value)} 天後 10:00`
   return String(value)
+}
+
+// 圖文選單的模式（line.rich_menu.update 的 before／after，2026-11-28）：all／booked；null＝不使用。
+const LINE_RICH_MENU_MODE_LABELS: Record<string, string> = {
+  all: '所有好友',
+  booked: '只給已預約的家長',
 }
 
 const AUDIT_METADATA_FORMATTERS: Record<string, AuditFormatter> = {
@@ -251,6 +275,11 @@ const AUDIT_METADATA_FORMATTERS: Record<string, AuditFormatter> = {
   failed_attempts: (v) => `密碼錯誤達 ${countOf(v)} 次`,
   line_unlinked: (v) => (v ? '解除 LINE 登入綁定' : null),
   google_unlinked: (v) => (v ? '解除 Google 登入綁定' : null),
+  // 指紋／臉部辨識登入（Passkey，2026-11-27）：清除登入方式時有沒有一併刪掉、登記或刪除的是哪一組。
+  passkeys_removed: (v) => (v ? '刪除登記的指紋／臉部辨識登入' : null),
+  passkey_name: (v) => (v ? `裝置：${String(v)}` : null),
+  // 登入時勾了「記住這台裝置」（2026-11-19）；沒勾的登入不記這個鍵。
+  remember: (v) => (v ? '記住這台裝置 30 天' : null),
   // 家長管理連結、改期
   expires_at: (v, action) => `${action.startsWith('line.') ? '驗證碼到期' : '連結到期'}：${auditWhen(v)}`,
   replaced_previous: (v) => (v ? '先前的連結同時失效' : null),
@@ -276,6 +305,10 @@ const AUDIT_METADATA_FORMATTERS: Record<string, AuditFormatter> = {
   // 立即同步 Facebook 貼文（facebook_posts.sync）。
   synced_posts: (v) => `讀到 ${countOf(v)} 則貼文`,
   sync_failed: (v) => (v ? '同步失敗' : null),
+  // 立即同步廣告名單（meta_leads.sync）：這次新讀到幾筆名單（sync_failed 與上面同一個）。
+  new_leads: (v) => `新增 ${countOf(v)} 筆廣告名單`,
+  // 立即更新 Meta 廣告花費（meta_ads.sync）：這次讀到幾個行銷活動（sync_failed 與上面同一個）。
+  meta_campaigns: (v) => `讀到 ${countOf(v)} 個廣告活動`,
   // 同一次同步裡 Instagram 那一段（WEBSITE_INSTAGRAM_ENABLED 開著才有這兩個鍵）。
   instagram_posts: (v) => `讀到 ${countOf(v)} 則 Instagram 貼文`,
   instagram_failed: (v) => (v ? 'Instagram 同步失敗' : null),
@@ -324,8 +357,11 @@ const AUDIT_METADATA_FORMATTERS: Record<string, AuditFormatter> = {
   no_email: (v) => (countOf(v) ? `${countOf(v)} 位家長沒有 Email，要來電` : null),
   with_line: (v) => (countOf(v) ? `${countOf(v)} 位家長沒有 Email，用 LINE 通知` : null),
   dropped_links: (v) => (countOf(v) ? `解除 ${countOf(v)} 筆家長的 LINE 綁定（換帳號或關閉後推不到）` : null),
-  // 家長 LINE 通知用的官方帳號（2026-11-16）：main＝園方群組推播帳號，其餘是校區鍵。
-  account_key: (v) => (typeof v === 'string' ? `官方帳號：${v === 'main' ? '園方群組推播帳號' : `${CAMPUS_LABELS[v] ?? v}的官方帳號`}` : null),
+  // 家長 LINE 通知用的官方帳號（2026-11-16）：main＝園方群組推播帳號，hq＝總部官方帳號（2026-11-25），其餘是校區鍵。
+  account_key: (v) => (typeof v === 'string' ? `官方帳號：${v === 'main' ? '園方群組推播帳號' : v === 'hq' ? '總部官方帳號' : `${CAMPUS_LABELS[v] ?? v}的官方帳號`}` : null),
+  // LINE 通知型訊息開關（2026-11-25）：只講改完的狀態，改前的不另外列。
+  pnp_before: () => null,
+  pnp_after: (v) => (typeof v === 'boolean' ? `LINE 通知型訊息：${v ? '開啟' : '關閉'}` : null),
   skipped_exception_days: (v) => (countOf(v) ? `略過 ${countOf(v)} 個休假日` : null),
   // 分校
   open_requests: (v) => `尚未結案的案件 ${countOf(v)} 筆`,
@@ -376,12 +412,19 @@ const AUDIT_METADATA_FORMATTERS: Record<string, AuditFormatter> = {
   digest_enabled: (v) => `每日摘要：${v ? '開' : '關'}`,
   mention_all_same_day: (v) => `當天異動 @所有人：${v ? '開' : '關'}`,
   is_hq: (v) => `總部群組：${v ? '是' : '否'}`,
+  // 統計異常「知道了」（line.group.stats_health_mute，2026-11-27）：哪幾種問題、暫停到哪天（含）。
+  issues: (v) => `問題：${Array.isArray(v) ? v.map(key => STATS_HEALTH_ISSUE_LABELS[String(key)] ?? String(key)).join('、') : String(v)}`,
+  muted_until: (v) => `暫停提醒到：${String(v)}`,
   // 在 LINE 群組填招生結果欄位（line.group.recruitment_field）：欄位與值寫成一句，value 不另列。
   // 只在這個動作套用招生欄位的翻法；其他動作日後用到 field／value 時照原值寫，不會被翻成招生欄位。
   field: (v, action, m) => (action === 'line.group.recruitment_field'
     ? `${LINE_RECRUITMENT_FIELD_LABELS[String(v)] ?? String(v)}：${lineRecruitmentValue(String(v), m.value)}`
     : `欄位：${String(v)}`),
   value: (v, action) => (action === 'line.group.recruitment_field' ? null : `值：${String(v)}`),
+  // 按 LINE 群組卡片按鈕的人（2026-11-28）：群組裡的 LINE 顯示名稱，園方同事看得到。
+  line_display_name: (v) => (v ? `按的人：${String(v)}` : null),
+  // 預約當下就綁 LINE（line.parent.link，2026-11-28）：從 LINE 裡開預約頁綁的。
+  via: (v) => (v === 'liff' ? '在 LINE 裡預約時綁定' : null),
   // 舊的全站設定
   noindex: (v) => `搜尋引擎收錄：${v ? '不允許' : '允許'}`,
   // 個資清理
@@ -417,6 +460,8 @@ const AUDIT_METADATA_FORMATTERS: Record<string, AuditFormatter> = {
   platform: (v) => `平台：${AD_SPEND_PLATFORM_LABELS[String(v)] ?? String(v)}`,
   amount: (v) => `金額：NT$${Number(v).toLocaleString('en-US')}`,
   before_amount: (v) => (v === null || v === undefined ? null : `原本：NT$${Number(v).toLocaleString('en-US')}`),
+  // 搜尋需求關鍵字（2026-11-25）：關鍵字本身不是個資，照原文寫。
+  text: (v, action) => (action.startsWith('search_keyword.') ? `關鍵字：${String(v)}` : String(v)),
   // 未預繳名單的原因、班別篩選收任意字串；不在選項內的後端只記 other，不把輸入原文寫進紀錄。
   grade: (v, action) => (action.startsWith('roster_') ? `年級：${String(v)}` : `篩選班別：${v === 'other' ? OTHER_FILTER_LABEL : String(v)}`),
   // 編班與缺額（2026-11-15）：不記姓名、生日與身分標記。
@@ -488,6 +533,10 @@ function scalarChangeLine(action: string, before: unknown, after: unknown): stri
   if (typeof before === 'boolean' || typeof after === 'boolean') {
     const word = (value: unknown) => (value ? '啟用' : '停用')
     return `${action.startsWith('campus.') ? '分校' : '狀態'}：${word(before)} → ${word(after)}`
+  }
+  if (action === 'line.rich_menu.update') {
+    const mode = (value: unknown) => value ? (LINE_RICH_MENU_MODE_LABELS[String(value)] ?? String(value)) : '不使用'
+    return `圖文選單：${mode(before)} → ${mode(after)}`
   }
   if (action.startsWith('line.')) {
     if (!after) return 'LINE 通知群組：不再推播'
@@ -591,7 +640,10 @@ const AUDIT_SEARCH_TABLES: readonly Record<string, string>[] = [
   // LINE 群組：通知種類設定、在群組填的招生結果欄位與來源分類（2026-11-17）。
   LINE_GROUP_KIND_LABELS,
   LINE_RECRUITMENT_FIELD_LABELS,
+  LINE_RICH_MENU_MODE_LABELS,
   SOURCE_CATEGORY_AUDIT_LABELS,
+  // 統計異常「知道了」的問題代碼（2026-11-27）。
+  STATS_HEALTH_ISSUE_LABELS,
   // 帳密登入失敗發生的地方、帳號被改的欄位、通知重寄的來源與種類、素材與發布排程的狀態。
   AUDIT_CONTEXT_LABELS,
   USER_FIELD_LABELS,

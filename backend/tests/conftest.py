@@ -108,6 +108,8 @@ def _test_settings() -> Settings:
         # 開發者 shell 裡可能設了 WEBSITE_GEO_AUTO_SYNC=true：測試不能因此起背景同步迴圈、連外下載
         # （迴圈的測試自己用 model_copy 打開）。
         geo_auto_sync=False,
+        # 成效統計的起算日是正式站的上線日；測試以「今天往前 N 天」種資料，不限起算日（另有測試專測起算日）。
+        analytics_stats_start=None,
     )
 
 
@@ -207,6 +209,12 @@ def _reset_process_caches():
     line_accounts.clear_quota_cache()
     line_insights.clear_cache()
     traffic_service._last_purge = None
+    # 成效統計補強（2026-11-20）：每月彙總、404 清除、健康檢查都有「今天做過了」的程序內記號。
+    from app.operations import crawler_service, monthly_service, stats_health
+
+    monthly_service.reset_rollup_clock()
+    crawler_service._last_purge = None
+    stats_health.reset_clean_day()
     media_service._release_media_cache = None
     public_caps._last_logged.clear()
     content_routes._public_site_cache.reset()

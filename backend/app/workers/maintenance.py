@@ -70,6 +70,13 @@ class CycleResult:
     notifications_failed: int = 0
     notifications_skipped: int = 0
     digests_sent: int = 0
+    # 成效統計（2026-11-20）：每月彙總重算了幾個月、統計異常推了幾則。
+    months_rolled_up: int = 0
+    stats_alerts_sent: int = 0
+    # 總部 LINE 群組的週報／月報推了幾則（2026-11-26）。
+    reports_sent: int = 0
+    # 圖文選單（2026-11-28）：這一輪替幾個人換上／換回「已預約」版。
+    rich_menus_synced: int = 0
     rate_limit_rows_purged: int = 0
     ad_conversions_sent: int = 0
     ad_conversions_failed: int = 0
@@ -77,6 +84,8 @@ class CycleResult:
     # 這一輪清掉來源 IP／User-Agent 的操作紀錄筆數；刪掉的失效 session、重設連結、家長 session 筆數。
     audit_client_info_cleared: int = 0
     stale_auth_rows_purged: int = 0
+    # 刪掉的過期 Meta 廣告名單（沒轉成案件、收到超過保存天數；2026-11-26）。
+    meta_leads_purged: int = 0
     # 個資保存政策：這一輪有沒有執行、匿名化幾筆。
     retention_ran: bool = False
     retention_anonymized: int = 0
@@ -95,10 +104,15 @@ class CycleResult:
                 self.notifications_sent,
                 self.notifications_failed,
                 self.notifications_skipped,
+                self.months_rolled_up,
+                self.stats_alerts_sent,
+                self.reports_sent,
+                self.rich_menus_synced,
                 self.rate_limit_rows_purged,
                 self.media_purged,
                 self.audit_client_info_cleared,
                 self.stale_auth_rows_purged,
+                self.meta_leads_purged,
                 self.retention_ran,
                 self.failed_steps,
             )
@@ -253,8 +267,48 @@ async def _run_steps(
         except Exception:  # noqa: BLE001
             logger.exception("定期工作：每日摘要失敗")
             result.failed_steps.append("digest")
+        # 官網統計異常（2026-11-20，app/operations/stats_health.py）：開了這個種類的總部群組，09:00–12:00 推一次。
+        try:
+            from app.operations import stats_health
+
+            async with session_factory() as db:
+                result.stats_alerts_sent = await stats_health.send_due_alerts(db, settings, line_client=digest_line)
+        except Exception:  # noqa: BLE001
+            logger.exception("定期工作：統計健康檢查推播失敗")
+            result.failed_steps.append("stats_health")
+        # 總部群組的週報（週一）、月報（1 日）（2026-11-26，app/notifications/line_reports.py）：09:00–12:00 推一次。
+        try:
+            from app.notifications import line_reports
+
+            async with session_factory() as db:
+                result.reports_sent = await line_reports.send_due_reports(db, line_client=digest_line)
+        except Exception:  # noqa: BLE001
+            logger.exception("定期工作：週報／月報推播失敗")
+            result.failed_steps.append("line_reports")
         finally:
             await digest_line.aclose()
+
+    # LINE 圖文選單（2026-11-28，app/notifications/line_rich_menus.py）：誰該看「已預約」版，和 LINE 那邊對齊。
+    # 沒有任何帳號開圖文選單時只做一次查詢。
+    if settings.line_accounts:
+        try:
+            from app.notifications import line_rich_menus
+
+            async with session_factory() as db, LineClients(settings, transport=line_transport) as menu_clients:
+                result.rich_menus_synced = await line_rich_menus.reconcile(db, menu_clients)
+        except Exception:  # noqa: BLE001
+            logger.exception("定期工作：LINE 圖文選單對齊失敗")
+            result.failed_steps.append("line_rich_menus")
+
+    # 成效統計的每月彙總（2026-11-20，app/operations/monthly_service.py）：每天重算一次還能完整重算的月份。
+    try:
+        from app.operations import monthly_service
+
+        async with session_factory() as db:
+            result.months_rolled_up = await monthly_service.rollup_once_a_day(db, settings.analytics_stats_start)
+    except Exception:  # noqa: BLE001
+        logger.exception("定期工作：成效統計每月彙總失敗")
+        result.failed_steps.append("monthly_rollup")
 
     # 到場、預繳回傳廣告平台（2026-11-16，app/ad_conversions/）。平台都沒設定時也要跑：之前排入、後來拿掉設定的列
     # 要記成 skipped，不能一直掛著。
@@ -317,6 +371,18 @@ async def _run_steps(
             logger.exception("定期工作：刪除失效的%s失敗", label)
             if "stale_auth" not in result.failed_steps:
                 result.failed_steps.append("stale_auth")
+
+    # Meta 廣告名單（2026-11-26，app/meta_leads/）：沒轉成案件、收到超過保存天數的名單刪掉。
+    # 不看 WEBSITE_META_LEADS_ENABLED：功能關掉後，已收進來的名單照樣到期刪除。
+    try:
+        from app.meta_leads.sync import purge_expired as purge_meta_leads
+
+        async with session_factory() as db:
+            result.meta_leads_purged = await purge_meta_leads(db, settings, now=now)
+            await db.commit()
+    except Exception:  # noqa: BLE001
+        logger.exception("定期工作：刪除過期的 Meta 廣告名單失敗")
+        result.failed_steps.append("meta_leads")
 
     # 個資保存政策（規格 L282）：政策開啟自動執行、而且部署設定允許真正清理
     # 時，每個台灣日期最多匿名化一次；任一個沒開就什麼都不做。

@@ -14,6 +14,8 @@ import type {
   VillageBoundaries,
 } from '../api/types'
 import { useAuthStore } from '../stores/auth'
+import { STATS_SUB_LABELS, groupOfSub } from '../admissions/statsNav'
+import type { StatsSub } from '../admissions/useAdmissionsFilters'
 import { testUser } from './fixtures'
 
 export const wrappers: VueWrapper[] = []
@@ -106,6 +108,24 @@ export const pathsTo = (spy: Spy, prefix: string): string[] => spy.mock.calls.ma
 export const queryOf = (path: string): URLSearchParams => new URLSearchParams(path.split('?')[1] ?? '')
 export const bodyOf = (spy: Spy, prefix: string): unknown => spy.mock.calls.find((call) => String(call[0]).startsWith(prefix))?.[1]
 
+// 統計頁的分頁（2026-11-20 起是「分類＋該類的分頁列」，不是 el-tabs）：依分頁名稱開啟——先點它所屬的分類（還沒選中才點）、再點分頁，
+// 回傳內容區。資料匯入不在分頁列，走分類旁的按鈕。獨立掛載（沒給 sub）時 StatsTab 自己記著目前的分頁。
+export async function openStatsSub(wrapper: VueWrapper, label: string): Promise<Omit<DOMWrapper<Element>, 'exists'>> {
+  const key = (Object.keys(STATS_SUB_LABELS) as StatsSub[]).find((sub) => STATS_SUB_LABELS[sub] === label)
+  if (!key) throw new Error(`沒有這個統計分頁：${label}`)
+  const group = groupOfSub(key)
+  if (!group) await wrapper.get('.stats-nav__imports').trigger('click')
+  else {
+    const cat = wrapper.findAll('.stats-nav__cats .status-tab').find((item) => item.text() === group.label)!
+    if (cat.attributes('aria-pressed') !== 'true') await cat.trigger('click')
+    await wrapper.get(`#stats-tab-${key}`).trigger('click')
+  }
+  await flushPromises()
+  return wrapper.get(`#stats-pane-${key}`)
+}
+/** 目前這一類的分頁列文字。 */
+export const statsTabLabels = (wrapper: VueWrapper): string[] => wrapper.findAll('.stats-tabs .stats-tab').map((item) => item.text())
+
 // 只要求 findAll：測試裡 `Omit<DOMWrapper, 'exists'>` 之類的別名也能直接傳。
 type Findable = VueWrapper | Pick<DOMWrapper<Element>, 'findAll'>
 export const button = (wrapper: Findable, text: string) => wrapper.findAll('button').find((b) => b.text() === text)
@@ -134,6 +154,7 @@ export const card = (changes: Record<string, unknown> = {}) => ({
 type StageKey = 'visited' | 'deposited' | 'enrolled' | 'withdrawn'
 export const board = (columns: Partial<Record<StageKey, unknown[]>> = {}, extra: Record<string, unknown> = {}) => ({
   columns: { visited: [], deposited: [], enrolled: [], withdrawn: [], ...columns },
+  rates: { visit: 0, deposit: 0, enrolled: 0, visit_to_deposit_rate: null, deposit_to_enrolled_rate: null },
   unscoped_count: 0, school_year: 115, semester: null, campus_key: 'yihua', as_of: '2026-10-01T02:00:00Z', ...extra,
 })
 
@@ -151,7 +172,8 @@ const buildAreaStats = () => ({
   data_status: {
     doorplate_version: '115-10', doorplates_synced_at: '2026-10-06T18:00:00Z',
     kindergartens_synced_at: '2026-10-07T18:30:00Z', boundary_version: '115-08-17',
-    population_version: '115-09', population_synced_at: '2026-10-12T18:00:00Z', babycare_synced_at: '2026-10-13T18:30:00Z',
+    population_version: '115-09', population_synced_at: '2026-10-12T18:00:00Z', population_checked_at: '2026-10-12T18:00:00Z',
+    babycare_synced_at: '2026-10-13T18:30:00Z',
   },
   campus: { key: 'yihua', name: '義華', lat: 22.642456, lng: 120.343713, locate_error: null, district: '三民區' },
   totals: {
@@ -250,6 +272,16 @@ const buildAreaCompare = () => ({
 export const areaCompare = (changes: Partial<AreaCompare> = {}): AreaCompare => ({ ...buildAreaCompare(), ...changes })
 
 // 里的變化（2026-10-14）：本揚里淨增最多、鼎金里減少；寶業里與龍子里因里界調整合併（代碼含一個已廢止的舊代碼）。
+
+type TrendsCompare = AreaTrends['villages'][number]['compare']
+/** 同比環比（2026-12-07）沒得比的樣子：全部 null。每次呼叫都是新的一份。 */
+export const noCompare = (): TrendsCompare => {
+  const flow = () => ({ prev_12m: null, last_3m: null, prev_3m: null, year_ago_3m: null })
+  return {
+    children_month_ago: null, children_year_ago: null, infants_month_ago: null, infants_year_ago: null,
+    births: flow(), marriages: flow(), migration: flow(),
+  }
+}
 const buildAreaTrends = () => ({
   as_of: '2026-10-14T02:00:00Z',
   filters: { campus_key: 'yihua', school_year: 115, semester: null },
@@ -275,7 +307,7 @@ const buildAreaTrends = () => ({
     },
   },
   baseline: {
-    villages: 4, villages_outside: 0, children: 1400, kids_net: 26, kids_base: 1374, births_12m: 180, births_months: 12, births_compared_months: 9,
+    villages: 4, villages_outside: 0, children: 1400, infants: 300, compare: noCompare(), kids_net: 26, kids_base: 1374, births_12m: 180, births_months: 12, births_compared_months: 9,
     births_change_pct: -20.7, marriages_12m: null, marriages_months: 0, migration_net_12m: -160, migration_months: 12,
     births_series: [
       { starts: '114-10', ends: '115-09', months: 12, missing: [], births: 180, change_pct: -20.7, marriages: null },
@@ -287,16 +319,16 @@ const buildAreaTrends = () => ({
   },
   kids_unavailable: null,
   villages: [
-    { key: '64000050015', district: '三民區', village: '本揚里', codes: ['64000050015'], merged: false, distance_m: 300, children: 317, kids_net: 36, kids_base: 281, kids_level: 'up2', births_12m: 36, marriages_12m: null, migration_net_12m: -122, income_median: 458, income_boundary_changed: false, new_homes: 24, new_homes_latest: 9, new_homes_by_code: { '64000050015': 24 } as Record<string, number>,
+    { key: '64000050015', district: '三民區', village: '本揚里', codes: ['64000050015'], merged: false, distance_m: 300, children: 317, infants: 90, compare: noCompare(), kids_net: 36, kids_base: 281, kids_level: 'up2', births_12m: 36, marriages_12m: null, migration_net_12m: -122, income_median: 458, income_boundary_changed: false, new_homes: 24, new_homes_latest: 9, new_homes_by_code: { '64000050015': 24 } as Record<string, number>,
       presale_households: 156, presale_by_code: { '64000050015': 156 } as Record<string, number>,
       schools: [{ code: '593615', name: '東光國小', district: '三民區', partial: false, free_zone: false }] },
-    { key: 'group:三民區:64000050025', district: '三民區', village: '寶業里、龍子里', codes: ['64000050025', '64000020015', '64000059999'], merged: true, distance_m: 300, children: 583, kids_net: 12, kids_base: 600, kids_level: 'flat', births_12m: 90, marriages_12m: null, migration_net_12m: 30, income_median: null, income_boundary_changed: false, new_homes: 0, new_homes_latest: 0, new_homes_by_code: {} as Record<string, number>,
+    { key: 'group:三民區:64000050025', district: '三民區', village: '寶業里、龍子里', codes: ['64000050025', '64000020015', '64000059999'], merged: true, distance_m: 300, children: 583, infants: 175, compare: noCompare(), kids_net: 12, kids_base: 600, kids_level: 'flat', births_12m: 90, marriages_12m: null, migration_net_12m: 30, income_median: null, income_boundary_changed: false, new_homes: 0, new_homes_latest: 0, new_homes_by_code: {} as Record<string, number>,
       presale_households: 0, presale_by_code: {} as Record<string, number>,
       schools: [
         { code: '553608', name: '光武國小', district: '三民區', partial: true, free_zone: false },
         { code: '523606', name: '龍華國小', district: '鼓山區', partial: true, free_zone: false },
       ] },
-    { key: '64000050001', district: '三民區', village: '鼎金里', codes: ['64000050001'], merged: false, distance_m: 800, children: 500, kids_net: -22, kids_base: 493, kids_level: 'down1', births_12m: 54, marriages_12m: null, migration_net_12m: -68, income_median: 512, income_boundary_changed: true, new_homes: 106, new_homes_latest: 32, new_homes_by_code: { '64000050001': 106 } as Record<string, number>,
+    { key: '64000050001', district: '三民區', village: '鼎金里', codes: ['64000050001'], merged: false, distance_m: 800, children: 500, infants: 150, compare: noCompare(), kids_net: -22, kids_base: 493, kids_level: 'down1', births_12m: 54, marriages_12m: null, migration_net_12m: -68, income_median: 512, income_boundary_changed: true, new_homes: 106, new_homes_latest: 32, new_homes_by_code: { '64000050001': 106 } as Record<string, number>,
       presale_households: 220, presale_by_code: { '64000050001': 220 } as Record<string, number>,
       schools: [
         { code: '553604', name: '獅湖國小', district: '三民區', partial: false, free_zone: false },

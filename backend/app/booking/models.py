@@ -4,7 +4,7 @@ import enum
 import uuid
 from datetime import date as date_, datetime, time as time_
 
-from sqlalchemy import JSON, Boolean, CheckConstraint, Date, DateTime, Enum, ForeignKey, Index, Integer, String, Time, UniqueConstraint
+from sqlalchemy import JSON, Boolean, CheckConstraint, Date, DateTime, Enum, ForeignKey, Index, Integer, String, Time, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -122,15 +122,15 @@ class VisitRequest(Base):
             name="ck_visit_requests_exclude_reason",
         ),
         CheckConstraint("(excluded_at IS NULL) = (exclude_reason IS NULL)", name="ck_visit_requests_excluded_pair"),
-        # 2026-11-16 網站來源：代碼與第一方統計的 ENGAGEMENT_SOURCES 相同（app/booking/attribution.py）。
+        # 2026-11-16 網站來源：代碼與第一方統計的 ENGAGEMENT_SOURCES 相同（app/booking/attribution.py）；2026-11-20 加 ai。
         CheckConstraint(
             "first_touch_source IS NULL OR first_touch_source IN "
-            "('direct', 'search', 'facebook', 'instagram', 'line', 'youtube', 'ads', 'other')",
+            "('direct', 'search', 'ai', 'facebook', 'instagram', 'line', 'youtube', 'ads', 'other')",
             name="ck_visit_requests_first_touch_source",
         ),
         CheckConstraint(
             "last_touch_source IS NULL OR last_touch_source IN "
-            "('direct', 'search', 'facebook', 'instagram', 'line', 'youtube', 'ads', 'other')",
+            "('direct', 'search', 'ai', 'facebook', 'instagram', 'line', 'youtube', 'ads', 'other')",
             name="ck_visit_requests_last_touch_source",
         ),
         # 2026-11-16 廣告平台（docs/specs/2026-11-16-ad-roi-design.md）：代碼與 attribution.AD_PLATFORMS 相同，
@@ -240,7 +240,8 @@ class VisitRequest(Base):
     # 2026-11-16 網站來源（docs/specs/2026-11-16-cookie-features-design.md §1，app/booking/attribution.py）：
     # 官網送單時從第一方 cookie ivy_src 讀出「第一次進站」與「預約前最後一次不是直接進站」的來源代碼、
     # 活動代碼（utm_campaign）與日期。只有代碼，不存網址；訪客開了 DNT／GPC、人工補登、
-    # 2026-11-16 以前的案件都是 NULL。不是個資，匿名化不清。
+    # 2026-11-16 以前的案件都是 NULL。例外：從後台「廣告名單」轉成的補登案件（2026-11-26，
+    # app/meta_leads/）寫來源 ads、平台 meta、日期是家長送出 Meta 表單那天，活動代碼留空。不是個資，匿名化不清。
     first_touch_source: Mapped[str | None] = mapped_column(String(16), nullable=True)
     first_touch_campaign: Mapped[str | None] = mapped_column(String(32), nullable=True)
     first_touch_on: Mapped[date_ | None] = mapped_column(Date, nullable=True)
@@ -252,7 +253,20 @@ class VisitRequest(Base):
     last_touch_ad_platform: Mapped[str | None] = mapped_column(String(8), nullable=True)
     # 到場、預繳回傳廣告平台用的點擊識別碼（同規格 §2，app/ad_conversions/）：GA4 client_id、
     # Meta fbc／fbp、OpenAI oppref／obref。只有該平台設了伺服器端金鑰才記；匿名化時清掉。
+    # 從「廣告名單」轉成的案件另有 meta_lead_id（Meta 名單編號，回傳時送 user_data.lead_id）。
     ad_click_ids: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # 2026-11-25 家長在 LINE 參觀提醒按「會準時到」（docs/specs/2026-11-25-line-more-features-design.md §7）：
+    # 按的時間與當時的場次。改期後場次對不上就不算（parent_attendance_confirmed_at），不必改每條改期路徑。
+    # 不是個資，匿名化不清。
+    attendance_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    attendance_confirmed_slot_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+
+    @property
+    def parent_attendance_confirmed_at(self) -> datetime | None:
+        """家長回覆會準時到的時間；只有回覆時的場次就是目前的場次才算。"""
+        if self.attendance_confirmed_at is None or self.slot_id is None:
+            return None
+        return self.attendance_confirmed_at if self.attendance_confirmed_slot_id == self.slot_id else None
 
     events: Mapped[list["VisitRequestEvent"]] = relationship(
         back_populates="visit_request", cascade="all, delete-orphan"
@@ -393,6 +407,28 @@ class SlotLookupDaily(Base):
     lookups: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
 
+REMEMBERED_ACTIONS = ("shown", "opened", "dismissed")
+
+
+class VisitRememberedDaily(Base):
+    """「這台裝置記住預約」的使用次數（2026-11-19，docs/specs/2026-11-19-cookie-stats-design.md §7）。
+    按台北日期、校區、動作、家長有沒有留 Email 累計：shown＝預約頁顯示「您已預約…」、opened＝按修改或取消、
+    dismissed＝按「不是我」。不存案件代號、IP、cookie，只能看次數。"""
+
+    __tablename__ = "visit_remembered_daily"
+    __table_args__ = (
+        UniqueConstraint("day", "campus_key", "action", "has_email", name="uq_visit_remembered_daily"),
+        CheckConstraint("action IN ('shown', 'opened', 'dismissed')", name="ck_visit_remembered_daily_action"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    day: Mapped[date_] = mapped_column(Date, nullable=False, index=True)
+    campus_key: Mapped[str] = mapped_column(String(32), nullable=False)
+    action: Mapped[str] = mapped_column(String(16), nullable=False)
+    has_email: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
 class VisitContactNote(Base):
     """接待聯絡紀錄；每筆是一次聯絡歷程，不覆寫舊紀錄。"""
 
@@ -421,6 +457,8 @@ class VisitEventSource(str, enum.Enum):
     PARENT = "parent"
     SYSTEM = "system"
     LINE_GROUP = "line_group"
+    # 家長在 LINE 一對一按按鈕（2026-11-25：會準時到、從「我的預約」取消）；誰按的以 line_parent_links 為準。
+    LINE_PARENT = "line_parent"
 
 
 class VisitRequestEvent(Base):

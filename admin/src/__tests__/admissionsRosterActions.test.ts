@@ -55,6 +55,26 @@ describe('格內新增', () => {
     expect((next.element as HTMLInputElement).value).toBe('')
   })
 
+  it('輸入法選字時按的 Enter 不送出，選完再按才新增', async () => {
+    const room = klass({ id: 'cA', students: [] })
+    const { wrapper } = await mountRoster(roster({ classes: [room] }))
+    const post = mockPost({ [`${ROOT}/students`]: { students: [], duplicates: [] } })
+    await cell(wrapper, 'cA', 0).trigger('click')
+    const input = wrapper.get('input.roster-cell-input')
+    await input.setValue('王ㄒㄧㄠ')
+    await input.trigger('keydown', { key: 'Enter', isComposing: true })
+    await input.trigger('keydown', { key: 'Enter', keyCode: 229 })
+    await flushPromises()
+    expect(post).not.toHaveBeenCalled()
+    expect((wrapper.get('input.roster-cell-input').element as HTMLInputElement).value).toBe('王ㄒㄧㄠ')
+
+    await input.setValue('王小明')
+    await input.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(post).toHaveBeenCalledWith(`${ROOT}/students?campus_key=yihua`, { school_year: 115, names: ['王小明'], class_id: 'cA' })
+  })
+
   it('貼上三行文字呼叫一次 createStudents，names 是三筆', async () => {
     const room = klass({ id: 'cA', students: [] })
     const { wrapper } = await mountRoster(roster({ classes: [room] }))

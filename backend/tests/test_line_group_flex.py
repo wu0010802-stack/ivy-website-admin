@@ -64,16 +64,25 @@ def test_visit_list_empty_returns_text():
 
 
 def test_menu_buttons_are_message_actions_with_exact_text():
-    msg = lf.menu_message()
-    actions = [b["action"] for b in _buttons(msg["contents"])]
-    assert [(a["type"], a["text"]) for a in actions] == [("message", "今天參觀"), ("message", "明天參觀"), ("message", "本週參觀")]
+    # 2026-11-25 擴充（docs/specs/2026-11-25-line-group-commands-design.md §8）：兩顆一列，總部群組多統計與額度。
+    campus = ["今天參觀", "明天參觀", "本週參觀", "下週參觀", "待標記", "待追蹤", "今天名額", "休假日", "待辦", "指令"]
+    for is_hq, expected in ((False, campus), (True, [*campus, "本週統計", "額度", "週報", "月報"])):
+        msg = lf.menu_message(is_hq=is_hq)
+        actions = [b["action"] for b in _buttons(msg["contents"])]
+        assert [(a["type"], a["text"]) for a in actions] == [("message", text) for text in expected]
+        assert all(a["label"] == a["text"] and len(a["label"]) <= 20 for a in actions)
+        assert list(lf.menu_commands(is_hq=is_hq)) == expected
 
 
 def test_help_message_lists_commands():
     msg = lf.help_message()
     assert msg["type"] == "text"
-    for s in ("今天參觀", "明天參觀", "本週參觀", "@官方帳號"):
+    for s in ("今天參觀", "明天參觀", "本週參觀", "待標記", "待追蹤", "今天名額", "休假日", "待辦", "官方帳號", "義華 今天參觀"):
         assert s in msg["text"]
+    # 統計與額度只列給總部群組。
+    assert "統計" not in msg["text"] and "額度" not in msg["text"]
+    hq = lf.help_message(is_hq=True)["text"]
+    assert "本週統計" in hq and "額度" in hq and len(hq) < 5000
 
 
 def test_confirm_message_buttons_carry_token_and_stay_under_300_chars():
@@ -114,8 +123,11 @@ def test_result_message_with_recruitment_visit_has_all_field_buttons():
     msg = lf.attended_result_message("王家", recruitment_visit_id=rv, receipt_id="r1",
                                      admin_url="https://x.example/a", already_deposited=False)
     pbs = _postbacks(msg["contents"])
-    assert [decode(b["action"]["data"])[0] for b in pbs] == [RF_DEPOSIT, RF_NODEP_ASK, RF_SOURCE_ASK, RF_BUS, RF_BUS]
-    assert [decode(b["action"]["data"])[1] for b in pbs][3:] == [[rv, "1"], [rv, "0"]]
+    # 2026-11-25 加下次聯絡三顆（rff，明天／3 天後／1 週後）。
+    assert [decode(b["action"]["data"])[0] for b in pbs] == [
+        RF_DEPOSIT, RF_NODEP_ASK, RF_SOURCE_ASK, RF_BUS, RF_BUS, "rff", "rff", "rff",
+    ]
+    assert [decode(b["action"]["data"])[1] for b in pbs][3:] == [[rv, "1"], [rv, "0"], [rv, "1"], [rv, "3"], [rv, "7"]]
     assert len([b for b in _buttons(msg["contents"]) if b["action"]["type"] == "uri"]) == 1
 
 

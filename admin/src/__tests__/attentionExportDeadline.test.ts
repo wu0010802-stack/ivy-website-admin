@@ -233,6 +233,8 @@ describe('待人工處理的入口', () => {
     const [message, , options] = prompt.mock.calls[0]!
     expect(String(message)).toContain('會從官網下架')
     expect(String(message)).toContain('首頁五校區塊、選單與頁尾都不再列出')
+    // 分校頁 2026-10-03 已拿掉；11-29 改掉卡片上的說法時漏了確認框（2026-12-08 審查）。
+    expect(String(message)).not.toContain('分校網址')
     expect(options).toMatchObject({ confirmButtonText: '停用分校', cancelButtonText: '先不要' })
 
     get.mockRejectedValue(new Error('offline'))

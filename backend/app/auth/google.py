@@ -24,9 +24,9 @@ from app.auth import service
 from app.auth.deps import SESSION_COOKIE_NAME, get_current_session, get_current_user, get_db_session
 from app.auth.models import Session as AuthSession
 from app.auth.models import User
-from app.auth.oauth_common import OAUTH_TTL_SECONDS, private, safe_admin_path
+from app.auth.oauth_common import OAUTH_TTL_SECONDS, private, safe_admin_path, started_from_another_site
 from app.auth.reauth import require_recent_auth
-from app.auth.routes import _set_session_cookie
+from app.auth.routes import _set_session_cookie, login_audit_metadata
 from app.auth.schemas import GoogleLinkStart, ReauthRequest
 from app.common.ratelimit import client_key, limiter
 from app.operations import audit_service
@@ -92,15 +92,19 @@ async def _audit_login_failure(db: AsyncSession, reason: str, user_id: uuid.UUID
 
 
 @router.get("/google/login", response_class=RedirectResponse, status_code=302)
-async def google_login(request: Request, redirect: str | None = None) -> Response:
+async def google_login(request: Request, redirect: str | None = None, remember: bool = False) -> Response:
+    """remember＝登入頁勾了「記住這台裝置」，放進簽章過的握手，callback 照著建 30 天的 session。"""
     client = request.app.state.google_oauth
     if client is None:
         return _failure("unavailable")
+    if started_from_another_site(request):
+        return _failure("failed")
     request.session.clear()
     try:
         await service.check_login_source_rate_limit(limiter(request), client_key(request))
         request.session["mode"] = "login"
         request.session["return_to"] = safe_admin_path(redirect)
+        request.session["remember"] = remember
         request.session["started_at"] = time.time()
         response = await client.authorize_redirect(
             request, request.app.state.settings.google_redirect_uri, prompt="select_account"
@@ -139,19 +143,20 @@ async def google_callback(request: Request, db: AsyncSession = Depends(get_db_se
     state_data = request.session.get(f"_state_google_{state}") if state else None
     # 綁定的結果回「我的帳號」、不寫登入失敗稽核；只有握手對得上 state 才算綁定流程。
     linking = bool(state_data) and request.session.get("mode") == "link"
+    started = request.session.get("started_at", 0)
+    if not state_data or not 0 <= time.time() - started <= OAUTH_TTL_SECONDS:
+        # 沒有握手（或已過期）就到此為止：不打 Google、不寫稽核，也不計入來源限流。外站網頁可以用 <img>
+        # 一直打這支，計入的話會把同一個 IP 的登入額度用光（2026-11-26 資安檢查）；這種請求本來就什麼都不做。
+        request.session.clear()
+        return _link_result("failed") if linking else _failure("failed")
     try:
-        # callback 也算一次登入嘗試：握手 cookie 在有效期內可以重送，不計入
+        # 有握手的 callback 算一次登入嘗試：握手 cookie 在有效期內可以重送，不計入
         # 來源限流的話，一個握手就能無限次打 Google、寫失敗稽核。
         await service.check_login_source_rate_limit(limiter(request), client_key(request))
     except service.LoginRateLimited:
         request.session.clear()
         return _link_result("failed") if linking else _failure("rate_limited")
-    handshake_ok = False
     try:
-        started = request.session.get("started_at", 0)
-        if not state_data or not 0 <= time.time() - started <= OAUTH_TTL_SECONDS:
-            return _link_result("failed") if linking else _failure("failed")
-        handshake_ok = True
         if request.query_params.get("error"):
             cancelled = request.query_params["error"] == "access_denied"
             if linking:
@@ -189,15 +194,21 @@ async def google_callback(request: Request, db: AsyncSession = Depends(get_db_se
         previous = request.cookies.get(SESSION_COOKIE_NAME)
         if previous:
             await service.revoke_session(db, previous)
+        remember = request.session.get("remember") is True
         raw_token, _ = await service.create_session(
-            db, user, idle=service.session_idle(request.app.state.settings)
+            db, user, idle=service.session_idle(request.app.state.settings), remember=remember
         )
         await audit_service.log_action(
-            db, actor_user_id=user.id, action="user.login_google", target_type="user", target_id=str(user.id)
+            db,
+            actor_user_id=user.id,
+            action="user.login_google",
+            target_type="user",
+            target_id=str(user.id),
+            metadata=login_audit_metadata(remember),
         )
         await db.commit()
         response = RedirectResponse("/admin" + return_to, status_code=303)
-        _set_session_cookie(response, request.app.state.settings, raw_token)
+        _set_session_cookie(response, request.app.state.settings, raw_token, remember=remember)
         return private(response)
     except GoogleLoginRejected as exc:
         await db.rollback()
@@ -207,8 +218,7 @@ async def google_callback(request: Request, db: AsyncSession = Depends(get_db_se
         await db.rollback()
         if linking:
             return _link_result("failed")
-        if handshake_ok:
-            await _audit_login_failure(db, "failed")
+        await _audit_login_failure(db, "failed")
         return _failure("failed")
     finally:
         request.session.clear()

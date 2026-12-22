@@ -281,10 +281,14 @@ export function objectOffset(token: string | undefined, slack: number, fallback:
   return token.endsWith('px') ? n : slack * fallback
 }
 
+export const BASELINE_SAMPLE = '校'
+
 // 文字基線照 CSS 行框算：(行高 − 字型 ascent − descent) / 2 + ascent。canvas 的 fontBoundingBox 就是 CSS 排行用的那組值，
 // 背面每行字才會跟 DOM 一樣落在兩條橫線中間（2026-10-13）；量不到時退回原本的 0.72 行高。
 function baselineIn(ctx: CanvasRenderingContext2D, top: number, lineHeight: number): number {
-  const m = ctx.measureText('永')
+  // 參考字用首屏字型裡一定有的字（2026-12-22）：fontBoundingBox 是整套字型的值，哪個字都一樣；
+  // 原本用「永」，落在依字頻切的大片，桌機首頁捲到這裡就為了量一個字多抓約 42 KB。
+  const m = ctx.measureText(BASELINE_SAMPLE)
   const ascent = m.fontBoundingBoxAscent
   const descent = m.fontBoundingBoxDescent
   if (!Number.isFinite(ascent) || !Number.isFinite(descent)) return top + lineHeight * 0.72

@@ -14,6 +14,729 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
 - 後台：<https://www.ivykidschool.com/admin/>
 - Railway 網址：<https://web-production-04caa.up.railway.app/>（部署 smoke 與過渡期使用，robots 全擋；轉址與收尾見 `docs/website-admin/migration-checklist.md`「切換後待辦」）
 
+## 2026-12-22 環境頁換照：7 處換新，其餘 7 張只調色（PR #195，main `5e5d0ef1`；已部署）
+
+內容見根目錄 README 同日段落，出處與裁法在 DESIGN.md「環境頁換照」。
+
+使用者看過本機預覽與換照前後對照後同意上線。原本的 PR #191 兩輪 CI 都全綠，但等待時 main 先後合併了 #190、#192，README 與 DESIGN.md 開頭一直衝突，改由照片與程式完全相同的 #195 接到最新 main。PR 的 CI（[run 51000932401](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/51000932401)）全綠，以 merge commit 合併成 `5e5d0ef1`。main 的 CI 與部署（[run 51003987743](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/51003987743)）全綠。沒有 migration，不需先備份正式庫。
+
+- **推之前**：接到最新 main 後 web 單元測試 176 檔 2,691 項與 typecheck 通過；admin 環境頁相關 58 項與 typecheck 是在前一版 main 上跑的，最新 main 由 CI 全套重跑。135 個新圖檔都確認沒有 EXIF、GPS。
+- **正式站唯讀檢查**（只發 GET；統計、錯誤回報與第三方請求在瀏覽器裡擋掉）：
+  - `/release.json` 是 `5e5d0ef1`；首頁、關於、特色教學、預約頁、API health 與後台登入頁都是 200。
+  - `/environment` 的 HTML 有全部 7 處新替代文字，舊的一處都沒有；首屏圖檔是新的。
+  - 桌機 1440、手機 390 各 14 張照片都沒有壞圖，也沒有載入失敗、程式錯誤與水平溢出；換掉的 7 處都在兩種尺寸上看過截圖。
+- **沒驗證**：iPhone 實機。
+
+## 2026-12-22 全站檢查：選校斷線整頁空白、招生年級低一班、環境頁推走章節等 15 項（PR #192，main `3ded665a`；已部署）
+
+內容見根目錄 README 同日段落。沒有 migration，不需先備份。
+
+使用者同意後以 merge commit 合併。PR 與 main 的 CI 全綠（PR 端到端 319 項通過、48 項略過）；main 的 CI 與部署（[run 50999691407](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/50999691407)）從開始到部署完成約 12 分鐘。
+
+- **正式站唯讀檢查**（只發 GET；統計與第三方請求在瀏覽器裡擋掉，場次用假資料）。同一支腳本部署前後各跑一次，下列前四項部署前都重現得到，部署後全部通過：
+  - 選校時斷線：原本頁首、表單、頁尾都消失，現在留著，恢復後看得到場次月曆（1440、390）。
+  - 環境頁捲動腳本晚到：`#care`、`#meals` 原本被推走 945、1,695px，現在留在原位。
+  - 關閉中的最新消息：原本每頁原始碼都有全文，現在 8 頁都沒有。
+  - 內頁都帶 `Cache-Control: no-cache, max-age=0`；預約頁無 JS 備援文案已換成新的。
+  - `/release.json` 的 base_commit 是 `3ded665ae10b09cd09f006fb621dacae8604c78e`；`/api/website/v1/health` 與後台登入頁回 200。
+  - 9 個頁面在 1440、390 都沒有 JS 錯誤、4xx／5xx 或水平溢出；api 啟動紀錄沒有錯誤。
+- **沒驗證**：iOS 實機；後台那五項在正式站沒有登入操作過（本機真後端與 CI 端到端有驗）；API 卡住時的 0.8 秒退回只在本機驗過。
+
+## 2026-12-22 優化盤點第二批：機器人驗證提示、標題字型重切、兩張首屏照片、Facebook 授權到期提醒（PR #189，main `aed424ec`；已部署）
+
+內容見根目錄 README 同日段落。沒有 migration，不需先備份。
+
+使用者說「把優先級高的先處理掉」，PR 開好後說「幫我併入正式站」。PR 第一次 CI 只有後端第 1 組紅在 pip-audit（Pillow 13.0.0 的新公告 CVE-2026-137940，沒有修正版，和改動無關），使用者同意後放行那一則（2027-03-22 到期），第二次全綠，以 merge commit 合併成 `aed424ec`。main 的 CI 與部署（[run 50969272920](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/50969272920)）：web、admin、後端三組、Deploy 全部成功，從開始到部署完成約 12 分鐘。
+
+- **正式站唯讀檢查**（只發 GET；統計、錯誤回報與第三方請求在瀏覽器裡擋掉，場次用假資料）：
+  - `/release.json` 的 base_commit 是 `aed424ecf0179fe437492a8f41b6c5b473fe4e5a`，snapshot `2d76e40fda8c…`。
+  - 首頁、`/visit/yihua`、`/api/website/v1/health`、`/api/public-site`、`https://admin.ivykidschool.com/admin/login` 都回 200；系統狀態 API 未登入回 401。
+  - 無頭 Chrome 開 8 個頁面（手機 390）加首頁與 `/visit/yihua` 桌機，沒有 JS 錯誤、沒有 4xx／5xx；預約表單、驗證區與月曆都在。
+  - 同一支腳本在部署前後各跑一次，手機整頁捲完的標題字型：`/environment` 310→77 KB、`/about` 223→73 KB、`/privacy` 346→72 KB；`/about`、`/admission` 首屏照片從 1200w 變 800w。
+  - api 啟動後定期工作 `failed_steps=[]`，部署期間沒有 5xx；警告只有既有的門牌、評鑑 ConnectTimeout。粉專同步第一輪後沒有「Facebook 授權：…查不到」的警告。
+- **沒驗證**：
+  - 系統狀態「粉專貼文同步」那一列實際寫的到期日（應為 2027/02/24），要總管理者登入看。
+  - 真的 Turnstile 驗證失敗時的畫面、iOS 實機。
+- **順帶看到、之前就有**：桌機首頁捲到拍立得時，`paperPrints.ts` 的 `baselineIn` 用「永」這個參考字量字身高度，會為了一個字多抓一片約 42 KB 的字型（舊版也是）。換成首屏字型裡已有的字就不用抓，留到下次改官網時一起做。
+
+## 2026-12-21 優化盤點第一批：首屏關鍵字字型、後端測試分組、vite 重大公告、Actions 釘版測試（PR #187，main `ae6ee789`；已部署）
+
+內容見根目錄 README 同日段落。
+
+使用者問「哪裡可以優化」，看完盤點說先做前四項，之後說「幫我合併進 main 並部署」（中途提到 staging，但這個專案只有 main → 正式站一條部署路，沒有 staging 環境）。PR 的 CI（[run 50750713619](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/50750713619)）全綠，以 merge commit 合併成 `ae6ee789`。main 的 CI 與部署（[run 50753080549](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/50753080549)）全綠。沒有 migration，不需先備份正式庫。
+
+- **推之前**：後端全套 6322 通過（唯一失敗是 sparse worktree 沒簽出 `docs/`，補上後過）、新分組第 1 組 2108 通過；web `typecheck` 過、單元測試 2642 通過；`deploy/tests` 48 通過。
+- **部署流程變快**：從 run 開始到部署完成 13 分 22 秒 → 11 分 31 秒；開始部署的時間點 9 分 32 秒 → 7 分 56 秒。後端三組 job 9:27／5:55／6:30 → 6:49／6:05／7:52（pytest 300／400／280 秒，同一份分組在 CI 上的耗時會浮動）。現在部署前等的最長兩段是後端第 3 組 7:52 和 Frontend (admin) 7:37，兩者差不多，再要快就得兩邊一起處理。
+- **正式站唯讀檢查**（只發 GET；統計、錯誤回報與第三方請求在瀏覽器裡擋掉）：
+  - `/release.json` 的 base_commit 是 `ae6ee78980dc01f900db098aa72fd33b47ffd920`，snapshot `9ab339fbae30…`。
+  - 首頁、`/about`、`/api/website/v1/health`、`https://admin.ivykidschool.com/admin/login` 都回 200。
+  - 首頁 HTML 預載 `lineseed-bd-critical-a28861d5c159.woff2` 與 `lineseed-eb-critical-f527370fe2d8.woff2`，inline CSS 有 800 的 critical 宣告。
+  - 無頭 Chrome（本機網路、無快取）桌機 1440 與手機 390 各三輪：關鍵字換成 800 的時間點都落在首次繪製前後一個取樣間隔（50 ms）內（首次繪製 384–1708 ms）。修正前同一支腳本量到首次繪製後約 0.6 秒才換（約 0.8 秒時寬度 197.3 → 189.5 px）。
+- **沒驗證**：慢速手機網路與 iOS Safari 實機（`font-display:swap`，字型比首次繪製晚到時仍會換一下）；Dependabot #185、#186 還要 rebase 到新 main 才會轉綠。
+
+## 2026-12-16 Codex 後台查核：批次標記、休假日、結算紀錄四項（PR #181，main `402860e2`；已部署）
+
+內容見根目錄 README 同日段落。另 7 項只開 issue（#174–#180），沒改程式。
+
+使用者說「PR #181 要合併進 main」。開 PR 後 #172 先上線，兩邊 README 頂部衝突，PR 的 CI 沒有觸發；把 main 併回分支（`188c0c1d`）後，PR 的 CI（[run 49821300769](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/49821300769)）全綠，以 merge commit 合併成 `402860e2`。main 的 CI 與部署（[run 49826609544](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/49826609544)）全綠。沒有 migration，不需先備份正式庫。
+
+- **推之前**：
+  - admin：`npm run typecheck` 過；全套 225 檔 4097 項通過（1 項條件式略過）；併回 main 後改到的 5 個測試檔 98 項全過。
+  - 後端：和場次、休假、停課相關的 44 個測試檔 1164 項通過（獨立測試庫）；ruff 通過。
+  - `npm run contract:check` 一致。
+  - 正式庫唯讀查詢（使用者用 `!` 跑）：未來沒有休假日仍開放的場次，也沒有同時段兩場開放。
+- **正式站唯讀檢查**（只發 GET）：
+  - `/release.json` 的 base_commit 是 `402860e20414682d5ad0dc2dbcddbe557a096419`，snapshot `001e52699239…`。
+  - 首頁、`/api/website/v1/health`、`https://admin.ivykidschool.com/admin/login` 都回 200。
+  - 後台 `notify-*.js` 有「這天設了整天休假，請先取消休假」；`RosterTab-*.js` 有「已經有結算紀錄，要用現在算出來的數字覆蓋嗎」。
+- **沒驗證**：登入後的畫面沒在正式站看；後端 `SLOT_DAY_OFF` 要登入才打得到，只靠測試驗證。
+
+## 2026-12-16 成效統計與參觀預約：四個會讓人看錯的標示＋兩個 CI 修正（PR #172，main `ad567cc9`；已部署）
+
+內容見根目錄 README 同日段落。
+
+使用者說「PR #172 併進 main」。PR 第一次 CI（[run 49797041213](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/49797041213)）有兩項紅，都和這次的修改無關，但會讓每個分支都紅：
+- 後端：oppref 樣本時間戳過了 30 天。
+- web：npm audit 閘門擋下 semver 公告。
+
+同一個 PR 另兩個 commit 修掉後，第二次（[run 49800534036](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/49800534036)）全綠，以 merge commit 合併成 `ad567cc9`。main 的 [run 49806749543](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/49806749543) 第一次就全部成功：web、admin、後端三組、E2E、Deploy。沒有 migration。
+
+- **推之前**：
+  - admin：`npm run typecheck` 過；改到的五個測試檔 119 項全過。
+  - admin 全套：本機負載平均 45，兩輪各有一批 5 秒逾時（名單不同，都不是改到的檔）。失敗檔放寬到 60 秒重跑，18 檔 469 項全過。
+  - 後端 `test_cookie_features_20261116.py`：在獨立測試庫跑，28 項全過。
+  - `deploy/npm_audit_gate.py`：web、admin 在本機都通過。
+- **正式站唯讀檢查**（只發 GET）：
+  - `/release.json` 的 base_commit 是 `ad567cc92c16db1b570691b16dcbae06bc22d41c`，snapshot `8fa7bd298ccc…`。
+  - 首頁、`/api/website/v1/health`、`https://admin.ivykidschool.com/admin/login` 都回 200。
+  - 後台 `AnalyticsView-*.js` 有「不分裝置」「上面的裝置篩選不套用在這張表」「兩邊不計入的條件相同」，沒有「流失最多」，也沒有舊的「不要追蹤」說法。
+  - `AdmissionsStatsView-*.js` 有「取消率看「預約結果」」，沒有「官網需求取消率」。
+- **沒驗證**：登入後的畫面（桌機與手機）沒在正式站看，特別是手機上「實際預約（不分裝置）」表頭的斷行。
+
+## 2026-12-08 bug 審查與修正（PR #170，main `90e5af11`；已部署）
+
+內容見根目錄 README 同日段落。
+
+使用者說「幫我併入main」後把 PR #170 轉成正式 PR。PR 的 CI（[run 48260255023](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/48260255023)）全綠後以 merge commit 合併成 `90e5af11`。main 的 [run 48262888820](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/48262888820) 第一次就全部成功：web、admin、後端三組、Deploy（08:47:40–08:51:17 UTC）、E2E。沒有 migration、沒改環境變數。
+
+- **推之前**：後端全套 6326 passed；後台 typecheck、vitest 225 檔 4092 passed、1 skipped；官網 typecheck、vitest 173 檔 2642 passed；`npm run contract:check` 一致。每條修正都先寫會失敗的測試再改。
+- **正式站唯讀檢查**（只發 GET）：`/release.json` 的 base_commit 是 `90e5af11686614b9b7eb961ea97366ff5a29092c`、snapshot `c1d6fba93532…`；首頁、`/visit/yihua`、`/api/website/v1/health`、`https://admin.ivykidschool.com/admin/login` 回 200。
+- **沒驗證**：LIFF 綁定、通知型訊息（PNP）與圖文選單的修正只用模擬的 LINE 測過，正式站這幾項還沒開；登入後的後台畫面沒在正式站看；E2E 只在 CI 跑。
+
+## 2026-12-08 首屏影片：桌機不再因 Chrome 低估頻寬而不播（PR #169，main `a0f3441d`；已部署）
+
+內容見根目錄 README 同日段落。
+
+使用者說「部署」後開 PR #169（分支 `fix/…` 不在 push 觸發清單，只跑 PR 那組，沒有被取消的問題）。PR 的 CI（[run 48017271772](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/48017271772)）全綠後合併成 `a0f3441d`。main 的 [run 48019810779](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/48019810779) 第一次 Backend (3/3) 失敗、Deploy 被略過：`tests/test_line_oauth.py::test_line_login_is_not_blocked_by_the_password_lock` 預期 429 拿到 200。該片的進度行在 08:30:01.86 UTC 出現，正好跨過帳號額度 300 秒窗口的交界（`LOGIN_WINDOW_SECONDS`，滑動窗口加權近似），10 次錯誤登入被拆到兩個窗口、加權後不到 10 次，跟這次的前台改動無關（同一份程式碼在 PR 那輪是過的）。`gh run rerun 48019810779 --failed` 後 attempt 2 全部成功含 Deploy。只改前台，沒有 migration、沒改環境變數。
+
+- **推之前**：`npm --prefix web run typecheck`、`npm run test:website`（173 檔 2641 項）；本機 dev server、全新啟動的有頭 Chrome 看過 1440×900 與 390×844。
+- **正式站唯讀檢查**（只發 GET、站外請求全擋）：`/release.json` 的 base_commit 是 `a0f3441df4cee40f845a1afbc9987ea63582718c`、snapshot `6c477034fae0…`；首頁、`/api/website/v1/health`、`https://admin.ivykidschool.com/admin/login` 回 200。Playwright 每次重新啟動 Chrome、不覆寫 `navigator.connection.downlink`（讀到 1.5–1.75）載入首頁 1440×900 五次：五次都掛上 `hero-desktop-av1` 並連續播放（9 秒時 currentTime 8.0–8.4、掉格 0–3）。修正前同樣條件五次有四次沒掛上影片。
+- **沒驗證**：使用者自己的電腦與 Edge；手機與 `/anniversary` 開場影片的同一門檻沒動。
+- **偶發測試**：上面那個跨窗口交界的帳號鎖測試沒修（低頻、只影響 CI 重跑），再遇到照樣 `--failed` 重跑。
+
+## 2026-12-08 區域分析加比上月、去年同月、前一年，頁首改寫資料實際的月份（PR #168，main `79e365ba`；已部署）
+
+內容見根目錄 README 2026-12-07 段落。
+
+使用者說「部署」後開 PR #168。PR 的 CI（[run 47832788627](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/47832788627)）全綠，但同分支的 push run 被取消、PR 卡在 BLOCKED；`gh run rerun 47832741593` 重跑通過後合併成 `79e365ba`（[run 47933455568](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/47933455568)）：web、admin、後端三組、E2E、Deploy 全部成功。沒有 migration、沒改環境變數。
+
+- **推之前**：後端全套 6302 passed、1 skipped；後台 typecheck、build、vitest 224 檔 4081 passed；`npm run contract:check` 一致；本機後端＋後台 dev server 以 Playwright 看過 1440×900 與 390×844。
+- **正式站唯讀檢查**：`/release.json` 的 base_commit 是 `79e365ba3afa4fc491857b3967063b4f57c15a32`、snapshot `3ba899c4b54e…`；`/api/website/v1/health`、`https://admin.ivykidschool.com/admin/login` 回 200；後台程式檔 `assets/areaFormat-DLSDffiV.js` 裡有「的還沒公布」「上次查來源」「2–5 歲的人數」「比前一年」。
+- **沒驗證**：登入後的實際畫面；正式庫有沒有 115-09 的年齡資料（沒有的話「比上月」要等下一期進來）；每天查來源要等背景同步跑過才看得到 `population_checked_at` 更新。
+
+## 2026-12-07 預約頁不寫剩餘場數／組數＋web 相依套件修補版（PR #166，main `1f16ea1c`；已部署）
+
+內容見根目錄 README 同日段落。
+
+使用者說「部署」後開 PR #166。第一次 CI（[run 47780665989](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/47780665989)）Frontend (web) 在 npm audit 閘門失敗：12/1–12/4 的新公告 26 則（tar 21 則、cross-spawn 3 則、ws、terser），`gh api /advisories/<GHSA>` 查過都沒撤回，跟畫面改動無關、任何 PR 都會紅。同一個 PR 補 `b2f4003a` 升修補版（放行清單沒動），[run 47783855828](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/47783855828) 全綠後合併成 `1f16ea1c`（[run 47786406152](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/47786406152)）：web、admin、後端三組、E2E、Deploy 全部成功。只改前台與 web 的鎖檔，沒有 migration、沒有改 API。
+
+- **推之前**：web typecheck、`npm run test:website`（173 檔 2640 項）、`python3 deploy/npm_audit_gate.py --project web` 通過；`nuxt build` 後啟動，`/`、`/visit/yihua`、`/visit/manage`、`/about` 200，`.output` 裡沒有 tar、ws、cross-spawn、terser；dev server 接假的場次 API，Playwright 看過 1440×900 與 390×844 的預約頁、改期頁。
+- **正式站唯讀檢查**（只發 GET、站外請求全擋、不送表單）：`https://www.ivykidschool.com/release.json` 的 base_commit 是 `1f16ea1c184c6ea26761bc8271baf109e7eea1f3`、snapshot `555b7fab30a0…`；`/api/website/v1/health`、首頁、`/visit/yihua`、`https://admin.ivykidschool.com/admin/login` 都回 200。Playwright 載入 `/visit/yihua`（1440×900、390×844）選 12/9：開放的日子只有數字，aria-label 是「2026/12/9（週三），可預約」，場次列只有「下午場 14:30–15:00」，沒有「N 場」「尚可預約」。
+- **沒驗證**：正式站的改期頁（要有真的修改連結，沒有去拿）；iOS 實機。
+
+## 2026-11-30 入學頁尿布、過敏問答與新生準備叮嚀改寫（main `b5df175c`、`61457198`；已部署）
+
+內容見根目錄 README 同日段落。
+
+使用者說「部署」後直接推 main：`b5df175c`（[run 46352191328](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/46352191328)）；使用者接著要求拿掉「老師會轉告廚房」，`61457198`（[run 46352330112](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/46352330112)）排在後面。兩次 web、admin、後端三組、E2E、Deploy 全部成功。只改前台文案與測試 fixture：沒有 migration、沒動 API、沒改 Railway 變數，不需要備份。
+
+- **推之前**：web typecheck、`npm run test:website`（172 檔 2635 項）、後端 `test_admission_content.py`＋`test_media_slots.py`（37 項，用臨時測試庫，已刪）；第二次只跑入學問答相關 3 檔 89 項。
+- **正式站唯讀檢查**（只發 GET）：`release.json` base_commit `61457198d058…`；health、首頁、後台登入頁 200；/admission 新字句「想家的時候可以告訴老師」「幾套替換衣物」「請直接向校區確認」都有，「第二個媽咪」「老師會轉告廚房」「請先告訴我們」0 次。
+- **沒驗證**：手機與桌機畫面截圖（只改文字）；過敏與尿布的實際做法待園方確認。
+
+## 2026-11-29 後台使用小技巧加圖文教學：讓學校的 LINE 群組收到參觀通知（PR #161，main `b0ff4ce4`；已部署）
+
+內容見根目錄 README 同日段落；版型與示意圖的規則在 `DESIGN.md`「後台：使用小技巧頁」。
+
+使用者 11-29 看完本機預覽、追加「把這個 LINE 的文字高亮」後說「部署」。[PR #161](https://github.com/wu0010802-stack/ivy-website-admin/pull/161) 以 merge commit 合併為 `b0ff4ce4`（台北 11-30 00:33）；[main CI/CD 46284710875](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/46284710875) 全部成功（web、admin、後端三組、E2E、Deploy，台北 01:15 跑完）。只動後台與截圖腳本：沒有 migration、沒動後端與 API，不需要備份；沒有改任何 Railway 變數。部署後直接生效，不用設定。
+
+- **合併前**：當晚五個 PR 排隊上線（#159、#160、#162、#163、#161），和其他 session 約好順序，#161 排在 #162 後面。併了兩次 main（先 #159＋#160，README 頂部衝突一次；再 #162，沒有衝突），每次併完本機重跑 admin typecheck 與相關單元測試（274 passed；59＋36 passed）。最後一輪 pull_request 組（run 46280773860）與重跑的 push 組（run 46280768737，原本被並行規則取消）都全綠才合併。合併前 #163 先進了 main：本機試併沒有衝突，typecheck 與 134 個相關測試通過，沒有再推一輪 CI；main 的 run 是在 #163 的部署跑完後才開始的。
+- **正式站唯讀檢查**（只發 GET、不登入、不送表單）：
+  - `https://www.ivykidschool.com/release.json` 的 base_commit 是 `b0ff4ce4ce55f7e5f15b390b6434707eef7a6da4`、snapshot `5d581c827741…`；`/api/website/v1/health`、首頁、`https://admin.ivykidschool.com/admin/login` 都回 200。
+  - 後台已上線的 `TipsView` 檔案裡找得到「圖文教學」「讓學校的 LINE 群組收到參觀通知」「LINE 畫面示意」`tip__guide-step`、`is-highlight`、`line-hq-group`；`LineNotificationsView` 找得到「看圖文教學」與 `tip-line-group-setup`。
+  - 八張教學圖（`line-guide-invite／refresh／code／paste／switches／assign／test／card`）都回 200、`image/webp`。
+- **沒驗證**：登入後的實際畫面與點擊（要本人帳號）；LINE 那四張是示意圖，沒有和真的 LINE 畫面對照；iOS 實機。
+
+## 2026-11-29 後台「成效統計」只給總管理者（PR #163，main `55f16e9a`；已部署）
+
+- 新 capability `analytics.site`（只給 super_admin）。成效統計頁七支 API（`/admin/analytics/traffic`、`engagement`、`monthly`、`health`、`not-found`、`crawlers`、`contact-hours`）其他角色改回 403；側欄入口與路由守衛跟著它。`/auth/me` 的 `effective_capabilities` 總管理者多這一項。
+- 沒有 migration、沒有新變數、沒有依賴檔變動，沒有備份。回退可直接切回上一個映像（其他角色會重新看得到成效統計）。
+- 部署後檢查：CI 與 Deploy Railway production 全綠；正式站 `/api/website/v1/health` ok；正式站後台打包的成效統計項目帶 `capability:analytics.site`。**沒驗**：用分校帳號實際登入看 403 與側欄不出現（只有本機與 CI 測試）。
+
+## 2026-11-29 廣告名單改版、廣告成效加 Meta 活動的花費與成效（PR #162，main `8898d223`；已部署）
+
+規格 `docs/specs/2026-11-29-meta-ad-campaigns-design.md`（Meta 活動）與 `docs/specs/2026-11-26-meta-lead-inbox-design.md` §6.1（廣告名單）。內容見根目錄 README 同日兩段。
+
+業主 11-29 說「部署」，兩個功能合在一個 PR。[PR #162](https://github.com/wu0010802-stack/ivy-website-admin/pull/162) 以 merge commit 合併為 `8898d223`（台北 11-29 23:50）；[main CI/CD 46280632562](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/46280632562) 全部成功（web、admin、後端三組、E2E、Deploy；Deploy 於台北 11-30 00:01 完成）。沒有事先備份（migration 只新增三張空表）。
+
+- **合併前**：同一晚另有 #159、#160 排在前面（各 session 約好誰先綠誰先合、每次等前一個的 Deploy 跑完）。#162 併了三次 main：#159（README 頂部）、#160 與 #159 的部署紀錄（DESIGN.md、deploy/README.md 頂部）、#160 的部署紀錄（README.md、deploy/README.md 頂部），都只是日期段落的文字衝突、兩邊都留；每次都重跑受影響的後台測試，最後一次（`43f00a9d`）等 PR 組 CI 全綠（含後端三組與 E2E）才合併。最後那次是純文件的合併，推送組 CI 沒被觸發，所以不用重跑被取消的那一組。
+- **正式站唯讀檢查**（只發 GET、不登入、不送表單）：
+  - `https://www.ivykidschool.com/release.json` 的 base_commit 是 `8898d223c8ec627d…`、snapshot `b3cd41eb2af0840c`；`/api/website/v1/health`、首頁、`https://admin.ivykidschool.com/admin/login` 都回 200。
+  - 後台網域上 `GET /api/website/v1/admin/admissions/meta-campaigns` 未登入回 401（不存在的路徑回 404），新路由已掛上。
+  - 後台已上線的檔案裡找得到新畫面的字：`MetaLeadsView`「自動同步・上次」「新名單都處理完了」，`AdmissionsStatsView`「Meta 活動」「每小時更新」「連結點擊」「已改成自動抓」。
+  - api 啟動紀錄：`Running upgrade a4d7e1c9b352 -> b9e4c7a2d615`、`Database schema ready: b9e4c7a2d615`、`Application startup complete`。部署後的紀錄裡沒有「Meta 廣告 … 花費讀取失敗」的警告，也沒有長得像權杖的字串。
+- **沒驗證**：登入後的實際畫面（當時瀏覽器外掛沒連上，要本人看）；第一次同步有沒有把活動寫進資料庫只由「沒有失敗警告」推定，沒有查正式庫（`select account_id, last_success_at, last_error, token_data_access_expires_at from meta_ad_accounts;`）。
+- **順帶看到、與這次無關**：api 啟動時門牌資料同步（`geo/sync.py` 的 `sync_doorplates`）連外逾時，記了一段 `httpcore.ConnectTimeout` 的 traceback；那個迴圈自己會重試。
+
+- **migration `b9e4c7a2d615`**（parent `a4d7e1c9b352`）只新增 `meta_ad_accounts`、`meta_ad_campaigns`、`meta_ad_campaign_days` 三張空表，不改、不刪既有資料，不需要事先備份；舊版程式不讀不寫這三張表，可直接回退。
+- **Railway api 的兩個變數**（兩個都設才啟用；只設一個當成沒設，不會擋啟動）。**2026-11-29 22:15 兩個都已設**，用 `--skip-deploys`，沒有觸發部署（當時線上那一版不讀這兩個變數，23:58 這次部署起生效）；權杖由業主複製、剪貼簿監看程式驗證後直接存進 Railway，沒有經過對話或落地成檔案：
+  - `WEBSITE_META_ADS_ACCESS_TOKEN`：用戶權杖，要有 `ads_read`。**不是** `WEBSITE_FACEBOOK_ACCESS_TOKEN` 那把粉專權杖（粉專權杖讀不到廣告花費），那把不要動。
+  - `WEBSITE_META_AD_ACCOUNTS=1613677133235486`（義華的廣告帳號；多個用逗號分隔）。
+  - 選填 `WEBSITE_META_ADS_SYNC_SECONDS`（預設 3600）。
+- **產生權杖（本人登入做，約 90 天要重做一次）**：
+  1. <https://developers.facebook.com/tools/explorer/> → 「Meta 應用程式」選「常春藤義華校」、「用戶或粉絲專頁」選「用戶權杖」。
+  2. 權限加上 `ads_read`（App 的使用案例已含這個權限，不用改 App）→「Generate Access Token」→ 跳出的視窗按繼續。
+  3. 權杖欄旁的 ⓘ →「在存取權杖工具中開啟」→「延長存取權杖」→ 複製下面新出現的那一串（這才是長效的；Explorer 上那串一兩個小時就過期）。也可以直接開存取權杖偵錯工具 <https://developers.facebook.com/tools/debug/accesstoken/>，貼上 Explorer 那串、按「偵錯」、最下面「延長存取權杖」。
+  4. `railway variable set WEBSITE_META_ADS_ACCESS_TOKEN --stdin --service api --environment production`（從標準輸入給值，不要寫在命令列）。交接權杖用剪貼簿監看的做法，不要貼進對話。
+- **授權到期**：延長過的用戶權杖本身不會到期（`expires_at: 0`），但「資料存取」從授權當天起 90 天到期，**義華這把是 2027-02-27**。畫面在到期前 14 天提醒（廣告成效 → Meta 活動）；到期後同步失敗，寫「讀取廣告帳號（HTTP 400、code 190）」，已抓到的數字留著。重做上面四步換新的就好（改變數會觸發重新部署）。
+- **要永久的權杖**：把廣告帳號加進「常春藤義華校」商家資產管理組合（設定 → 帳號 → 廣告帳號 → 新增），再建系統用戶、指派廣告帳號與 App、產生權杖。**廣告帳號加進去之後不能移出**，要業主自己決定。
+- **其他四校**：在該校廣告帳號的設定裡把同一個 Facebook 帳號加成分析師，再把帳號 ID 加進 `WEBSITE_META_AD_ACCOUNTS`。
+- **驗收**：後台「招生統計 → 廣告成效」出現「Meta 活動」，標題右邊寫「每小時更新・上次 …」；按「立即更新」數字會變。看狀態的 SQL：`select account_id, currency, last_success_at, last_error, token_expires_at from meta_ad_accounts;`。
+- **關閉**：刪掉兩個變數任一個（用 CLI 刪變數要另外重新部署）。已抓到的資料留在三張表裡，Meta 花費回到每月手填。
+## 2026-11-29 後台拿掉過時與多餘的小字說明（PR #160，main `03d7f11f`；已部署）
+
+內容見根目錄 README 同日段落；規則寫在 DESIGN.md 最上面「後台小字說明：只寫現況、不重複」。
+
+使用者看完盤點結果說「部署」。[PR #160](https://github.com/wu0010802-stack/ivy-website-admin/pull/160) 以 merge commit 合併為 `03d7f11f`（台北 11-29 23:11）；[main CI/CD 46276898408](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/46276898408) 全部成功（web、admin、後端三組、E2E、Deploy）。只改後台文字與 3 條測試斷言，沒有 migration、沒動 API。
+
+- **合併前**：同日還有 #159（聯絡片語）、#162（廣告名單＋Meta 活動）要上線，和對方 session 約好順序 #159 → #160 → #162，每次合併前等 main 上一個 run（含 Deploy）跑完。#159 和本 PR 都在 README 頂部插段落、試算會衝突，所以 README 段落先從 PR 拿掉，改隨這份紀錄提交；PR 的 push 那組被並行規則取消過一次，重推後兩組都綠、CLEAN 才合併。
+- **正式站唯讀檢查**（只發 GET、不登入）：`https://www.ivykidschool.com/release.json` 的 base_commit 是 `03d7f11f08e4c3ebf71b5036f27cd2e65b5476a3`；`/api/website/v1/health`、`https://admin.ivykidschool.com/admin/login` 都回 200。後台 128 個 JS chunk 全部抓下來比對：新字（「留空的平台官網不會顯示」「官網會改列各校的粉絲專頁」「品牌名稱固定，不在這裡修改」「盤子下的名稱放不下」等）都在；舊字（「待園方提供」「待提供」「淺綠底」「剛好兩個場景」「2026/11/11 上線」「立體書左頁」「曬衣繩」「太陽弧」「分校網址顯示找不到」「家長想再約別的時間」等 15 句）0 次。
+- **沒驗證**：登入後的實際畫面（要本人帳號）。
+
+## 2026-11-29 後台「聯絡片語」移出側欄，入口改到參觀案件頁右上角（PR #159，main `7eea03e0`；已部署）
+
+內容見根目錄 README 同日段落。純後台前端的改動，沒有 migration、沒有改 API 或型別契約、沒有改 Railway 變數。
+
+使用者說「部署」後，[PR #159](https://github.com/wu0010802-stack/ivy-website-admin/pull/159) 以 merge commit 合併為 `7eea03e0`（台北 11-29 22:49）；[main CI/CD 46274952087](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/46274952087) 全部成功（web、admin、後端三組、E2E、Deploy）。
+
+- **合併前**：PR 組 CI 全綠；推送組被並行規則取消，`gh run rerun 46271717897` 重跑後全綠才合併。同時段另一個 session 的 #162（廣告名單改版＋Meta 活動）也要合，雙方約好 #159 先合、#162 併 main 後再合；#160（後台小字）在 #159 之後合併（`03d7f11f`）。
+- **正式站唯讀檢查**（只發 GET；後台畫面只用已登入的 Chrome 開頁、沒有點任何會改資料的按鈕）：
+  - `https://www.ivykidschool.com/release.json` 的 base_commit 是 `7eea03e0e2560808ad72cbdb29a893b6674ab2bc`、snapshot `7c6ce4f9efd1…`（#160 部署前）；`/api/website/v1/health`、`https://admin.ivykidschool.com/admin/login`、`/admin/visit-requests`、`/admin/contact-phrases` 都回 200。
+  - 後台已上線的入口檔裡，聯絡片語的側欄設定帶 `searchOnly`，小技巧分類對照有 `/contact-phrases → visits`；`VisitRequestsView` 那支檔案有「聯絡片語」按鈕和 `contact_phrases.manage` 判斷。
+  - 用校區管理者（義華）帳號開參觀案件頁：右上角只有「補登案件」，側欄「參觀預約」沒有聯絡片語。這個帳號本來就沒有片語權限，結果符合預期。
+- **沒驗證**：總管理者登入後的實際畫面（右上角三顆按鈕、側欄「系統」少一項、搜「片語」找得到）只在本機用假 API 看過，正式站沒看。
+
+## 2026-11-28 再接六個 LINE API（PR #158，main `7fce6ccf`；已部署）
+
+規格 `docs/specs/2026-11-28-line-apis-design.md`（附錄 B 列了要真的 LINE 帳號才能驗的事）。內容見根目錄 README 同日段落。
+
+使用者 11-28 看完回報後說「部署」。[PR #158](https://github.com/wu0010802-stack/ivy-website-admin/pull/158) 以 merge commit 合併為 `7fce6ccf`（台北 11-29 00:45）；[main CI/CD 46166865314](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/46166865314) 全部成功（web、admin、後端三組、E2E、Deploy）。沒有事先備份（migration 只新增兩張空表）。沒有改任何 Railway 變數，LIFF 仍是關的。
+
+- **合併前**：等 CI 時 main 先後進了 #157（群組手打 @名稱、Meta 名單卡片）與它的部署紀錄，README／deploy/README 衝突兩次，各併一次 main（第一次重跑受影響的後端測試 247 passed 與 `contract:check`；第二次只差對方的兩個文件檔，沒有重跑本機測試），每次都等 push 與 pull_request 兩組 CI 全綠——push 那組被並行規則取消要 `gh run rerun` 才算數。
+- **正式站唯讀檢查**（只發 GET、不登入、不送表單）：
+  - `https://www.ivykidschool.com/release.json` 的 base_commit 是 `7fce6ccfa2562580b4ed71996218454fb65f3a54`、snapshot `13ddd307cabb…`；`/api/website/v1/health`、首頁、`/visit/yihua`、`https://admin.ivykidschool.com/admin/login` 都回 200。
+  - 五校 `/public/booking-config/<校>` 都有新欄位 `line_liff_enabled`，值全為 `false`（`line_notify_enabled`、`line_pnp_enabled` 也仍是 `false`）。
+  - 後台網域上三支新的查詢路由（好友輪廓、圖文選單統計、群組成員）未登入回 401（www 網域照舊回 404，後台 API 只在後台網域）。
+  - `/visit/yihua` 的 CSP `connect-src` 沒有 `api.line.me`（沒設 LIFF ID，字串和部署前相同）。
+  - 後台已上線的檔案裡找得到新畫面的字：`LineNotificationsView`「檢查連線」「位成員（不含官方帳號）」、`lineTools`「只給已預約的家長」、`AnalyticsView`「好友輪廓」、`SystemStatusView`「圖文選單換上與換回」。
+- **沒驗證**：登入後的實際畫面與按鈕（要本人帳號）；migration 有沒有建出兩張表只由「API 啟動時自動升級、health 正常」推定，沒有查正式庫；家長一對一的等待動畫與已讀、群組按鈕記名都要真的 LINE 訊息才看得到；其餘見規格附錄 B。
+- **待使用者**：圖文選單要不要開、開在哪些帳號（底圖在 `backend/app/notifications/richmenu/`）；LIFF 照下面的步驟建 app、設變數、先補隱私權政策。
+
+- **migration `a4d7e1c9b352`**（接在 `e2c5a8f1d937` 之後）：只新增兩張空表 `line_rich_menus`、`line_rich_menu_users`，不改既有資料，**不必先備份**。可逆（downgrade 刪兩張表）。
+- **部署後直接生效**（不用設定）：
+  - 家長一對一：程式會回覆的三種訊息（綁定代碼、我的預約、卡片按鈕）先顯示等待動畫；代碼與我的預約處理完標成已讀（只在帳號開著聊天、而且這位家長近 7 天沒有傳過要人回的訊息時）。
+  - 群組按鈕（已到場、未到場、招生欄位、統計異常「知道了」）的操作紀錄多記按的人的 LINE 顯示名稱。
+  - 後台「LINE 通知」多「檢查連線」「看成員」；成效統計的 LINE 區塊多「好友輪廓」。這三個都是按了才向 LINE 查。
+  - 定期工作多一步 `line_rich_menus`（沒有帳號開圖文選單時只做一次查詢）。
+- **要在後台打開**：圖文選單（「LINE 通知 → 官方帳號與本月額度」每個帳號各自選）。
+- **要設變數**：在 LINE 裡預約就綁定（LIFF）。
+
+| 服務 | 變數 | 用途 |
+|---|---|---|
+| api | `WEBSITE_LINE_LIFF_ID` | LIFF ID（形如 `1234567890-AbcdEfgh`）。格式不符拒絕啟動 |
+| api | `WEBSITE_LINE_LIFF_CHANNEL_ID`（可省略） | 驗 ID token 用的 channel ID；預設取 LIFF ID「-」前面那段，不同時才設 |
+| web | `NUXT_PUBLIC_LINE_LIFF_ID` | 同一個 LIFF ID。兩邊都設才生效；**兩個服務的變數一次設好再部署**（11-13 改變數造成停機的教訓） |
+
+**圖文選單（使用者）**
+1. 後台「LINE 通知」該帳號選「只給已預約的家長」或「所有好友」。**「所有好友」會蓋掉在 LINE Official Account Manager 設的圖文選單**（LINE 的規則：API 設的預設選單優先）；想保留原本的選單就選「只給已預約的家長」。
+2. 校區帳號的三格是「預約參觀／我的預約｜園所位置｜撥打電話」，電話與地址取自已發布的「五校介紹」；缺電話或地址的校區、以及 main／hq 帳號是「預約參觀／我的預約｜校園環境｜官方網站」。
+3. 校區改了電話、地址，或 LIFF 開關變了，後台會顯示「選單內容有更新」，按「重新套用」重建。
+4. 已預約的家長最慢一輪定期工作後換成「已預約」版；參觀結束、取消、解除綁定後下一輪換回。
+5. 底圖是 repo 內建的四張（`backend/app/notifications/richmenu/`，`python3 scripts/build-line-rich-menu-images.py` 產生）；要改字或版面先改腳本、重產，再到後台重新套用。
+
+**LIFF（使用者；要本人登入 LINE Developers）**
+1. 先補隱私權政策（規格附錄 A 一段）並發布。
+2. LINE Developers：在**和各校官方帳號同一個 provider** 底下建 LIFF app（LINE 建議新的建成 LINE MINI App；用現有的 LINE Login channel 加 LIFF app 也可以，但那個 channel 的名稱會出現在家長看到的同意畫面）。Endpoint URL `https://www.ivykidschool.com/visit`、Size `Full`、Scope 只勾 `openid`。
+   - provider 不同的話，拿到的 LINE userId 和官方帳號那邊對不上，綁了也推不到（結果頁會一直顯示「還沒加入好友」）。
+3. Railway：api 設 `WEBSITE_LINE_LIFF_ID`、web 設 `NUXT_PUBLIC_LINE_LIFF_ID`（同一個值），一起部署。
+4. 該校要先開「家長 LINE 通知」（沒開的校區在 LINE 裡預約不會綁）。
+5. 用手機 LINE 開 `https://liff.line.me/<LIFF ID>/yihua`（或圖文選單的「預約參觀」——設好 LIFF 後到後台按「重新套用」，那一格才會換成 LIFF 網址）預約一筆：結果頁應直接顯示「已用 LINE 接收通知」，LINE 收到預約成功卡片。沒加該校官方帳號好友時結果頁會提醒加入。
+6. 回退：拿掉兩個變數重新部署即可；已經綁的照舊收通知。
+7. 手機上要看的：兩次轉址後有沒有停在該校的預約頁、Safari 遠端偵錯的主控台有沒有 CSP 違規（目前只放行 `connect-src https://api.line.me`，是讀 SDK 原始碼推定的，沒有真的在 LINE 裡跑過）。有違規就把被擋的網域告訴我。
+
+## 2026-11-28 LINE 群組：手打「@官方帳號名稱」叫得出選單、Meta 廣告名單通知改成卡片（PR #157，main `d55935a5`；已部署）
+
+使用者在電腦版 LINE 的總部群組手打「@常春藤官網通知」沒有回應（正式站 11-28 09:18:44 台北收到 webhook、回 200、沒有回覆也沒有錯誤），並要求把 Meta 廣告名單通知做成卡片、樣式和官網通知區隔。做完後使用者說「幫我部署」。只改後端 LINE 群組指令的解析與 Meta 名單通知的版型，沒有 migration、API 契約不變、不需要設任何變數，沒有事先備份。內容見根目錄 README 同日段落。
+
+上線後行為的差別：群組裡手打的「@」後面是官方帳號在 LINE 上的名稱時，等同真的標記（只有名稱 → 選單；名稱後面接「今天」這類短字也會查）；別人的名字照舊不回。新的 Meta 廣告名單通知從純文字＋網址變成卡片：整條 Meta 藍標題列、白字，內容是校區與筆數，一顆「開啟廣告名單」；部署前已經通知過的名單不會重送。
+
+線上核對（2026-11-29 約 00:10 台北，只用公開請求與唯讀日誌）：
+
+- PR 組 run 46160693932 全綠（合併時 main 沒有前進，狀態 CLEAN）；main run 46162145571 全綠（含 E2E 與 Deploy Railway production）。
+- `https://www.ivykidschool.com/release.json` 與 `https://admin.ivykidschool.com/release.json` 的 base_commit 都是 `d55935a5`。
+- `https://admin.ivykidschool.com/api/website/v1/health` 回 200；api 日誌 00:01:25 `Application startup complete`，之後沒有和 LINE、Meta 名單有關的錯誤。
+- 啟動後 `app.admissions.geo.sync` 有兩筆 `ConnectTimeout`（門牌資料、幼兒園評鑑的外部來源連不上），和這次改動無關，下一輪同步會再試。
+- 沒驗：電腦版群組手打名稱的實測（待使用者在群組試）、Meta 卡片在 LINE 上的樣子（要等下一筆名單進來）。若手打名稱仍沒回應，再查事件是不是帶了 mention 資料但沒有 `isSelf`（這個情況沒做）。
+
+## 2026-11-27 錯誤回報不收 FB 內建瀏覽器的 Java 橋接錯誤（PR #155，main `69b81e2d`；已部署）
+
+系統狀態收到官網首頁一筆 `Error invoking postMessage: Java object is gone`（Android `FB_IAB/FB4A`，堆疊全是 `iabjs://`），判定是 FB 內建瀏覽器注入腳本的錯誤、不是官網程式。使用者說「直接幫我部署」。只改前端錯誤回報的忽略規則（官網與後台各一份），沒有 migration、API 契約不變，沒有事先備份。內容見根目錄 README 同日段落。
+
+上線後行為的差別：訊息含 `Java object is gone`／`Java exception was raised during method invocation` 的前端錯誤不再送到系統狀態；FB 內建瀏覽器訪客遇到的其他錯誤照常回報。已經記進去的那一筆不會自動消失，要在系統狀態標記已處理。
+
+線上核對（2026-11-27 約 16:00 台北）：
+
+- 第一次 PR 組 run 45952018448、推送組重跑 45951994940 全綠，合併時 main 剛被 #156 推進（README 頂部衝突）；併回 main 後推送組又被取消，重跑途中 main 再進 `b4ad0248`、`d851ea5b`（都只動 `design/**` 與 `*.md`），再併一次只觸發 PR 組 45958693492，全綠後合併。main run 45960518274 全綠（含 E2E 與 Deploy Railway production）。
+- `https://www.ivykidschool.com/release.json` 與 `https://admin.ivykidschool.com/release.json` 的 base_commit 都是 `69b81e2d`。
+- 程式檔（公開 GET）：官網入口 `/_nuxt/BgZwaGPL.js` 與後台 `/admin/assets/index-E79tWdkx.js` 都含 `Java object is gone`。
+- 沒驗：Android FB 內建瀏覽器實機（關掉內建瀏覽器時不再產生回報）。
+
+## 2026-11-27 後台側欄搜尋找人、常用篩選與顯示欄位、指紋／臉部辨識登入（PR #156，main `15b14380`；已部署）
+
+使用者看過「後台還能做什麼」的清單後指定這三項，做完後說「直接上線」。內容見根目錄 README 同日段落與 DESIGN.md「後台：側欄搜尋找人、常用篩選、顯示欄位、指紋登入」。migration `e2c5a8f1d937`（parent `d8b3f1a6c240`）只新增空表 `passkeys` 與有預設值的欄位 `users.passkey_count`，不改既有資料，沒有事先備份。api 映像多一個 Python 套件 `webauthn`；不需要設任何變數（Passkey 的網域取自 `WEBSITE_ADMIN_ORIGIN`）。
+
+上線後行為的差別：登入頁多一顆「用指紋或臉部辨識登入」（沒人登記前按了只會說請改用密碼）；「我的帳號」多「指紋／臉部辨識登入」一塊；側欄搜尋打姓名或電話會列出參觀案件與招生紀錄；參觀案件與訪視明細多「常用篩選」、訪視明細多「顯示欄位」（都只存在瀏覽器）。`/auth/providers` 多 `passkey`、`UserOut` 多 `passkey_count`；停權、重設密碼、「解除綁定並登出」的稽核在有刪到 Passkey 時多 `passkeys_removed`。
+
+線上核對（2026-11-27 約 15:25 台北，只用公開請求）：
+
+- PR 組 run 45952087125 全綠；推送組 45952079753 被取消、重跑後全綠才能合併。main run 45955800678 全綠（含 E2E 與 Deploy Railway production，15:13 部署完）。
+- `https://admin.ivykidschool.com/api/website/v1/auth/providers` 回 `{"google":true,"line":true,"passkey":true}`。
+- `POST …/auth/passkeys/login/options`（帶後台的 Origin）回 200，`rpId` 是 `admin.ivykidschool.com`、`userVerification` 是 `required`——新表與新套件都在（這支不寫資料，只發一次性的挑戰值）。
+- 沒驗：真機的指紋／Face ID（iPhone Safari、Android、Windows Hello）、登入後的畫面（我的帳號登記、側欄找人、常用篩選、顯示欄位）；待使用者照 README 的步驟實機驗收。
+
+## 2026-11-27 後台 QA／TA 修正五項（PR #154，main `92bbca18`；已部署）
+
+同日對正式站後台做只讀的 QA＋TA 測試後，使用者挑五項：漏斗看板比率改成和招生統計同一套（使用者裁定）、側欄搜尋收園方說法、找不到的網址排除掃描程式、手機上還沒開始的案件撥號改整排主鈕、素材庫看不出內容的檔名改標題並可用「用在哪裡」搜尋。使用者說「幫我部署」。沒有 migration、不改既有資料，沒有事先備份。內容見根目錄 README 同日段落與 DESIGN.md「後台 QA／TA 修正五項」。
+
+上線後行為的差別：漏斗看板上方只剩「參觀→預繳率」「預繳→註冊率」，數字和招生統計一致（不再是各欄目前張數相除，和園務系統的看板不同）；「找不到的網址」不列 `/.env` 這類掃描路徑。API 只新增欄位（board 的 `rates`、not-found 的 `probe_hits`／`probe_paths`）與查詢參數（media 的 `q_used_in`）。
+
+線上核對（2026-11-27 約 13:40 台北）：
+
+- PR 組 run 45940897212、推送組重跑 45940875560 全綠；main run 45944145471 全綠（含 E2E 與 Deploy Railway production），排在 #152 的 run 之後部署。
+- `https://www.ivykidschool.com/release.json` 與 `https://admin.ivykidschool.com/release.json` 的 base_commit 都是 `92bbca18`。
+- 後台程式檔（公開 GET）：入口檔有「颱風」「停班停課」「手機通知」；`AdmissionsView` 有「參觀→預繳率」「預繳→註冊率」、沒有「算法不同」「退費率」；`AnalyticsView` 有掃描說明；`MediaLibraryView` 有新搜尋提示與 `q_used_in`；案件頁共用檔有「撥號給家長」按鈕字。
+- 使用者已登入的瀏覽器只讀 GET：not-found 28 天原本 16 個網址，現在列 12 個、`probe_hits` 4／`probe_paths` 4、名單裡沒有 `/.` 開頭的；board 回 `rates`（正式庫招生資料是空的，全為 0）；素材搜「校園探索」＋`q_used_in=campus_tour` 找到 4 張校園探索照片（unnamed 與臉書數字檔名）。
+- 沒驗：iPhone 實機、校區管理者帳號實際登入的畫面。
+
+## 2026-11-27 LINE 群組：報表各校明細、查詢切換鈕、統計異常「知道了」（PR #152，main `7eea0be8`；已部署）
+
+使用者 11-27 挑了卡片按鈕第 10、11、12 項，做完後說「部署」。規格 `docs/specs/2026-11-27-line-card-buttons-design.md`，內容見根目錄 README 同日段落。migration `d8b3f1a6c240`（parent `c7a2d9e4b615`＝#148）只新增空表 `stats_health_mutes`，不改既有資料，沒有事先備份。#152 原本疊在 #148 上；#148 先由別的流程於 10:44 合併部署，之後等 #151 先併，再把 main 併進 #152 重跑 CI。push 那組 CI 被同一個並行群組取消、擋住合併，`gh run rerun 45940666789` 重跑全綠後才合併。
+
+上線後行為的差別：總部群組的統計異常提醒從純文字變成卡片（多「知道了，先不提醒」與「開成效統計」兩顆按鈕）；週報後面多一張「看各校明細」小卡、月報卡片多五校按鈕；所有群組的查詢結果在手機上多切換鈕。不需要設任何變數。
+
+線上核對（2026-11-27 約 13:20 台北，只用公開 GET）：
+
+- main run 45944033305 全綠（含 E2E 與 Deploy Railway production）；之後 #154（`92bbca18`）接著部署，包含這次的提交。
+- `/release.json` 的 `base_commit` 是 `7eea0be8…`（上一版 `1a6f1d47`，#151）。
+- `/api/website/v1/health` 回 200；`admin.ivykidschool.com/admin/` 回 200。
+- 後台 `LineNotificationsView-CwyVMuOm.js` 裡有「同樣的問題 3 天內先不提醒」；`labels-BGHLBtbW.js` 裡有「統計異常先不提醒」。
+- **沒驗證**：真 LINE 群組裡的快速回覆、明細卡、統計異常卡片（要等下一次查詢、週一週報、12/1 月報或下一次統計異常）；手機上的樣子。
+
+## 2026-11-27 後台權限整理、招生統計可逐人授權給校區管理者（PR #151，main `1a6f1d47`；已部署）
+
+使用者 11-27 選「整理＋擴充逐人授權」、只開招生統計（限負責校區），做完後說「併入 main」。沒有 migration、不改既有資料，沒有事先備份。內容見根目錄 README 同日段落與 DESIGN.md「後台權限：畫面只讀後端算好的權限、招生統計可逐人授權」。
+
+上線後行為的差別：櫃台不再讀得到自己校的操作紀錄 API（`audit.read`）；其餘現有帳號的權限不變。招生統計要總管理者到使用者頁逐人勾選才會開給校區管理者。
+
+線上核對（2026-11-27 約 12:00 台北，只用公開 GET）：
+
+- main run 45935743741 全綠（含 E2E 與 Deploy Railway production）。
+- `/release.json` 的 `base_commit` 是 `1a6f1d47…`（上一版 `32b55462`，#148）。
+- `/api/website/v1/health` 回 200；`admin.ivykidschool.com/admin/` 回 200；新端點 `/api/website/v1/admin/permission-table` 未登入回 401（已存在）。
+- 後台 `UsersView-DavQOySz.js` 裡有「各角色的權限」「可以看負責校區的招生統計」。
+- **沒驗證**：登入後的畫面（對照表、授權勾選、最後登入欄、被授權的校區管理者實際看到的招生統計）沒有在正式站操作過。
+
+## 2026-11-27 LINE 總部群組週報與月報、每日摘要加電話與 LINE 點擊、廣告名單每校一把權杖（PR #148，main `32b55462`；已部署）
+
+使用者 11-26 挑了四項、11-27 說「部署」。migration `c7a2d9e4b615`（parent `e84b4724bb8d`）新增 `line_report_runs`，並替現有總部群組的 `kinds` 加上 `weekly_report`、`monthly_report`；只加不刪，沒有事先備份。合併前在併入 main 的分支上核對過只有一個 alembic head、後端全套 6089 passed。等 CI 期間 main 先後進了 #147、#149 與一筆部署紀錄，README 頂部衝突四次，各併一次 main 後重跑。合併後 run 45930125438 含 Deploy 全綠。
+
+線上核對（2026-11-27 約 11:00 台北，只用公開 GET）：
+
+- `/release.json` 的 `base_commit` 是 `32b55462…`（上一版 `5a6a44b4`，#149）。
+- `/api/website/v1/health` 回 200；`admin.ivykidschool.com/admin/login` 回 200。
+- 後台 `LineNotificationsView-BftquR07.js` 裡有「每週一週報」。
+
+沒驗證：migration 有沒有真的替總部群組打開兩份報表（沒查正式庫；API 啟動時自動升級，health 正常）；週報（下週一 11-30）、月報（12-01）與每日摘要新的那一列在真群組的樣子；登入後的「LINE 通知」頁。
+
+還沒生效、要本人做的：四校的廣告名單。沒設 `WEBSITE_META_LEADS_PAGES` 與各校權杖之前，名單同步的行為和部署前一樣（只有義華）。步驟見下方「Meta 名單型廣告」段。
+
+## 2026-11-27 後台「使用小技巧」補 11 條、修正過期說明、重拍截圖、分類列黏住（PR #149，main `5a6a44b4`；已部署）
+
+只改 admin 前端（`admin/src/views/TipsView.vue`、`admin/src/tips/tips.ts`、`pageSections.ts`、`admin/src/assets/tips/` 34 張截圖）與截圖腳本，沒有 migration，也沒改變數，不需要事前備份。使用者看過建議清單說「都幫我做」，做完後說「合併進 main」。合併前把 `main`（#147）合進分支，README 頂部衝突一次、兩段都保留，型別檢查與相關測試重跑通過。PR 那組 CI（Frontend 兩組、Backend 三組、E2E）全綠；同分支的推送組被 concurrency 取消、讓 PR 顯示 BLOCKED，`gh run rerun 45921021822` 綠了之後合併。合併後 run 45924552416 全綠，Deploy Railway production 成功（01:47–02:02 UTC）。
+
+線上核對（2026-11-27 10:03 台北，只用公開 GET）：
+
+- `/release.json` 的 `base_commit` 是 `5a6a44b4…`（上一版 `3c25ba79`，#147）。
+- `/api/website/v1/health` 回 200；`admin.ivykidschool.com/admin/login` 回 200。
+- 後台入口 `index-DnrTcVj8.js` 有新的頁首分類對照（`/audit`、`/system-status`、`/line-notifications` → `system`）；`TipsView-BRwSVqns.js` 裡有 `tips__bar`、`tips__pages`、「統計與系統」與新條目 `analytics-detail`、`area-map`、`site-switches`、`audit-more`。
+
+沒驗：登入後的實際畫面（沒有用正式站帳號），請使用者開 `/admin/tips` 看一次黏住的分類列、新的「統計與系統」與限高截圖；Safari／iOS 實機。
+
+## 2026-11-27 全專案 bug 審查的 high／medium 修正（PR #147，main `3c25ba79`；已部署）
+
+修了 11-26 全專案 bug 審查的 high 1 條、medium 15 條，內容見 `README.md` 頂部同名段落。沒有 migration，也沒改變數或 API 契約，不需要事前備份。使用者說「幫我併入main」。
+
+合併前的狀況：
+- PR 與 `main` 的 README 頂部衝突一次（兩邊各加一段）。把 `main` 合進分支後兩段都保留。
+- 合併後在分支上核對：alembic 只有一個 head；`main` 新的 Meta 名單測試與這次的回歸測試共 140 項通過。
+- PR 那次 CI（Backend 三組、Frontend web／admin、E2E）全綠。
+
+合併後 run 45920624633 的 Backend 三組、Frontend、E2E、Deploy 全綠，Deploy 在 2026-11-27 01:13–01:17 UTC。
+
+線上核對（2026-11-27 09:28 台北，只用公開 GET）：
+- `/release.json` 的 `base_commit` 是 `3c25ba79…`（上一版 `b392877f`）。
+- `/api/website/v1/health`、首頁、`/environment`、`admin.ivykidschool.com/admin/login` 都回 200。
+- 後台 bundle 已帶這次的修正：
+  - `CampusTourView` 有「缺照片」。
+  - `MediaLibraryView` 有上傳中不收新檔的提示。
+  - `LineNotificationsView` 兩顆複製鈕都明確傳 `webhook_url`。
+  - `VisitCaseTimeline` 有「已換到另一筆案件，剛才的操作沒有送出」。
+  - `BookingSettingsView` 有 `onBusy`。
+- 官網 bundle 的錯誤回報改用新的 Email 遮蔽寫法（舊的 O(n²) 正規式已不在）。
+
+沒驗：
+- 登入後的實際畫面（沒有用正式站帳號）。
+- 後端修正在正式站的行為：422、素材標籤、每月彙總、變更信去重、改電話作廢連結、缺額回算、Facebook 連線。這些都只在 CI 與本機測試驗過；照規定不對正式站送寫入請求。
+- 每月彙總的 bug 依正式站起算日（11-13）推算 2027-02 才會發作，修正前沒有資料受損。
+- 正式站 `/anniversary` 目前回 404（週年頁還沒開），吹蠟燭麥克風的修正等那頁開放後才會用到。
+
+## 2026-11-26 後台成效統計第五輪 UI/UX（PR #145，main `a994a361`；已部署）
+
+只改 admin 前端（`admin/src/views/AnalyticsView.vue`、新 `components/analytics/AnalyticsToc.vue` 與成效統計的五個面板），沒有 migration，也沒改變數，不需要事前備份。使用者看過對照圖後說「繼續幫我部署」。合併前 PR 與 `main` 的 README 頂部衝突一次（兩邊各加一段），把 `main` 合進分支後兩段都保留；PR 那次 CI（Frontend、Backend 三組、E2E）全綠，E2E 含這一頁四個網址的無障礙與鍵盤檢查。合併後 run 45838798818 的 Frontend、Backend、Deploy 全綠（E2E 同時在跑，照規定不擋部署）。
+
+線上核對（2026-11-26 22:36 台北，只用公開 GET）：
+
+- `/release.json` 的 `base_commit` 是 `a994a361…`（上一版 `cb3053a7`）。
+- `/api/website/v1/health` 回 200；`admin.ivykidschool.com/admin/login` 回 200。
+- 後台入口載入的 `AnalyticsView-B5NLlN4c.js`、`AnalyticsView-DcCSYqfU.css` 裡有這一輪的 `analytics-toc`、`analytics-bar`、`interest-conversion-toggle`、`gbp__cols`、`crux-missing`、`crawlers__group-text`；CSS 檔名和本機 `vite build` 的同一個雜湊。
+
+沒驗：登入後的實際畫面（這次沒有用正式站帳號），請使用者開 `/admin/analytics` 看一次目次、換分類與手機版；Safari／iOS 實機。
+
+## 2026-11-26 Meta 名單型廣告的「廣告名單」（PR #144，main `cb3053a7`；**已部署，義華已啟用，Meta 回傳已開**）
+
+migration `e84b4724bb8d`（parent `c4e7b2a91f63`）只新增 `meta_leads`、`meta_lead_sync` 兩張表，不改既有資料，沒有事先備份（照 `deploy/CICD.md`，純新增不需要）。合併前在合併後的 main 上核對過只有一個 alembic head。PR 第一輪 CI 紅在後台側欄測試：「廣告名單」原本插在參觀場次後面，擠開了「參觀場次→招生入學」的相鄰規則。改排到招生統計後面（`ab9d2ef2`）後全綠。合併後 run 45828117644 含 Deploy 全綠，`/release.json` 的 base 是 `cb3053a7`。線上核對：
+- `/api/website/v1/health` 回 200（production）。
+- `admin.ivykidschool.com` 未登入打 `/api/website/v1/admin/meta-leads`、`/meta-leads/pending` 回 401，和 `/admin/visit-requests` 一致。www 上同樣路徑回 404，和既有後台 API 一致。
+
+合併部署當下還沒設 `WEBSITE_META_LEADS_ENABLED`，不拉名單；後台「參觀預約 → 廣告名單」顯示還沒接上（同日稍晚啟用，見下）。maintenance 多一步過期名單刪除，沒有資料時是空的 DELETE。
+
+Meta 端（同日，使用者同意後）：App「常春藤義華校」（1537872071714702，仍是開發模式）加了使用案例「使用行銷 API 吸引和管理廣告潛在顧客」。Graph API Explorer 這才選得到 `leads_retrieval`、`pages_manage_ads`。
+
+**同日 22:16 啟用**：
+- 使用者在 Graph API Explorer 重新授權（`me/permissions` 七項皆 granted，含 `leads_retrieval`、`pages_manage_ads`）。
+- 偵錯工具延長成「永不到期」的用戶權杖，資料存取到期 **2027-02-24**；再以 `GET /146366255237690?fields=access_token` 取 Page token。
+- 使用者本人把 Page token 換進 Railway api 的 `WEBSITE_FACEBOOK_ACCESS_TOKEN`，同一次套用 `WEBSITE_META_LEADS_ENABLED=true`。Railway 只重新部署 api 一次（deployment `926d326a`，映像仍是 `cb3053a7`）。
+- 核對：deploy log 沒有「Meta 名單 … 失敗」警告，maintenance `meta_leads_purged=0`、`failed_steps=[]`。後台「廣告名單」義華顯示「上次同步 22:19，讀到 0 筆名單」，沒有錯誤（即時表單廣告尚未發布）。
+
+**待使用者**：
+- 用潛在顧客廣告測試工具送一筆測試名單，驗證拉取、LINE 群組通知、轉成案件（還沒有真實名單走過完整流程）。
+- 資料存取在 2027-02-24 到期，到期前照「各校 Facebook 粉專貼文同步」A 段重做；權限要包含 `leads_retrieval`、`pages_manage_ads`。
+
+**同日 22:43–22:46 開「到場、預繳回傳 Meta」**（照「網站來源…回傳廣告平台」開啟步驟）：
+1. 隱私權政策經使用者同意後在後台發布，最後更新日改為 2026-11-26，線上 `/api/public-site` 驗過。改了三處：
+   - 第 2 段加「名單型廣告表單留下的資料」。
+   - 第 5 段加「到場、預繳時告訴 Meta，只送點擊代碼、瀏覽器代碼或名單編號與校區」。
+   - 第 7 段加「點擊代碼與名單編號隨預約資料刪除或匿名化」。
+2. Meta 端：權杖由使用者在資料集「常春藤官網 ivykidschool.com」（`1324144629785264`，商家資產管理組合「常春藤義華校」）的 CRM 實作指南按「產生存取權杖」。
+   - 名單事件和官網點擊事件送同一個資料集。CRM 指南只要求送到資料集編號，沒有另外綁粉專。
+   - 12/19 兩個廣告在個人廣告帳號 `1613677133235486`，不在任何商家資產管理組合。
+3. Railway api：Claude 加 `WEBSITE_META_PIXEL_ID=1324144629785264`，使用者貼 `WEBSITE_META_CAPI_TOKEN`，兩個一起部署（deployment `19b3e209`，映像是 `a994a361`）。
+   - health 中斷約 10 秒後回 200。
+   - 第一輪 maintenance：`ad_conversions_sent=0`、`ad_conversions_failed=0`、`failed_steps=[]`。
+
+**還沒驗**：權杖是否有效、事件是否進得了 Meta，要等第一個「標記已到場／已預繳」的案件，案件得帶 fbc／fbp 或名單編號。之後查 `ad_conversion_jobs.status` 與事件管理工具。
+
+**待做**：收到第一筆事件後，在事件管理工具用 `VisitAttended`、`DepositPaid` 建自訂轉換（自訂事件要先收過才選得到）。
+
+## 2026-11-26 後台營運總覽 UI/UX 兩輪（PR #140、PR #142）
+
+只改 admin 前端（`admin/src/views/DashboardView.vue`；第二輪另動 `admin/src/layouts/AdminLayout.vue` 的手機頁首），沒有 migration，也沒改變數，不需要事前備份。PR #140 已部署：正式站的 `DashboardView-*.css` 裡有 `today__now`、`task-group`（2026-11-26 唯讀抓取確認）。PR #142 是使用者看過對照圖後要求合併 `main`，合併後由 CI 部署；上線後同樣抓 `https://admin.ivykidschool.com/admin/` 引用的 `DashboardView-*.css`，有 `task__more` 就是新版。
+
+## 2026-11-25 補 8 條舊 Wix 網址 301（PR #139，main `c18740a9`）
+
+只改 web 的 `LEGACY_REDIRECTS`，沒有 migration，也沒改變數。PR 那次 CI 的 Backend 1/3 紅在 `test_lookup_writes_stop_at_the_site_wide_cap`（每分鐘限流跨到下一個時間窗的偶發失敗，跟這次改動無關），重跑後全綠。合併後 run 45556227968 含 Deploy 全綠，`/release.json` 的 base 是 `c18740a9`。線上逐條 curl 驗過：`/作品照片分享`、`/副本-2025冬令營`、`/副本-教學理念`、`/副本-特色課程`、`/副本-仁武校介紹`、`-1`、`-3`、`-5` 都回 301，轉到的位置與 README 同日段落一致；`/pk` 照舊回 404。
+
+## 2026-11-25 Google 商家檔案與 Keyword Planner：啟用步驟（`claude/sleepy-carson-d23zr2`；**未合併、未部署**，合併部署後預設關閉）
+
+migration `c4e7b2a91f63` 只新增六張表（商家檔案每日指標、每月搜尋字詞、抓過的月份；搜尋需求關鍵字、每月搜尋量；同步狀態），不改既有資料，不需要事先備份。沒設變數時背景迴圈不啟動、不向 Google 要任何東西；後台「成效統計 → 怎麼來、怎麼逛」多一塊「Google 商家檔案尚未設定」，「招生統計 → 廣告成效」最下面多「搜尋需求」（關鍵字可以先加）。規格 `docs/specs/2026-11-25-business-profile-keyword-planner-design.md`，變數說明在規格 §3。
+
+| 服務 | 變數 | 說明 |
+|---|---|---|
+| api | `WEBSITE_GOOGLE_API_CLIENT_ID`、`WEBSITE_GOOGLE_API_CLIENT_SECRET` | OAuth 用戶端（網頁應用程式），兩者任一啟用就要，成對 |
+| api | `WEBSITE_GBP_REFRESH_TOKEN`、`WEBSITE_GBP_LOCATIONS` | 商家檔案：管理員帳號的 refresh token（scope `business.manage`）＋`yihua=<地點ID>`，成對 |
+| api | `WEBSITE_GOOGLE_ADS_REFRESH_TOKEN`、`WEBSITE_GOOGLE_ADS_CUSTOMER_ID` | Keyword Planner：能讀廣告帳戶的帳號的 refresh token（scope `adwords`）＋`582-345-1021`，成對 |
+| api | `WEBSITE_GOOGLE_ADS_LOGIN_CUSTOMER_ID` | 選填：經管理員帳戶存取時才設（管理員帳戶編號） |
+| api | `WEBSITE_GOOGLE_ADS_DEVELOPER_TOKEN`、`WEBSITE_GOOGLE_ADS_API_VERSION` | 選填：Google 2026-09-09 起不看開發者權杖；版本預設 `v26`（2027-11 停用，之前改成新版即可） |
+
+格式不對或沒成對 api 拒絕啟動，錯誤訊息不帶值。
+
+**前置（業主，Google 核准要時間，可以先做）**
+
+1. 商家檔案：用管理義華商家檔案的帳號填「Application for Basic API Access」（要 Google Cloud 專案編號），最多約 14 天；核准前配額是 0（同步會回 429 或 403）。核准後在同一專案開啟 **Business Profile Performance API**。
+2. Keyword Planner：同一個 Cloud 專案開啟 **Google Ads API**，先完成專案的品牌驗證，再到 Cloud Console → Google Ads API → 申請 **Basic** 存取（Explorer 不能用 Keyword Planner；用免費試用帳單帳戶的專案會被拒）。
+
+**啟用**
+
+1. 同一個 Cloud 專案建 OAuth 用戶端（網頁應用程式），授權的重新導向 URI 加 `https://developers.google.com/oauthplayground`。OAuth 同意畫面發布成「正式版」（「測試」狀態的 refresh token 7 天就失效）。
+2. 用 OAuth Playground（右上齒輪勾 Use your own OAuth credentials、貼上用戶端 ID 與密鑰）分別授權，各換一把 refresh token：管理義華商家檔案的帳號授權 `https://www.googleapis.com/auth/business.manage`；能讀廣告帳戶 582-345-1021 的帳號授權 `https://www.googleapis.com/auth/adwords`（同一個帳號可以一次勾兩個 scope、兩個變數放同一把）。refresh token 只貼到 Railway，不貼對話或文件。
+3. 義華的地點 ID：商家檔案 → 設定 → 進階設定的「商家檔案 ID」。下面第 5 步回 404 時改在 OAuth Playground 呼叫 `GET https://mybusinessaccountmanagement.googleapis.com/v1/accounts` 與 `GET https://mybusinessbusinessinformation.googleapis.com/v1/<accounts/…>/locations?readMask=name,title` 取 `locations/<ID>`。
+4. Railway api 服務設上表的變數（改變數會重新部署，先確認沒有人在部署）。
+5. 立即同步一次確認（不看今天同步過沒）：`railway ssh --service api --environment production -- python -m app.cli google-sync`。成功印出「商家檔案 yihua：N 天的每日指標、M 個月的搜尋字詞」與「Keyword Planner：K 個關鍵字」（還沒加關鍵字時說要到後台加）；失敗印出步驟與 HTTP 狀態，後台同一塊也會寫原因與該怎麼做。之後背景每小時醒來，商家檔案一天同步一次、Keyword Planner 一週一次（新加的關鍵字下一輪就抓），失敗後隔 3 小時再試。
+
+**關閉**：刪掉 refresh token 那組變數並重新部署；已同步的資料留在表裡，後台改顯示「尚未設定」。
+
+**觀測**：同步失敗記 WARNING（`app.insights.business_profile`、`app.insights.search_demand`），只有步驟與 HTTP 狀態，不含權杖、地點 ID 或 Google 回應內容。
+
+## 2026-11-25 LINE 通知型訊息：啟用步驟（PR #135 合併進 main；部署後**預設關閉**，等 LINE 核准才打開）
+
+沒留 Email、也沒綁 LINE 的家長，用預約時填的手機號碼在 LINE 收到預約完成、提醒、取消通知（範本型）。研究與規則：`docs/specs/2026-11-25-line-notification-messages-research.md`；申請、開通、真機驗收、回退與之後要繼續做的開發項目：`docs/website-admin/line-pnp-runbook.md`。
+
+- **migration `f2b7c4e9a1d3`**：`line_parent_campus_accounts` 加 `pnp_enabled`（預設 false）、新增 `line_pnp_messages`。只新增，不必先備份。
+- **新變數**（都沒設＝和現在完全一樣）：
+  - `WEBSITE_LINE_HQ_CHANNEL_SECRET`、`WEBSITE_LINE_HQ_ACCESS_TOKEN`：總部／品牌官方帳號的 Messaging API 金鑰，兩個一起設（只設一個拒絕啟動）。
+  - `WEBSITE_LINE_PNP_ACCOUNTS`：LINE **已核准開通**通知型訊息的帳號鍵，逗號分隔（例：`hq`）。列了沒設金鑰的帳號會拒絕啟動。
+
+啟用順序（使用者做）：
+
+1. 向 LINE 申請通知型訊息（tw.linebiz.com「廣告方案洽詢」→ 產品「LINE 通知型訊息」、開發團隊「自行開發」），確認總部帳號能用台灣範本 `reservation_completed_zh`、`reservation_cancellation_zh`、`reservation_reminder_zh`。
+2. 隱私權政策補研究文件附錄 A 的段落並發布。
+3. LINE Developers：總部帳號的 Messaging API channel 取 Channel secret 與長效 access token，在 Railway api 設 `WEBSITE_LINE_HQ_*`；Webhook URL 貼後台 LINE 通知頁列出的 `…/api/website/v1/line/webhook/hq`，打開「Use webhook」（送達事件要靠它）。
+4. LINE 通知開通後，設 `WEBSITE_LINE_PNP_ACCOUNTS=hq`。
+5. 後台 LINE 通知頁「家長 LINE 通知」：先只替一校選「總部官方帳號」並打開「通知型訊息」，用園方自己的手機（不填 Email）預約一筆，看 LINE 收到的樣子；`line_pnp_messages` 那筆要有 `accepted_at`，送到後 `delivered_at` 也要有值（webhook）。沒有 `delivered_at` 超過 24 小時＝沒送到（封鎖、沒同意、號碼沒綁 LINE）。
+6. 看一週送達率再開其他校。
+
+## 2026-11-25 LINE 通知再加七項上線（PR #134，已部署 main `25e79bbd`，migration `f2b7c4e9a813` 只新增兩個欄位）
+
+- **提交**：[PR #134](https://github.com/wu0010802-stack/ivy-website-admin/pull/134)（`claude/keen-cray-rh7a1w`）以 merge commit 合併為 `25e79bbd`。PR CI（run 45526578818）web、admin、後端三組、E2E 全綠；main [run 45528607737](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/45528607737) web、admin、後端三組通過後，Deploy Railway production 於台灣時間 11-25 10:01 成功（E2E 不擋部署）。內容見 README 同日段落，規格 `docs/specs/2026-11-25-line-more-features-design.md`。
+- **migration**：`f2b7c4e9a813` 接在 `a6c3e9f2d417` 之後，只在 `visit_requests` 新增 `attendance_confirmed_at`、`attendance_confirmed_slot_id`（可為 NULL），不改既有資料，沒有備份。沒有新設任何環境變數。
+- **正式站唯讀驗證**（只發 GET、不登入）：`/release.json` base_commit `25e79bbd`、snapshot `a2f11cea…`；`/api/website/v1/health` 200；首頁、`https://admin.ivykidschool.com/admin/login` 200；五校 `/public/booking-config/<校>` 的 `line_notify_enabled` 仍全為 `false`。
+- **已生效（園方群組）**：有綁定的群組（部署時是義華；同日 10:20 起明華校也綁了群組）下一則卡片起多「參觀人數」、取消卡多「取消方」；「待標記」「11/28 參觀」「下週參觀」指令與 @ 選單新按鈕可用；到場結果卡多「下次聯絡」。
+- **還沒生效（家長一對一）**：五校家長 LINE 通知都還關著，導航、會準時到、「我的預約」取消要等某校在後台打開才會出現；打開前照 11-16 段落先發布隱私權政策 LINE 段落，建議順便寫「可以在 LINE 回覆是否會到、取消預約」。
+- **沒驗證**：真的群組裡打新指令、按下次聯絡；家長真機的會準時到、取消確認卡、手機 LINE 開導航（要本人操作）。
+
+## 2026-11-20 園務同步端點：啟用步驟（`feature/ivy-management-sync-api-20261120`；合併部署後**預設關閉**）
+
+沒有 migration、不新增表。合併部署後這支端點仍是 404，直到在 api 服務設 `WEBSITE_IVY_SYNC_KEY_HASHES`。規格 `docs/specs/2026-11-20-ivy-management-sync-api.md`。
+
+| 服務 | 變數 | 說明 |
+|---|---|---|
+| api | `WEBSITE_IVY_SYNC_KEY_HASHES` | JSON 物件「校區 → 金鑰的 SHA-256（64 個 hex）」，例 `{"yihua":"<64 hex>"}`。只放雜湊、不放金鑰明文；校區必須是五校代號之一；格式不對 API 啟動失敗（錯誤訊息不帶值）。沒設或 `{}`＝關閉（404） |
+
+**啟用**
+
+1. 在自己的終端機產生金鑰與雜湊（金鑰只印在你的螢幕上，不寫檔、不貼對話）：
+
+   ```bash
+   python3 -c 'import secrets,hashlib; k=secrets.token_urlsafe(32); print("金鑰（只給園務）:", k); print("雜湊（設到 Railway）:", hashlib.sha256(k.encode()).hexdigest())'
+   ```
+
+2. Railway api 服務加 `WEBSITE_IVY_SYNC_KEY_HASHES={"yihua":"<上面的雜湊>"}`（要開別校就同一個物件多放幾個 key，各校各自一把金鑰）。重新部署。
+3. 把**金鑰**（不是雜湊）交給園務那邊，放在園務的部署變數；園務每次請求帶標頭 `X-Ivy-Integration-Key: <金鑰>`，網址用**後台主機** `https://admin.ivykidschool.com/api/website/v1/integrations/ivy-management/leads?campus_key=yihua`。
+4. **主機要設 `NUXT_ADMIN_HOST`**（見下方「後台搬到獨立子網域」）：設了才會「官網主機 www 一律 404、只有後台主機服務」；沒設時兩個主機都打得到這條路徑（仍要金鑰才給資料），建議先照該節把 `NUXT_ADMIN_HOST` 設好再啟用。
+5. **冒煙測試**（金鑰用環境變數帶，不寫進指令；`read -rs` 不會回顯也不進 shell 歷史）：
+
+   ```bash
+   read -rs IVY_SYNC_KEY && export IVY_SYNC_KEY      # 貼上金鑰後按 Enter
+   BASE=https://admin.ivykidschool.com/api/website/v1/integrations/ivy-management/leads
+   curl -sS -H "X-Ivy-Integration-Key: $IVY_SYNC_KEY" "$BASE?campus_key=yihua&limit=2" | python3 -m json.tool | head -60   # 200，items 最多 2 筆
+   curl -sS -o /dev/null -w '%{http_code}\n' -H "X-Ivy-Integration-Key: wrong" "$BASE?campus_key=yihua"                      # 401
+   curl -sS -o /dev/null -w '%{http_code}\n' "$BASE?campus_key=yihua"                                                         # 401（沒帶標頭）
+   curl -sS -o /dev/null -w '%{http_code}\n' -H "X-Ivy-Integration-Key: $IVY_SYNC_KEY" "https://www.ivykidschool.com/api/website/v1/integrations/ivy-management/leads?campus_key=yihua"   # 404（官網主機）
+   unset IVY_SYNC_KEY
+   ```
+
+   回應有 `next_cursor` 時，下一頁用 `&cursor=<next_cursor>`，取到 `null` 為止。注意：驗證失敗（含上面故意打的 401）每個來源 5 分鐘內最多 20 次，超過回 429。
+
+**輪替金鑰**：產生新金鑰與雜湊，把 Railway 的雜湊換成新的並重新部署，再把新金鑰交給園務換掉舊的。每校只存一個雜湊，換掉到園務換好之間園務會收到 401（園務下一輪重拉即可，這支端點沒有狀態）；要零中斷就挑園務兩輪拉取之間的空檔做。舊金鑰疑似外洩就立刻換，不必等。
+
+**關閉**：刪掉 `WEBSITE_IVY_SYNC_KEY_HASHES`（或設成 `{}`）並重新部署，路由不再掛上，一律 404；只關單一校區就把那個 key 從物件拿掉。
+
+**觀測**：驗證失敗記 WARNING（`app.integrations.ivy_management`，含來源 IP、校區、有沒有帶標頭，不含金鑰）；成功記 INFO（校區、回傳筆數、是否最後一頁）。不寫稽核表。
+
+## 2026-11-20 後台成效統計第四輪：可讀性（PR #130，已部署 main `19a52c2b`）
+
+[PR #130](https://github.com/wu0010802-stack/ivy-website-admin/pull/130)（feature `cdf5be3e`）PR 組 CI 全綠（含 E2E），Codex 自動審查沒有意見。等 CI 期間 main 併入 #129（成效統計補強七項）造成三處衝突（`README.md`、`DESIGN.md`、`SearchInsightsPanel.vue`），把 main 併進分支（`bf6d3a51`，兩邊內容都保留）後 PR 組 CI 重跑全綠（含 E2E）才合併。使用者要求合併；以 merge commit `19a52c2b` 併入 main，[main CI/CD 44715558517](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/44715558517) 成功，台灣時間 18:17 完成。
+
+- 只動 admin（`ContentInterestPanel.vue`、`SiteTrafficPanel.vue`、`CruxPanel.vue`、`SearchInsightsPanel.vue`、`LineInsightsPanel.vue`、`analytics/DailyBars.vue`，新增 `analytics/CountNote.vue`、`analytics/format.ts`）＋四個測試檔＋README／DESIGN.md。沒有 API、契約、migration、Railway 環境變數變更。`DailyBars` 是共用元件，招生統計「預約成效」的每日圖一起變。
+- 部署後唯讀檢查（只發 GET、不登入）：正式 `/release.json` 的 base_commit 為 `19a52c2b53927201d85abd2a33c356e39de7a882`，snapshot `f3a5fc430c77e25ada11ec214ae5d15d8fca9b5f1459f87f106ab0116d9461ca`；線上 `AnalyticsView-CKYXx3UI.js`／`AnalyticsView-C4Pw9Vba.css` 有 `count-note`、`interest__label-part`、`crux__dist`、`line-insights__tables`、`interest-pages-records`，`DailyBars-uJo-F_UF.js` 有 `daily-bars__month`。
+- 沒驗：登入後正式資料下的實際畫面（手機的各頁停留小卡、回訪表轉向、時段表七段、每日直條日期）、Safari 與手機實機。
+
+## 2026-11-20 招生統計區域分析：往下捲時地圖不再壓在頁首與條件列上面（PR #128，已部署 main `2b088671`）
+
+[PR #128](https://github.com/wu0010802-stack/ivy-website-admin/pull/128)（feature `9970e442`，併入 main 的 #115 與部署紀錄後為 `39e85222`）PR 組 CI 全綠（含 E2E）；推送組兩次被 concurrency 取消、重跑通過。等 #115 的 main run 44697755455 部署完才合併，沒有取代別人的 run。以 merge commit `2b088671` 併入 main，[main CI/CD 44703921774](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/44703921774) 全部成功（web、admin、後端三組、E2E、Deploy）。
+
+- 只動 admin 一行 CSS（`AreaMap.vue` 的 `.area-map__frame` 加 `isolation: isolate`）＋`tests/stack/admissions-area.spec.ts` 一條新測試＋README／DESIGN.md。沒有 API、契約、migration、Railway 環境變數變更。
+- 部署後唯讀檢查：正式 `/release.json` 的 base_commit 為 `2b088671bc395b305842b7bf15fa26554070f365`，snapshot `219195c0c6871add5ce5d7479591ec5e859c811eeff0ffe7ad829a90d577af67`。使用者的 Chrome 新分頁開 `/admin/admissions-stats?campus=yihua&sub=area`（只讀 DOM、沒有注入樣式、沒有改資料）：`.area-map__frame` 計算值 `isolation: isolate`；地圖上緣捲到頁首後面 150px 時，頁首與條件列位置的最上層是頁首 `H1` 與分類列，條件列下方 60px 是里界 `<path>`（地圖照樣點得到）。修前同一個量法兩處都是里界 `<path>`。
+- 沒驗：Safari 與手機實機（900px 以下條件列不黏，理論上不受影響）。
+
+## 2026-11-20 成效統計補強七項：每月比較、統計健康檢查、AI 助理來源、找不到的網址、搜尋字詞分群、電話與 LINE 時段、爬蟲（PR #129，已部署 main `bac46d9a`）
+
+[PR #129](https://github.com/wu0010802-stack/ivy-website-admin/pull/129)（feature `50f716bb`＋併 main `6853dddd`）。推送組 CI 被 concurrency 取消、重跑後全綠（含 E2E）；PR 組的 E2E 因此被擠掉，`gh run rerun --failed` 後通過，PR 變 CLEAN，以 merge commit `bac46d9a` 併入 main。[main CI/CD 44712323675](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/44712323675) 前後端與 Deploy 成功。
+
+- 範圍：backend（新服務 `monthly_service`／`stats_health`／`crawler_service`／`contact_hours_service`、新路由 `analytics_more_routes.py`、Search Console 字詞 500 列與分群、GA4 單日事件數、定期工作兩步、LINE 群組種類 `stats_health`）、web（來源 `ai`、404 回報、`server/plugins/crawler-hits.ts`、代理 `SERVER_ONLY_PATH` 加兩支）、admin（第五類「每月比較」、頁頂健康提示、四個新面板、Google 搜尋兩張表、LINE 通知頁總部群組開關）、契約。規格 `docs/specs/2026-11-20-analytics-more-design.md`。
+- migration `a6c3e9f2d417`（接 `d8b1a9e5c274`）：新表 `engagement_monthly`、`not_found_daily`、`crawler_hits_daily`、`stats_health_runs`，`visit_requests` 兩條來源 CHECK 加 `ai`。只新增與放寬，不改寫既有資料，沒有事先備份。沒有 Railway 環境變數變更。
+- 部署後唯讀檢查：`/release.json` base_commit `bac46d9a`；`/api/website/v1/health` 200；`admin.ivykidschool.com` 上 `/admin/analytics/{monthly,health,not-found,crawlers,contact-hours}` 未登入都回 401（不存在的路徑對照 404）；`www` 直接打 `/api/website/v1/public/crawler-hits` 回 404；後台 `AnalyticsView-*.js` 有「每月比較」「統計可能有狀況」「找不到的網址」「家長什麼時候按電話」「大家在找什麼」。沒有用爬蟲 UA 或 404 去打正式站（會寫進正式統計）。
+- 每月彙總由定期工作每天第一輪算（部署後一分鐘內），11 月從 11/13 起算。
+- 待使用者：總部 LINE 群組要收「官網統計異常」得在後台「LINE 通知」打開（預設不開）；GA4 那一項要正式站設 `WEBSITE_GA4_PROPERTY_ID` 才會查。
+- 沒驗：登入後的實際畫面、LINE 實際推播、正式站上爬蟲與 404 的實際寫入。
+
+## 2026-11-20 環境頁：章節卡只留章名、菜單書夾書籤、一天五餐盤子優先、五校分頁都接得上（PR #115，已部署 main `d13b4768`）
+
+[PR #115](https://github.com/wu0010802-stack/ivy-website-admin/pull/115)（11-18 開的分支，11-20 rebase 到 `bb4a7a47` 後強制推送為 `14e4b76c`）PR 組 CI [44693001382](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/44693001382) 全綠（含 E2E）；推送組 [44692993268](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/44692993268) 被 concurrency 取消後 rerun 第 2 次全綠，以 merge commit `d13b4768` 併入 main。[main CI/CD 44697755455](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/44697755455) 全部成功（web、admin、後端三組、E2E、Deploy 07:56:49–08:00:45Z）。
+
+- 只動 web（`EnvironmentContent.vue`、`environment.css`、`utils/environment-windows.ts`）、admin 一行欄位提示（`EnvironmentPageView.vue`）＋測試、渲染快照、README／DESIGN.md。沒有 API、契約、migration、Railway 環境變數變更。
+- 內容：章節卡只留章名、五校面板拿掉地址、戶外廣場拿掉「明華校」膠囊、菜單按鈕拿掉箭頭、營養餐點書加書頁與當月索引籤、一天五餐改盤子優先；修五校分頁只有義華接得上、桌機 WebKit 從 `#meals` 切換減少動態被推走 751px。
+- 部署後唯讀檢查（只發 GET、擋追蹤與遙測、不送表單）：正式 `/release.json` 的 base_commit 為 `d13b4768d8909e5cea9e013e9224071f2b4354ae`，snapshot `5512e84a2d777643674926b1e2fcea76796fbf34baa6a9d3a90475f7f70c6ed8`；Playwright（真 Chrome 與 WebKit，1440×900、390×844）`/environment` 章節卡沒有小字與箭頭、索引籤寫「11 月」、一天五餐有 `--cols`、時間牌 19.2px（手機 16px）、五校逐一點分頁都和面板重疊 16px、面板沒有地址連結、無橫向捲動、無頁面錯誤。
+- 沒驗：iPhone／Safari 實機、桌機懸停掀封面在實機的手感。
+
+## 2026-11-20 後台成效統計第三輪 UI/UX：條件列黏住、每一類先講答案（PR #127，已部署 main `1f856c21`）
+
+[PR #127](https://github.com/wu0010802-stack/ivy-website-admin/pull/127)（feature `d3f196b8`）PR 組 CI 全綠（含 E2E）；推送組被 concurrency 取消後重跑通過，以 merge commit `1f856c21` 併入 main。[main CI/CD 44686773382](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/44686773382) 全部成功（web、admin、後端三組、E2E、Deploy），台灣時間 14:42 完成。
+
+- 只動 admin（`AnalyticsView.vue`、`ContentInterestPanel.vue`、`SearchInsightsPanel.vue`、`analytics/DailyBars.vue`、新增 `analytics/RowsToggle.vue`）＋四個測試檔＋README／DESIGN.md。沒有 API、契約、migration、Railway 環境變數變更。`DailyBars` 是共用元件，招生統計「預約成效」的每日圖一起變。
+- 部署後唯讀檢查（只發 GET、不登入）：正式 `/release.json` 的 base_commit 為 `1f856c210b6bc60804dd3c5cebc85019fa24ef4b`，snapshot `0cca7d817b3e921fbbfdbdbf562fe3166b14788c69f320c2babea0d66df5f6b7`；線上 `AnalyticsView-BFsnBGkt.js` 有 `analytics__bar` 的新樣式，內容興趣面板的 chunk 有「次進到預約頁」「顯示全部」等新文字。
+- 沒驗：登入後四類的實際畫面（條件列黏住、兩句開頭、空表收成一列）、Safari 與手機實機。
+
+## 2026-11-20 後台登入頁改版「後台的第一個畫面」（PR #121，已部署 main `65f338ea`，線上 `738e3118`）
+
+[PR #121](https://github.com/wu0010802-stack/ivy-website-admin/pull/121) 在 feature `748f72cf` 的 PR 組與推送組（rerun）CI 全綠，之後只再併入 main（#122、#123 與部署紀錄，本機 admin typecheck 與全套單元測試 3,710 項通過，1 項負載逾時單獨重跑通過）成為 `6dd100c8`，以 merge commit `65f338ea` 推上 main；它自己的 main run 44666694394 排隊時被 #125 的 push 取代成 cancelled（不要重跑：舊快照會蓋回線上），接著的 [main CI/CD 44668034328](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/44668034328)（main `738e3118`，含 #121、#122、#125）全部成功（web、admin、後端三組、E2E、Deploy），台灣時間 12:00 完成部署。改動內容見 README 的 2026-11-19「後台登入頁改版」。
+
+- 只動 admin（`LoginView.vue` 重寫、新增 `composables/lastSignIn.ts`、`stores/auth.ts` 記住／忘掉回訪者、`AdminLayout.vue` 側欄加 `view-transition-name`、`style.css` 色票與登入專用字級）＋測試與 stack 基準（`login-chrome-darwin.png` 固定時間重拍、`editor-live-preview` 的 localStorage 白名單加回訪者兩個鍵）＋README／DESIGN.md。沒有 API、migration、Railway 環境變數變更。
+- 和 #117（記住這台裝置 30 天）合併：#117 先上線，這版 rebase 時把勾選框、`remember=1`、`line_other_browser` 提示搬進新登入頁；`stores/auth.ts` 與 #124 的 `markStaffBrowser()` 並存。
+- PR 過程：main 在等 CI 期間前進五次（#117、#120、#124、#122、#123 與各自的部署紀錄），README／DESIGN.md 頂部連續衝突；最後一次把 main 併進 feature（`git merge-base --is-ancestor` 確認已含 main），再在 main 上做 `--no-ff` merge 推上去，樹與 feature 頭相同，GitHub 自動把 #121 標成 merged。
+- 部署後唯讀檢查（只發 GET、不登入、不送表單）：正式 `/release.json` 的 base_commit 為 `738e3118254761eb21eb777a787959493a02ef13`，snapshot `9a01eb321c521ecef40d04618a28e999687c4fa2032b9d0906c25f4cfc29dc80`；`https://admin.ivykidschool.com/admin/login` 回 200，Playwright（真 Chrome）1440×900 與 390×844 都是新版：左側 64px 深色側欄（手機為頂端深色列）、台灣時間問候「午安」、Email 欄、「記住這台裝置 30 天」、Google 與 LINE 兩顆、沒有水平溢出、登入鈕底在 579／464px；主控台只有未登入時 `/auth/me` 的 401（預期）。
+- 沒驗：實際登入後的側欄展開轉場、回訪者畫面、Google／LINE 往返與「記住這台裝置」在正式站的行為（需要本人帳號）；Safari、Firefox、iOS／Android 實機、LINE 內建瀏覽器。
+
+## 2026-11-20 後台「使用小技巧」搬到頁首＋小技巧頁改成可展開的清單（PR #122，已部署 main `7b84998f`）
+
+[PR #122](https://github.com/wu0010802-stack/ivy-website-admin/pull/122) 以 merge commit 合併為 `7b84998f`（接在 #123 `b9726e76` 之後）；[main CI/CD 44665538553](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/44665538553) 全部成功（web、admin、後端三組、E2E、Deploy），Deploy 台灣時間 11:18 完成。之後別的 session 併 #121、#125 的 run 44668034328（main `738e3118`）也包含這筆。
+
+- 只動 admin（`AdminLayout.vue` 頁首、`nav.ts` 的 `SEARCH_ONLY_GROUPS`、`router/index.ts`、新增 `tips/pageSections.ts`、`TipsView.vue` 與三支測試）＋README／DESIGN.md，沒有 API、migration、Railway 環境變數變更。
+- PR 過程：PR 組 CI 綠了兩次都因 main 前進（#120 部署紀錄、#124）在 README 頂部相鄰段落衝突，rebase 兩次；第三次把 README 段落放在 #124 那段下面避開相鄰。PR 組全綠後合併被分支保護擋下（推送那組被同 concurrency 取消），`gh run rerun` 推送組綠了才合併（這個 repo 不允許 `--auto`）。
+- 部署後唯讀檢查（只發 GET、不登入）：正式 `/release.json` 的 base_commit 為 `7b84998f8c3c3371199a4dd33ca0d3f5dec23a4d`，snapshot `c519081145b7517c2dc6ee8fbc3ff8d7427f6dbea5235cdd06598e5854bc59d0`；後台入口 `index-B58x7_vi.js` 有 `top__tips`、「使用小技巧」、分類對照，沒有小技巧內文（內容只在 `TipsView-d9CrTCBK.js`，200，含 `until-found`、`onBeforematch`、搜尋與全部展開）。
+- 沒驗：登入正式後台實際看頁首與小技巧頁（本機 vite dev＋假登入驗過 1440／1280／390／360）；iOS 實機；macOS stack `visual` 四張基準（頁首多一顆、側欄少一列）待重拍。
+
+## 2026-11-20 後台招生統計：四類導覽與黏住的條件列（PR #125，已部署 main `738e3118`）
+
+[PR #125](https://github.com/wu0010802-stack/ivy-website-admin/pull/125) 以 merge commit 合併為 `738e3118`（接在 #122 `7b84998f`、#121 `65f338ea` 之後）；[main CI/CD 44668034328](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/44668034328) 全部成功（backend 三組、web、admin、E2E、Deploy Railway production）。這一筆部署同時帶上 #121（後台登入頁）與 #122（使用小技巧頁首）：#121 自己的 main run 44666694394 在排隊時被這次合併取代成 cancelled，不要重跑它（會用舊快照蓋回去）。
+
+- 只改 `admin/` 與 `tests/stack`，後端、契約沒改，沒有 migration、沒有 Railway 環境變數變更。內容見 README 頂部 11-20「後台招生統計」段落與 DESIGN.md「招生統計：四類導覽與黏住的條件列」。
+- API deployment：`0da2d72e-a619-4d03-a79c-7cb499bac489`；web deployment：`608bf1ff-188f-40f5-bcab-bfec3c520e41`，兩者 SUCCESS；部署 smoke（release、live API、CMS、首頁、後台入口）通過。
+- PR 過程：第一輪 E2E 紅 5 條，都是 `admissions-area.spec.ts` 的「不橫向溢出」（1440 寬多 10px、390 寬多 23px）。原因是招生統計的分頁列不再用 el-tabs，少了 `.el-tabs__content` 自帶的 `overflow: hidden`，區域分析裡比容器寬的內容不再被裁掉；本機的假資料截圖沒涵蓋區域分析所以沒看到。`b412944a` 在內容區補回橫向裁切（`overflow-x: clip`，不支援時退回 `hidden`）後第二輪全綠。**是哪個元素比容器寬沒有查到**（當時正式站登入已失效、沒辦法在舊版上量），這個修正是恢復成和舊版一樣的行為。之後 main 連進幾筆（#124、#123 與它們的部署紀錄、#122、#121），README／DESIGN.md 頂部相鄰段落衝突三次，各段都留。
+- 部署後唯讀檢查：正式 `/release.json` 的 base_commit 為 `738e3118254761eb21eb777a787959493a02ef13`，snapshot `9a01eb321c521ecef40d04618a28e999687c4fa2032b9d0906c25f4cfc29dc80`；線上 `/admin/assets/AdmissionsStatsView-ptN75Dz2.js` 有「招生轉換」「五校與廣告」「預約成效」「看名單」與 `stats-nav`，已經沒有「統計範圍：」。
+- 沒驗：登入正式後台實際操作（分類切換、排序、未預繳數字卡、「查看」開單筆）；正式站招生訪視目前是 0 筆，總覽、班別、來源、接待、未預繳只看得到空狀態，有數字的版面只在假資料截圖與 E2E 的測試資料上看過。iOS／Safari 實機沒驗。
+- 接著的 PR #126（來源「合併相近寫法」，會動後端與契約、沒有 migration）還沒併。
+
+## 2026-11-20 環境頁美術收尾（PR #123，已部署 main `b9726e76`）
+
+[PR #123](https://github.com/wu0010802-stack/ivy-website-admin/pull/123) 以 merge commit 合併為 `b9726e76`（接在 #124 的部署紀錄 `51387c74` 之後，兩邊沒有重疊檔案）；[main CI/CD 44662042293](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/44662042293) 全部成功（web、admin、後端三組、E2E 23＋186＋83、Deploy），Deploy 台灣時間 10:45–10:48。
+
+- 只改官網前端（`environment.css`、`environment-windows.ts`、`EnvironmentContent.vue` 與兩支測試），沒有 migration、沒有 Railway 環境變數變更。
+- API deployment：`50aa43b7-ac6d-4053-9b11-7413cbb95a5f`；web deployment：`0bafc146-59e4-4db7-8f0f-662d95584554`，兩者 SUCCESS；部署 smoke（release、live API、CMS、首頁、後台入口）通過。
+- PR 過程：第一次推分支時 push 與 pull_request 兩組 CI 同一 concurrency 群組，push 組被取消（設計如此）；PR 組全綠後，main 多了 #120 的部署紀錄、README 頂部相鄰段落衝突。README／DESIGN.md 的當日段落改成上線後隨這筆紀錄補回，PR 只留程式與測試，再跑一輪 CI 全綠後合併。
+- 部署後唯讀檢查：正式 `/release.json` 的 base_commit 為 `b9726e761f6b010854c410376aaa94b9080f8739`，snapshot `04c35bac2da30ec89ac61aec5d4ab7f66eab374b0d03d8f8c9caa8b1d33c2cd9`；Playwright（擋外部追蹤、POST 本機回 204）在 1440×900 確認釘住敘事、引言在標題下、校園環境章頭靠左、五顆心色片 5 欄、小事說明 17.28px、黃卡縮成內容高且有球、舞台說明貼底、五校照片 7px 窗框、沒選中的角落透明、結尾積木 236／176／292；390×844 確認五校窗框、結尾積木與球沒被改到。兩個尺寸都沒有橫向捲動與頁面錯誤。
+- 沒驗：iOS／Safari 實機。PR #115（`feature/environment-cleanup-20261118`）也改 `environment.css`／`EnvironmentContent.vue`，併之前要先接上這次的 main。
+
+## 2026-11-20 成效統計資料核對與修正（PR #124，已部署 main `fc42b711`）
+
+[PR #124](https://github.com/wu0010802-stack/ivy-website-admin/pull/124) 以 merge commit 合併為 `fc42b711`（接在 `6e724910` 之後，PR 上 CI 全綠）；[main CI/CD 44658983963](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/44658983963) 前後端、E2E、Deploy Railway production 全部成功。
+
+- 沒有 migration、沒有 Railway 環境變數變更。統計起算日用程式預設值 `analytics_stats_start = 2026-11-13`；要改再設 `WEBSITE_ANALYTICS_STATS_START`（後台 `STATS_START` 要一起改）。
+- 部署後唯讀檢查：`/release.json` base_commit `fc42b7113527480fc700b2bb8a180d2fd5412ca8`（snapshot `9acb040f195cdd0c6c729907535bdd9e1a8391ceb4aaf9ee23886ea043b0fc44`）；後台 `AnalyticsView-CGVrlOxN.js` 有「起才列入統計」、`2026-11-13`、實際預約的新口徑與不計入說明，主程式有 `ivy_staff`；官網 entry chunk 的統計閘門已含 `webdriver`、自動化 UA 與 `ivy_staff` 判斷。
+- 正式庫清理（使用者 11-20 上午用 `railway ssh` 執行，腳本在 Desktop checkout `output/analytics-data-20261120/remove-test-booking-visit.sql`）：刪掉 11-17 07:50–07:53 那次測試預約造訪的 `engagement_visits` 3 列，之後帶 `booking_done` 的造訪為 0；刪前完整備份 `/var/lib/postgresql/data/ivy-website-backups/before-analytics-cleanup-20261120.dump`。
+- 沒驗：登入後的實際畫面（部署時後台登入已逾時）、`ivy_staff` 真的寫進上層網域、官網在這台瀏覽器不再送統計。使用者下次登入後台即會寫入記號。
+
+## 2026-11-20 前台 cookie 帶來的後台統計補齊（PR #120，已部署 main `70b39bc7`）
+
+[PR #120](https://github.com/wu0010802-stack/ivy-website-admin/pull/120) 以 merge commit 合併為 `70b39bc7`（合併前已併入 #117 與其部署紀錄 `44d8c801`，PR 在最終提交 `91c7ac4a` 上 CI 全綠）；[main CI/CD 44653131744](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/44653131744) 全部成功（web、admin、後端三組、E2E、Deploy），台灣時間 09:41 完成部署。改動內容見 README 的 2026-11-19「前台 cookie 帶來的後台統計補齊」，規格 `docs/specs/2026-11-19-cookie-stats-design.md`。
+
+- migration `d8b1a9e5c274`（合併時改接在 #117 的 `e7a4c1d9b3f2` 之後）隨 API 啟動自動套用：`engagement_visits` 加 `returning`、`browser_key`（含索引）、`campus_pref`，新表 `visit_remembered_daily`。只新增，依備份閘門規則不需事先備份。
+- 部署後唯讀檢查：`/release.json` base_commit `70b39bc74e1eac73f12bcc45e2f02876abdf7e81`（snapshot `a008fd0a5045cd27182cc8cc8e7b8de658af0ed3fb676c1dbe2c15ae6b5ca395`）；`/`、`/visit`、`/api/website/v1/health` 回 200；後台網域 `GET /api/website/v1/admin/admissions/ad-conversions` 未登入回 401（不存在的路徑回 404）；帶瀏覽器文件請求標頭進站，`ivy_src` 含 22 字元匿名代號 `i`，HttpOnly、Secure、SameSite=Lax、90 天；後台 `AdmissionsStatsView`、`AnalyticsView` chunk 已含「回傳廣告平台」「同一瀏覽器」「帶著記住的校區」。
+- 沒驗：內容興趣回報實際寫入 `browser_key`、記住預約計數、後台新表格在正式資料下的畫面（會寫正式庫或要登入，只有自動測試）。新統計從部署後才開始累積。
+- **待使用者**：隱私權政策分析 cookie 段落補匿名代號那句（擬稿在規格「上線前要做的事」），部署時尚未補。首頁五校卡「切到這一校」的計數口徑從這次部署起改變，前後期比較要注意。
+- 沒有 Railway 環境變數變更。
+
+## 2026-11-20 後台「記住這台裝置」30 天＋手機 LINE 登入修正（PR #117，已部署 main `71038291`）
+
+[PR #117](https://github.com/wu0010802-stack/ivy-website-admin/pull/117) 以 merge commit 合併為 `71038291`（接在 `d23ac090` 之後）；[main CI/CD 44637204515](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/44637204515) 全部成功（web、admin、後端三組、E2E、Deploy），台灣時間 11-20 07:34 完成部署。改動內容見 README 的 2026-11-19「後台『記住這台裝置』保持登入 30 天＋手機 LINE 登入修正」。
+
+- API deployment：`e556263b-7284-48a4-ad62-1c072284d98d`；web deployment：`b6ade874-590c-4578-b935-b4201bf137b8`，兩者 SUCCESS；部署 smoke（release、live API、CMS、首頁、後台入口）通過。
+- migration：API 啟動時套用 `d5e1f7a3b9c2 -> e7a4c1d9b3f2`（`sessions.remember`，只新增有預設值的欄位，沒有事先備份），log 顯示 `Database schema ready: e7a4c1d9b3f2`。既有 session 一律視為沒勾，行為不變。
+- 部署後唯讀檢查：正式 `/release.json` 的 base_commit 為 `710382916b11c618da214c496fc084a6c656f32b`，snapshot `937a760d3d10b60b706122f86726b040a1ebf3ba191b5825a4798556065f2542`；`/`、`/api/website/v1/health` 回 200；`https://admin.ivykidschool.com/api/website/v1/auth/line/login?remember=1` 回 302 到 LINE 授權網址，帶 `disable_auto_login=true` 與 PKCE S256，握手 cookie 為 `__Host-ivy_line_oauth`（HttpOnly、Secure、SameSite=Lax、Max-Age 600）；`/auth/providers` 回 Google、LINE 皆開。
+- 部署後 API log 只有既有的門牌資料同步連高雄市資料站 ConnectTimeout，與本次無關。
+- 沒驗：勾選後實際拿到 30 天 cookie、iPhone 上的 LINE 登入，要本人操作。正式庫目前沒有帳號綁 LINE（11-17 23:14 自行解除後，重新綁定的 callback 沒有回來），要到「我的帳號」重新綁定；關掉自動登入後，每個瀏覽器第一次用 LINE 登入要輸入 LINE 的 Email 與密碼。
+- 沒有 Railway 環境變數變更。
+
+## 2026-11-19 資安審查三項修正（PR #119，已部署 main `b0d12fd8`）
+
+[PR #119](https://github.com/wu0010802-stack/ivy-website-admin/pull/119) 以 merge commit 合併為 `b0d12fd8`（接在 #118 `cead8b64` 之後，兩邊沒有重疊檔案）；[main CI/CD 44556385449](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/44556385449) 全部成功（web、admin、後端三組、E2E、Deploy），台灣時間 23:53 完成部署。改動內容見 README 的 2026-11-19「資安審查三項修正」。
+
+- API deployment：`faf92994-d547-45ac-8a22-1e4360a6f836`；web deployment：`620d7b21-6cef-49e5-8d58-e171694994df`，兩者 SUCCESS；部署 smoke（release、API、CMS、首頁、後台入口）通過。
+- 部署後唯讀檢查：正式 `/release.json` 的 base_commit 為 `b0d12fd86c0aff21386455af35d477f656bb46cc`；`/api/website/v1/public/slots/`、`/public/site/`、`/public/booking-config/yihua/` 的 307 `Location` 改成站內路徑（部署前帶 API 內網主機），跟著轉址回 200；`/`、`/visit`、`/api/website/v1/health` 回 200。
+- 沒驗：錯誤推播的兩類節流與 LINE 群組拉回解除綁定只有自動測試，正式站沒有實際觸發（不製造假錯誤、不動真群組）。
+- 沒有 migration 或 Railway 環境變數變更。
+
+## 2026-11-19 GA4 事件不再被 CSP 擋下＋換頁標題與選校步驟（PR #118，已部署 main `cead8b64`）
+
+[PR #118](https://github.com/wu0010802-stack/ivy-website-admin/pull/118) 以 merge commit 合併為 `cead8b64`；[main CI/CD 44553363616](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/44553363616) 全部成功，台灣時間 23:35 完成部署。改動內容見 README 的 2026-11-19「官網追蹤修正」。
+
+- 部署後 GET 正式 `/release.json`：base_commit 為 `cead8b648594e6f790e4ed3f218f69c8ee47a8e5`，snapshot `a1281f130de480442b83b8da4a4ee79142fecfbfdbc36d764eee13ffed0c2f5b`；首頁回應的 CSP `connect-src` 已含 `https://*.google.com`。之後的 #119（main `b0d12fd8`）接著部署，包含這次的修正。
+- 部署後正式站實測（Playwright，不改 CSP；送往 Google／Meta／OpenAI 的請求本機回 204，對官網的 POST 全部本機攔下，不寫正式庫、不發通知）：帶 `gclid` 進站 → `/visit` → `/visit/yihua` → `/curriculum` → `/about`，`page_view` 全部送出、標題正確、同一個 session；預約表單送出後送出 `generate_lead`（`campus_key=yihua`、`entry=visit_page`）與 OpenAI `appointment_scheduled`。剩下的 CSP 違規只有刻意不放行的 `stats.g.doubleclick.net`、`www.google.com.tw/ads/ga-audiences`。
+- 合併前 CI：PR 全綠（web、admin、後端三組、E2E）；合併最新 main 後本機 web typecheck 與 165 檔、2,498 項單元測試通過。
+- GA4 後台（使用者要求、用 Chrome 調整）：「允許廣告個人化的進階設定」307 區 → 0 區，其餘信號相關設定原本就關。Google Ads 轉換欄要等真實預約（匯入延遲 24–48 小時）才看得到，尚未驗證。
+- 沒有 migration、API 或 Railway 環境變數變更。
+
+## 2026-11-19 三輪 QA 的預約、內容與通知修正（PR #116，已部署 main `f3f886bb`）
+
+[PR #116](https://github.com/wu0010802-stack/ivy-website-admin/pull/116) 以 merge commit 合併為 `f3f886bb`；[main CI/CD 44546520651](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/44546520651) 全部成功，台灣時間 22:58 完成部署。改動內容見 README 的 2026-11-18「三輪 QA 修正交接」「ChatGPT（Codex）資安複核」與 2026-11-19「Claude 審查 ChatGPT 分支並修正 CI」。
+
+- API deployment：`4eda0195-fffa-4b31-bc50-44bb97e57d40`；web deployment：`629c7fa6-24f4-490b-b63c-e614c1fe6c48`，兩者 SUCCESS。
+- snapshot：`adb0ad700a67412036791e8e825265cb17f3596cda6cba6b797cf0e89ed155ea`；部署後 GET 正式 `/release.json`，base_commit 為 `f3f886bbe9fda9a1eb560d3db698d1c184ec2692`；`/`、`/visit`、`/api/website/v1/health` 皆回 200。
+- 部署後 API log：定期工作每 60 秒一輪、`failed_steps=[]`，換上新的通知發送鎖後沒有錯誤。期間沒有待送通知，所以實際寄送這一段還沒在正式站觀察到。同時段有門牌資料同步連高雄市資料站 ConnectTimeout 的 Traceback，與本次無關。
+- 合併前 CI：11-18 原提交的後端有 23 項 LINE 測試失敗（共用的案件比對被改成沒帶 id 就回 409），11-19 修正後 PR 全綠；同步 main（#114）後再跑一輪也全綠：web、admin、後端三組、E2E。
+- 審查記下、未改碼（頻率×嚴重度 <5）：寄送途中資料庫斷線時該批直接中止、這筆不記失敗次數，靠 60 秒租約到期後重領；租約被接手時 drain 可能提早結束，等下一輪；`process_outbox_batch` 收 session 但另開連線（正式呼叫端傳的是乾淨 session，不受影響）；家長取消端點的契約仍標 body 選填。
+- 沒有 migration 或 Railway 環境變數變更。家長取消預約時，沒帶案件 id 的舊頁面改回 409（正式站官網一直都有帶 id）。
+
+## 2026-11-19 WebKit 重整定位＋離頁停止轉場遮罩（PR #114，已部署 main `ccb1dcc8`）
+
+[PR #114](https://github.com/wu0010802-stack/ivy-website-admin/pull/114) 審查後 squash 合併為 `ccb1dcc8`；[main CI/CD 44541544780](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/44541544780) 全部成功，台灣時間 22:25 完成部署。改動內容見 README 的 2026-11-17「環境頁正式版 WebKit 重整修正」與 2026-11-18「WebKit 重整時停止舊頁面的轉場遮罩工作」。
+
+- API deployment：`fc34cebf-c06f-4bb5-b870-e71d6d8abb7f`；web deployment：`42cbcc78-0932-4417-a13c-7fc99c8547d8`，兩者 SUCCESS；部署 smoke（release、live API、CMS、首頁、後台入口）通過。
+- snapshot：`84ae5dbc84805b59caa75afc44f581d90f35443fa48877c07d9821d17f4bc71d`；部署後 GET 正式 `/release.json`，base_commit 為 `ccb1dcc823bd4555aa268534778f4f6bf19b17f4`；`/environment`、`/curriculum`、`/` 皆回 200。
+- 合併前 CI：PR 的 web 資安檢查曾被 GHSA-fc5q-39xc-vjpf（picomatch）擋下，該公告已由 GitHub 撤回（Withdrawn），重跑後 audit 閘門通過，沒有加放行清單。PR 與 push 兩輪重跑全綠：web 型別／165 檔單元／build、admin、後端三組、E2E（含正式版 WebKit 桌機與手機、完整 stack、公開站四視口）。
+- 分支作者的本機驗證（本次未重跑）：正式版 HTTPS 的 Chrome／WebKit 各桌機與手機 46 項通過、2 項依手機設計略過；WebKit 手機重整／返回／延遲圖片各重複三次，18 項通過。
+- 審查後留待觀察、未改碼（頻率×嚴重度 <5）：`beforeunload` 後沒有真的離頁（`tel:`、下載、按停止）且遮罩還沒做好時，該頁不再產生遮罩，下一次整頁載入就恢復；`/environment` 重整／整頁返回改成先等 `load`、沒有上限，慢網路下先捲動可能在 load 後被拉回離開位置（重整與返回多半命中快取，load 很快）。第三方像素在 load 之後才注入，不會拖住這段等待。
+- 沒有 migration、API 或 Railway 環境變數變更。Safari／iPhone 實機未驗證。
+
+## 2026-11-17 環境頁「拱窗打開」部署（main `14900354`）
+
+[PR #113](https://github.com/wu0010802-stack/ivy-website-admin/pull/113) 合併，首次 [main CI/CD 44052734893](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/44052734893) 全部成功，環境頁 B 設計、真正互動測試與減少捲動讀寫已於 2026-11-17 台灣時間 17:18 部署。
+
+- API deployment：`3afac61a-6b59-472f-9756-93efa4889517`；web deployment：`88f2da29-ba96-4f62-9ac3-228f0b271901`，兩者 SUCCESS。
+- snapshot：`7a5a3e4f51804ab6de542ad18cd13c0e959c4308acefe1539d0abf7980276f8c`；2026-11-18 重新 GET 正式 `/release.json` 仍確認 base_commit 為 `1490035417baab94928d0dd648d02e9ead6affb5`。
+- 正式 Chrome 桌機／手機唯讀驗收通過；正式 WebKit 驗收找到圖片載入後原生 hash 定位覆蓋還原位置，另修正轉場背景工作在 beforeunload 後讀取 Blob 的問題，兩者由 PR #114 於 11-19 部署（見上段）。
+- 沒有 migration、API 或 Railway 環境變數變更。Safari／iPhone 實機未驗證。
+
 ## 2026-11-17 園方 LINE 群組互動（`feature/line-group-20261117`，已部署 main `065dc4b9`）
 
 規格 `docs/specs/2026-11-17-line-group-interactions-design.md`。[PR #112](https://github.com/wu0010802-stack/ivy-website-admin/pull/112) 已在完整 CI 通過後合併；[main CI/CD](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/44042656688) 已全部成功，API／web 於台灣時間 16:07 完成部署。上線前已以唯讀交易核對正式庫：目前僅義華綁定群組，已驗證且未離開，沒有需要重新驗證的舊群組。
@@ -104,7 +827,7 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
 - `/visit/manage`（修改連結的識別碼在網址 hash）、`/admin`、`/preview` 完全不送事件：第一頁就是這些頁面時連腳本都不載入；載入後 SPA 換頁進去，換頁前先暫停（GA 用 `ga-disable-<ID>`、Pixel 用 `consent revoke`），離開再恢復。
 - GA：`send_page_view:false`，換頁自己送 `page_view`，`page_location` 自組為「origin＋pathname＋只留 `utm_*`／`gclid`／`gbraid`／`wbraid`／`fbclid`」，不帶 hash；`allow_google_signals`、`allow_ad_personalization_signals` 都關。Pixel：`autoConfig` 關（不自動偵測按鈕點擊、頁面 metadata），每次換頁 `PageView`。
 - 預約成功：只有伺服器回 `status === 'confirmed'` 才送 GA `generate_lead`、Pixel `Lead`，參數只有白名單的 `campus_key`（五校之一）與 `entry`（CTA 入口代碼，預約表單是 `visit_page`），不送收據編號、修改連結或任何個資。
-- CSP（`web/server/utils/security-headers.ts`）：哪一個 ID 有設才加哪一家的 `script-src`／`connect-src`／`img-src` 來源，後台 CSP 不動。**沒放行** Google Ads／Google 訊號用的 `stats.g.doubleclick.net`、`www.google.com`：之後要做 Google Ads 或開 Google 訊號，要一起改 CSP。
+- CSP（`web/server/utils/security-headers.ts`）：哪一個 ID 有設才加哪一家的 `script-src`／`connect-src`／`img-src` 來源，後台 CSP 不動。GA 的 `connect-src` 自 2026-11-19 起含 `https://*.google.com`（Google 官方 GA4 CSP 基準）：GA4 連結 Google Ads 之後，`gtag.js` 把事件改送 `analytics.google.com`（`*.analytics.google.com` 配不到裸網域）、失敗再退回 `www.google.com/g/collect`，原本兩個都被擋，GA4 一筆都收不到。**沒放行** Google 訊號／再行銷名單用的 `stats.g.doubleclick.net` 與 `www.google.<國碼>/ads/ga-audiences`（廣告個人化是關的），Console 會看到這兩支 CSP 違規，屬預期。
 
 **上線步驟（每一步都要本人登入，程式不會自己做）**
 
@@ -113,7 +836,7 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
    - **新建的 GA4 資源會被 Google 自動升級成代碼管理工具容器（`GTM-…`），一定要做這步**：容器裡的「Google Analytics G-…」代碼預設勾著「略過重複的網頁內設定執行個體」，程式的 `send_page_view:false`、`allow_google_signals:false` 都會被忽略，結果每次進站多一筆**未清洗網址**的 `page_view`（2026-11-12 正式站實測）。處理：串流詳情 → Google 代碼「進行代碼設定」→ 代碼 → 該 GA 代碼 → 配置設定 → 配置參數加 `send_page_view`、`allow_google_signals`、`allow_ad_personalization_signals` 三個，值都填 `false` → 儲存 → 提交並發布版本。發布後約 30 分鐘 gtag.js 的 CDN 才換新；驗證時每頁只該有一筆 `en=page_view`、`dl` 只帶 `utm_*`、`npa=1`。
 3. **Meta Pixel**：沿用舊站的 Pixel 或新建（由使用者決定；沿用的話新舊網域的事件會進同一個 Pixel，之後可用網域區分）。Events Manager → 該 Pixel → 設定：**關掉「自動進階比對」與「自動事件」**（程式已把 `autoConfig` 關掉，後台也關才雙保險，預約表單有 Email 與電話欄位）。新建資料集時：要先有「商家資產管理組合」；建立視窗預設勾的「連結到 Meta 的轉換 API」取消；建好後設定頁還要關「自動包含更詳細的頁面和商品資訊」（AI 抓頁面內容）。Pixel 一定送完整網址（`dl`／`rl` 含所有 query，hash 不送），程式管不到。
 4. **Railway web 服務**設 `NUXT_PUBLIC_GA_MEASUREMENT_ID`、`NUXT_PUBLIC_META_PIXEL_ID`，等重新部署完成。
-5. **驗證**（用沒開 DNT 的瀏覽器）：開首頁，DevTools 的 Network 看得到 `googletagmanager.com/gtag/js`、送往 `google-analytics.com` 的 `collect`（`en=page_view`，`dl` 沒有 hash）與 `facebook.com/tr`；Console 沒有 CSP 違規；GA4「即時」與 Meta Pixel Helper 看得到 `page_view`／`PageView`。開一個預約修改連結，Network 不應出現任何送往這兩家的請求。用測試資料預約一次成功（驗完到後台取消這筆預約），看到 `generate_lead`／`Lead`。開 DNT 再開首頁，不應載入任何一家。
+5. **驗證**（用沒開 DNT 的瀏覽器）：開首頁，DevTools 的 Network 看得到 `googletagmanager.com/gtag/js`、送往 `analytics.google.com`（或 `*.google-analytics.com`）的 `collect`（`en=page_view`，`dl` 沒有 hash）與 `facebook.com/tr`；Console 除了 `stats.g.doubleclick.net`、`ga-audiences` 兩支之外沒有 CSP 違規；GA4「即時」與 Meta Pixel Helper 看得到 `page_view`／`PageView`。開一個預約修改連結，Network 不應出現任何送往這兩家的請求。用測試資料預約一次成功（驗完到後台取消這筆預約），看到 `generate_lead`／`Lead`。開 DNT 再開首頁，不應載入任何一家。
 
 **程式端沒辦法驗證的**：真實 GA4／Meta 後台是否收得到、強化評估與自動比對的設定是否真的關掉，只能在正式站設好變數後照步驟 5 實測。
 
@@ -131,12 +854,13 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
 2. **GA4 → 管理 → 產品連結 → Google Ads 連結**：連到要投廣告的 Google Ads 帳戶（同一個 Google 帳號要同時是 GA4 的編輯者與 Ads 的管理員）。連結設定裡的「個人化廣告」關掉（程式本來就送非個人化）。舊站 ivykids.tw 上有 `AW-16479438373`，園方可能已有 Ads 帳戶，可以沿用。
 3. **Google Ads → 管理 → 帳戶設定 → 自動標記**：確認是開的（廣告點擊才會帶 `gclid`／`gbraid`／`wbraid`）。
 4. **Google Ads → 目標 → 轉換 → 新增轉換動作 → 匯入 → Google Analytics 4 資源（網站）**：勾 `generate_lead`。計算方式選「一次」（同一位家長重複送不重複算），類別選「提交待開發客戶表單」。
-5. **驗證**：在首頁網址後面加 `?gclid=test123` 進站，Network 裡送往 `google-analytics.com` 的 `collect` 其 `dl` 要帶著 `gclid=test123`；Console 不該有 CSP 違規。廣告開跑後，從真的廣告點進來預約一次（驗完到後台取消），24–48 小時內 Google Ads 的轉換欄應該加一。
+5. **驗證**：在首頁網址後面加 `?gclid=test123` 進站，Network 裡送往 `analytics.google.com`（或 `*.google-analytics.com`）的 `collect` 其 `dl` 要帶著 `gclid=test123`；Console 除了 `stats.g.doubleclick.net`、`ga-audiences` 兩支之外不該有 CSP 違規。廣告開跑後，從真的廣告點進來預約一次（驗完到後台取消），24–48 小時內 Google Ads 的轉換欄應該加一。
 
 **還沒驗、要在正式站實測的**
 
 - `allow_google_signals` 關著時，重要事件仍會匯進 Google Ads（Google 文件只說這個設定關掉個人化與再行銷，沒有明講轉換；匯不進來時再評估要不要打開，打開前要改隱私權政策）。
 - GA4 連上 Ads 之後，`gtag.js` 會不會多連 `stats.g.doubleclick.net`、`www.google.com` 而被 CSP 擋（看 Console；被擋不影響 GA4 自己的事件）。
+  - **2026-11-19 實測答案：會，而且影響 GA4 自己的事件。** 11-16 連結之後 `gtag.js` 把 GA4 事件也改送 `analytics.google.com`、退回 `www.google.com/g/collect`，兩個都被 CSP 擋，GA4 每日使用者 11-17 起掉到個位數、28 天內重要事件 0，匯進 Ads 的轉換因此永遠是 0。修正見上面 GA4 段落的 CSP 說明（`fix/tracking-csp-20261119`）；`stats.g.doubleclick.net` 與 `ga-audiences` 維持擋下。
 - 隱私權政策第 5 段目前寫 GA4 用來「了解網站的使用情形與廣告的成效」、預約成功時只告訴 Google 有一筆預約與校區，已涵蓋這個用法；要不要明寫「Google Ads」由園方決定。
 
 ## ChatGPT 廣告：OpenAI 評估像素回報「預約成功」（2026-11-15 程式，`feature/openai-ads-pixel-20261115`；預設關，沒設變數就和現在完全一樣）
@@ -296,7 +1020,7 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
 
 ## 外部存活監測：UptimeRobot（2026-11-12 規格第 5 節，不寫程式，帳號與通知收件人由使用者決定）
 
-正式站已有 GitHub Actions 的 `.github/workflows/uptime.yml`（每 10 分鐘，見下方「前端錯誤回報與外部存活監測」）。UptimeRobot 免費方案是**另一條獨立的外部監測**，補它三個不足：5 分鐘一次、通知收件人不用綁在「最後改排程的人」、不依賴 GitHub 的排程（GitHub 負載高時會略過）。兩個可以並存。**這個帳號不能由 agent 代辦**——需要本人註冊並決定誰收通知。
+正式站已有 GitHub Actions 的 `.github/workflows/uptime.yml`（排程寫每 10 分鐘，**實際平均一天約 3 次、最長隔 26 小時**：2026-11-06 到 12-21 只執行了應有次數的 2.2%，11-13 停機 20 分鐘那次完全沒抓到；見下方「前端錯誤回報與外部存活監測」）。UptimeRobot 免費方案是**另一條獨立的外部監測**，補它三個不足：5 分鐘一次、通知收件人不用綁在「最後改排程的人」、不依賴 GitHub 的排程（GitHub 負載高時會略過）。兩個可以並存。**這個帳號不能由 agent 代辦**——需要本人註冊並決定誰收通知。
 
 1. 到 <https://uptimerobot.com/> 註冊免費帳號（免費方案：50 個監測、5 分鐘一次、email 通知）。**註冊前請本人看一眼 <https://uptimerobot.com/terms>**：免費方案 2024 年曾限非商業用途，2026-11-12 查到的官方條款已改成任何用途（含商業）都可用，但說明中心與定價頁仍有舊說法；若條款又改回去，改用同類服務（例如 Better Stack 的免費方案），下面三個監測的設定通用。
 2. 建三個監測（Add New Monitor，間隔 5 分鐘）：
@@ -326,7 +1050,7 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
 上線後要知道：
 
 - 設好之後，家長確認信、變更／取消信、參觀前 24 小時提醒、停課通知、重設密碼連結都會開始真的寄出；提醒信第一輪會替接下來 24 小時內的參觀補排（見 `docs/website-admin/operations.md`）。之前因為沒設定而略過的信不會補寄。
-- Resend 免費方案有每日與每月寄信上限（以 Resend 定價頁為準）；超過時通知會以 `ResendQuotaError` 失敗並自動重試，後台「通知」頁看得到。
+- Resend 免費方案有每日與每月寄信上限（以 Resend 定價頁為準）；超過時通知會以 `ResendQuotaError` 失敗並自動重試（2026-12-22 起每日額度與寄太快最多試 25 次、約 10 小時，每月額度用完試 5 次就停）；試過 5 次仍沒送出就列進後台「通知」頁的寄送失敗清單，還會再試的標「還在自動重試」。
 - 寄件地址是不收信的位址時，家長直接回信會被退；信的內文已寫「請勿直接回覆」。
 - 還沒在 Resend 驗證網域就設變數：每封信都會被拒（`ResendRejectedError`），不會寄出也不會漏到別處。
 
@@ -1074,7 +1798,7 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
 ## 2026-11-10 各校 Facebook 粉專貼文 → 消息草稿，先接義華（main CI 部署，migration `a7d3f8c21e60`）
 
 - **內容**：`a621cd7d`（README「2026-11-10 各校 Facebook 粉專貼文 → 消息草稿」），分支 `feature/fb-news-sync-20261028`（10-28 寫好、11-10 rebase 到 main `6305ef14` 後改寫成單一提交）。migration `a7d3f8c21e60`（parent `b5e8f1c3a7d2`）只新增 `facebook_page_posts`、`facebook_page_sync` 兩張表，不改既有資料，照備份閘門不需先備份。推前本機：後端全套 4991 過 1 略過、admin vitest 173 檔 3345 過、`npm run test:website` 1706 過、web／admin typecheck、`contract:check`、stack 170 過 30 略過（6.2 分鐘），測試庫獨立。
-- **Meta 端**：義華粉專 `ivy.kids.fb`（ID `146366255237690`）不在任何 Business Manager，改用 App「常春藤義華校」（1537872071714702，開發模式）產生的長效 Page token（到期「永不」，**資料存取到期 2027-02-08**，到期前照「各校 Facebook 粉專貼文同步」A 段重做）。
+- **Meta 端**：義華粉專 `ivy.kids.fb`（ID `146366255237690`）不在任何 Business Manager，改用 App「常春藤義華校」（1537872071714702，開發模式）產生的長效 Page token（到期「永不」，**資料存取到期 2027-02-24**（2026-11-26 為了名單權限重新授權後更新；原本 2027-02-08），到期前照「各校 Facebook 粉專貼文同步」A 段重做）。
 - **變數**：api 服務 `WEBSITE_FACEBOOK_ACCESS_TOKEN`（`--stdin`、`--skip-deploys`，值從 worktree `.env` 帶、不經對話）＋ `WEBSITE_FACEBOOK_PAGES=yihua=146366255237690` 一次設好；使用者在 CI 跑完前先設，觸發的重部署 `f771022d` 用的是舊映像（設定 `extra="ignore"`，略過不認得的變數），SUCCESS、health 正常，功能等新程式部署才開。
 - **CI**：run 42747476046 全綠（含 E2E），Deploy Railway production success（03:15→03:21Z）；`/release.json` 的 `base_commit` 是 `a621cd7d`。
 - **正式站驗證**：api log `Running upgrade b5e8f1c3a7d2 -> a7d3f8c21e60`、`Database schema ready: a7d3f8c21e60`；背景同步第一輪 03:18:39Z 兩次 Graph v27.0 請求都 200，log 裡的網址不含 token（`access_token=`、`EAA…` 都是 0 筆）；`GET /api/website/v1/admin/facebook-posts` 未登入回 401（路由已掛）。
@@ -2701,7 +3425,7 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
 2. Graph API Explorer 選這個 App、勾上面三個權限 →「Generate Access Token」→ 授權時勾要接的粉專。
 3. 存取權杖偵錯工具貼上這個（短效、約 1 小時）權杖 →「偵錯」→ 最下方「延長存取權杖」→ 拿到約 60 天的用戶權杖。
 4. 用長效用戶權杖查 `GET /{粉專ID}?fields=access_token`，回來的 Page token「到期：永不」，這個才放進 Railway。粉專 ID：Business Suite 網址的 `asset_id`，義華是 `146366255237690`。
-5. **資料存取期限**：Page token 不會到期，但偵錯工具會標「資料存取到期」（產生它的帳號 90 天沒用這個 App 就要重新授權）。義華這組是 **2027-02-08**；到期前重做 2–4 步換新 token。到期後同步會失敗、後台寫錯誤代碼。
+5. **資料存取期限**：Page token 不會到期，但偵錯工具會標「資料存取到期」（產生它的帳號 90 天沒用這個 App 就要重新授權）。義華這組是 **2027-02-24**（2026-11-26 加名單權限重新授權後）；到期前重做 2–4 步換新 token，權限要包含 `leads_retrieval`、`pages_manage_ads`（「Meta 名單型廣告 → 廣告名單」在用）。到期後同步會失敗、後台寫錯誤代碼。
 
 **B. Business Manager 系統用戶 token（五校都接時建議）**：
 
@@ -2743,6 +3467,31 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
 **關閉**：把 `WEBSITE_INSTAGRAM_ENABLED` 刪掉或設 `false`（用 CLI 刪變數要另外重新部署）。已收進收件匣的 Instagram 貼文與已轉成的消息不受影響，頁面仍會標出它們的來源。
 
 **要注意**：Instagram 的影片若含版權音樂，Meta 會省略該則的 `media_url`，這種貼文只會有封面；Reels 配樂的授權問題和 Facebook Reels 一樣（見 `docs/specs/2026-10-28-facebook-news-sync-design.md` §8），搬到官網前請園方確認。**程式端沒用真實 Instagram 帳號驗過**（測試用 `httpx.MockTransport` 照 Graph 文件的回應形狀假造）；開通後第一次同步請照步驟 6 實測，並看 api log 沒有 token。
+
+### Meta 名單型廣告 → 廣告名單（2026-11-26 程式，PR #144 已部署；預設關，沒設 `WEBSITE_META_LEADS_ENABLED` 就和現在完全一樣）
+
+規格 `docs/specs/2026-11-26-meta-lead-inbox-design.md`。開了之後，各校粉專即時表單的名單每分鐘拉進後台「參觀預約 → 廣告名單」，新名單推一則（只有校名與筆數）到該校 LINE 群組；櫃檯確認後「轉成參觀案件」走原本的補登。規格 6.2 不得自動建案，名單不占場次名額。用同一把 Page token，不另設表單 ID（從 `GET /{粉專ID}/leadgen_forms` 讀全部表單）。
+
+- **其他四校要接時（2026-11-26 程式，規格 `docs/specs/2026-11-26-line-group-reports-design.md` §5；五校粉專由不同的 FB 帳號管理）**：
+  1. 各校粉專的管理員先被加進 App「常春藤義華校」（1537872071714702）的角色，再照上方「A. 單一粉專的長效 Page token」第 2–4 步產生**自己那個粉專**的 Page token，權限要含 `pages_show_list`、`pages_read_engagement`、`leads_retrieval`、`pages_manage_ads`。token 一定要出自這個 App（`WEBSITE_FACEBOOK_APP_SECRET` 只有一份）。
+  2. Railway api **同一次**套用：`WEBSITE_FACEBOOK_MINGHUA_ACCESS_TOKEN`、`WEBSITE_FACEBOOK_CHONGDE_ACCESS_TOKEN`、`WEBSITE_FACEBOOK_INTERNATIONAL_ACCESS_TOKEN`、`WEBSITE_FACEBOOK_RENWU_ACCESS_TOKEN`（有哪校放哪校；`WEBSITE_FACEBOOK_YIHUA_ACCESS_TOKEN` 不用設，義華沿用共用的 `WEBSITE_FACEBOOK_ACCESS_TOKEN`）＋ `WEBSITE_META_LEADS_PAGES=yihua=…,minghua=…,…`（**義華也要列**；有設這個變數就只拉裡面的校區）。`WEBSITE_FACEBOOK_PAGES` 不要動：它管的是「粉專貼文→消息草稿」，加了校區那校的貼文也會開始同步。
+  3. 該校要有綁好的 LINE 群組才收得到「新的 Meta 廣告名單」通知。
+  4. 驗收：後台「廣告名單」選那一校，看到「上次同步 …，讀到 N 筆名單」而不是錯誤代碼（190＝權杖失效、10／200＝權限不足）。各校 token 的資料存取到期日各自計算，記在這裡。
+  5. **還沒驗證**：App 是開發模式，可能讀不到沒有 App 角色的一般家長送出的名單。先用義華一筆真的名單確認，再擴到四校。
+- **migration `e84b4724bb8d`**（parent `c4e7b2a91f63`）只新增 `meta_leads`、`meta_lead_sync` 兩張表，不改、不刪既有資料；舊版程式不讀不寫這兩張表，可直接回退。
+- **個資**：轉成案件時名單上的姓名、電話、作答立刻清掉；沒轉的名單收到 `WEBSITE_META_LEADS_RETENTION_DAYS`（預設 90）天後由每分鐘的定期工作刪除（不看開關，功能關掉後照刪）。LINE 通知不含家長個資。
+
+**開通步驟（每一步都要本人登入，程式不會自己做）**
+
+1. **重新授權加名單權限**：Graph API Explorer 選同一個 App（「常春藤義華校」），權限在原本的 `pages_show_list`、`pages_read_engagement`、`pages_read_user_content`（有開 Instagram 就再加 `instagram_basic`）之外再勾 `leads_retrieval`、`pages_manage_ads` →「Generate Access Token」→ 授權時勾義華粉專。
+2. **潛在顧客存取權**：粉專（Business Suite）→ 設定 →「潛在顧客存取權」（Leads Access Manager）若有限制，把產生 token 的帳號（或系統用戶）與這個 App 加進去。
+3. **延長並換 Page token**：照上方 A 的第 3、4 步換出新的 Page token，換進 Railway 的 `WEBSITE_FACEBOOK_ACCESS_TOKEN`。
+4. **Railway api 設 `WEBSITE_META_LEADS_ENABLED=true`**（可和上一步同一次設）。Facebook 兩個變數沒設就開這個，api 會拒絕啟動。選填 `WEBSITE_META_LEADS_SYNC_SECONDS`（預設 60，60–3600）、`WEBSITE_META_LEADS_RETENTION_DAYS`（預設 90，30–365）。
+5. **驗收**：後台「廣告名單」選義華按「立即同步」，頁面沒有錯誤；用 Meta 的「潛在顧客廣告測試工具」送一筆測試名單，一分鐘內出現在新名單、義華 LINE 群組收到通知；按「轉成參觀案件」選場次送出，案件建立、名單移到「已轉案件」。失敗時頁面寫步驟與 Meta 錯誤代碼（190＝權杖失效、10／200＝權限不足）。看狀態的 SQL：`select campus_key, last_success_at, last_error, last_count, cursor_at from meta_lead_sync;`。
+
+**關閉**：把 `WEBSITE_META_LEADS_ENABLED` 刪掉或設 `false`。已收進來的名單與已轉成的案件不受影響，沒轉的名單照保存天數到期刪除。
+
+**要注意**：**程式端沒用真實 Meta 帳號驗過**（測試用 `httpx.MockTransport` 照 Graph 文件的回應形狀假造），開發模式的 App 能不能讀名單、要不要另外申請存取等級，第一次開通請照步驟 5 實測，並看 api log 沒有 token。
 
 ## 公開地理資料同步（招生區域分析）
 
@@ -3506,10 +4255,10 @@ api 改成優先採信 `WEBSITE_TRUSTED_CLIENT_IP_HEADER` 指定的 header，
 - **開關**：`NUXT_ERROR_REPORTS_ENABLED`（web，選填）。production 預設開；設 `false` 後伺服器直接回 204（執行期改變數即可，不用重建映像）。
 - **回退**：舊版程式不認識 `error_groups`，表留著不影響；要停用只關開關即可。
 
-**外部存活監測**：`.github/workflows/uptime.yml` 每 10 分鐘執行 `deploy/uptime_check.py`，從 GitHub 的機器打正式站，檢查首頁、`/api/website/v1/health`（status ok、environment production）、`/api/public-site`（有已發布內容，會讀資料庫）、`/admin/`；每項最多 3 次、間隔 20 秒（撐過部署重啟）、逾時 15 秒，失敗就用 `::error::` 註記並讓 workflow 失敗。User-Agent 固定 `ivy-website-uptime/1.0`，不帶帳號或 email。
+**外部存活監測**：`.github/workflows/uptime.yml` 排程每 10 分鐘（GitHub 實際平均一天只跑約 3 次，2026-12-22 統計；要及時知道停機得靠 UptimeRobot）執行 `deploy/uptime_check.py`，從 GitHub 的機器打正式站，檢查首頁、`/api/website/v1/health`（status ok、environment production）、`/api/public-site`（有已發布內容，會讀資料庫）、`/admin/`；每項最多 3 次、間隔 20 秒（撐過部署重啟）、逾時 15 秒，失敗就用 `::error::` 註記並讓 workflow 失敗。User-Agent 固定 `ivy-website-uptime/1.0`，不帶帳號或 email。
 
 - **通知**：workflow 失敗時 GitHub 寄失敗通知信給**最後修改排程（cron 那一行）的人**；對方的 GitHub 帳號通知設定要開 Actions 失敗通知（Settings → Notifications → Actions）。要換人，由新的人修改一次 `uptime.yml` 的 cron 並提交。
-- **限制**：排程只在預設分支（main）執行，GitHub 負載高時可能延遲數分鐘甚至略過一次；公開 repo 連續 60 天沒有任何活動，GitHub 會自動停用排程（到 Actions 頁手動重新啟用）。這是外部的粗略監測，不取代 Railway 自己的 healthcheck。
+- **限制**：排程只在預設分支（main）執行，GitHub 負載高時會略過，實測大多數都被略過；公開 repo 連續 60 天沒有任何活動，GitHub 會自動停用排程（到 Actions 頁手動重新啟用）。這是外部的粗略監測，不取代 Railway 自己的 healthcheck。
 - **改網址**：預設打正式站網址；要改打別的網址，在 repo 的 Settings → Secrets and variables → Actions → Variables 設 `UPTIME_BASE_URL`。也可以在 Actions 頁手動 Run workflow 立刻跑一次。
 - **本機試跑**：`python3 deploy/uptime_check.py [網址]`（結束碼 0 全部正常、1 有項目失敗）。macOS 的 python.org 版 Python 沒裝憑證時四項都會報 `SSLCertVerificationError`（不是網站壞了），前面加 `SSL_CERT_FILE=/etc/ssl/cert.pem`；GitHub 的機器不受影響。
 

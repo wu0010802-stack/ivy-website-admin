@@ -3,11 +3,12 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import exists, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.booking.models import OutboxMessage, OutboxStatus
+from app.notifications.models import LinePnpMessage, NotificationDelivery
 
 
 def enqueue_outbox(db: AsyncSession, visit_request_id: uuid.UUID, kind: str, payload: dict) -> None:
@@ -51,35 +52,69 @@ PARENT_KINDS = frozenset(
 )
 
 
-async def enqueue_parent_email(db: AsyncSession, visit_request, kind: str) -> None:
-    """排一封家長信（沒有 Email、也沒綁 LINE 通知就不排；2026-11-16 起綁了 LINE 的同一則也推 LINE，
-    哪些管道真的送由 notifications.service 在送出當下決定）。
+async def enqueue_parent_email(db: AsyncSession, visit_request, kind: str, *, by_parent: bool = False) -> None:
+    """排一封家長信（沒有 Email、沒綁 LINE 通知、這校也沒開通知型訊息就不排；2026-11-16 起綁了 LINE 的同一則
+    也推 LINE，2026-11-25 起沒 Email 也沒綁的家長改送通知型訊息；哪些管道真的送由 notifications.service
+    在送出當下決定）。
 
     變更信不重複排：同案已有一封還沒被認領（pending）的變更信時就不再新增——內容在
     寄件當下才依案件最新狀態組成，連續改好幾次也只需要寄一封，家長端灌不爆寄信管線。
-    已被認領（leased）的不算：worker 可能已經讀完案件、組好內容，這次的變更要另外寄。"""
+    已被認領（leased）的不算：worker 可能已經讀完案件、組好內容，這次的變更要另外寄。
+    已有管道送出、其他管道失敗而回到 pending 等重試的也不算（2026-11-26）：重試只補沒送成的管道
+    （notification_deliveries／line_pnp_messages），併進去的話已送出的 Email 或 LINE 永遠收不到這次的變更，
+    園方重新產生或更正 Email 換的新連結也寄不出去。
+
+    by_parent：家長自己在官網送出、改資料、改期或取消觸發的通知。payload 記下來，送出當下
+    notifications.service 據此套「通知型訊息每案每日上限」（line_pnp.PARENT_DAILY_CAP，2026-11-26 資安檢查）；
+    園方或系統觸發的不受上限影響。變更信去重只併同一種來源，園方的變更不會被併進一封要套上限的信。"""
     if kind not in PARENT_KINDS or kind in (PARENT_VISIT_DAY_CLOSED, PARENT_VISIT_REMINDER, PARENT_EMAIL_CHANGED):
         raise ValueError(kind)
     if not visit_request.email:
-        from app.notifications import line_parent
+        from app.notifications import line_parent, line_pnp
 
-        if not await line_parent.has_active_link(db, visit_request.id):
+        if not await line_parent.has_active_link(db, visit_request.id) and not line_pnp.reachable(
+            visit_request, await line_pnp.enabled_campuses(db)
+        ):
             return
     if kind == PARENT_VISIT_CHANGED:
-        queued = await db.scalar(
-            select(OutboxMessage.id)
-            .where(
-                OutboxMessage.visit_request_id == visit_request.id,
-                OutboxMessage.kind == kind,
-                OutboxMessage.status == OutboxStatus.PENDING.value,
+        queued = (
+            await db.scalars(
+                select(OutboxMessage).where(
+                    OutboxMessage.visit_request_id == visit_request.id,
+                    OutboxMessage.kind == kind,
+                    OutboxMessage.status == OutboxStatus.PENDING.value,
+                    ~exists().where(NotificationDelivery.outbox_message_id == OutboxMessage.id),
+                    ~exists().where(LinePnpMessage.outbox_message_id == OutboxMessage.id),
+                )
             )
-            .limit(1)
-        )
-        if queued is not None:
+        ).all()
+        same_source = [message for message in queued if is_by_parent(message.payload) == by_parent]
+        if any(message.attempts == 0 and message.requeued_at is None for message in same_source):
             return
-    enqueue_outbox(
-        db, visit_request.id, kind, {"campus_key": visit_request.campus_key, "receipt_id": str(visit_request.id)}
+        # 剩下的試寄過、正在等下一次重試（最長半小時，2026-12-22）：作廢、另排一封馬上寄。不能併進去——園方剛按
+        # 「重新產生連結」時舊連結已經失效，家長不能乾等；而且試寄過的那封可能其實已被收下（只是沒收到回應），
+        # 同一把防重複鍵換了內容再寄，Resend 與 LINE 都不會真的再送一次。
+        for message in same_source:
+            await _supersede(db, message.id)
+    payload = {"campus_key": visit_request.campus_key, "receipt_id": str(visit_request.id)}
+    if by_parent:
+        payload["by_parent"] = True
+    enqueue_outbox(db, visit_request.id, kind, payload)
+
+
+async def _supersede(db: AsyncSession, message_id: uuid.UUID) -> None:
+    """等重試的變更信被新的一封取代。條件再查一次 pending：剛好被 worker 認領走的就讓它寄完。"""
+    await db.execute(
+        update(OutboxMessage)
+        .where(OutboxMessage.id == message_id, OutboxMessage.status == OutboxStatus.PENDING.value)
+        .values(status=OutboxStatus.SKIPPED.value, error_code=None)
+        .execution_options(synchronize_session=False)
     )
+
+
+def is_by_parent(payload: object) -> bool:
+    """這則家長通知是不是家長自己的動作觸發的（見 enqueue_parent_email 的 by_parent）。"""
+    return isinstance(payload, dict) and payload.get("by_parent") is True
 
 
 def enqueue_email_changed_notice(db: AsyncSession, visit_request, old_email: str) -> None:
@@ -103,30 +138,52 @@ def day_closed_dedupe_key(visit_request_id: uuid.UUID, day: date) -> str:
     return f"day_closed:{visit_request_id}:{day.isoformat()}"
 
 
+# 停課通知占著去重鍵、但家長沒收到的狀態：取消停課後那封信被略過、或重試滿次數。同一天再停課時重新排入。
+DAY_CLOSED_RESENDABLE = (OutboxStatus.SKIPPED.value, OutboxStatus.FAILED.value)
+
+
 async def enqueue_day_closed_email(db: AsyncSession, visit_request, *, day: date, reason: str) -> bool:
-    """排一封停課通知（呼叫端已確認有 Email）。同一個去重鍵已經排過就不再排，回傳是否新排入。
+    """排一封停課通知（呼叫端已確認有 Email）。同一個去重鍵已經排著或寄出就不再排，回傳是否排入。
+    之前那一列被略過或寄送失敗（DAY_CLOSED_RESENDABLE）就用這次的原因重新排入同一列（2026-12-22）；
+    已送達的管道記在 notification_deliveries，重送時會略過。
 
     原因是園方填給家長看的文字，放在 payload；寄出當下才組內容、重算修改連結。"""
     now = datetime.now(timezone.utc)
+    payload = {
+        "campus_key": visit_request.campus_key,
+        "receipt_id": str(visit_request.id),
+        "closure_date": day.isoformat(),
+        "reason": reason,
+    }
     stmt = (
         pg_insert(OutboxMessage)
         .values(
             id=uuid.uuid4(),
             visit_request_id=visit_request.id,
             kind=PARENT_VISIT_DAY_CLOSED,
-            payload={
-                "campus_key": visit_request.campus_key,
-                "receipt_id": str(visit_request.id),
-                "closure_date": day.isoformat(),
-                "reason": reason,
-            },
+            payload=payload,
             created_at=now,
             next_attempt_at=now,
             status=OutboxStatus.PENDING.value,
             attempts=0,
             dedupe_key=day_closed_dedupe_key(visit_request.id, day),
         )
-        .on_conflict_do_nothing(index_elements=["dedupe_key"])
+        .on_conflict_do_update(
+            index_elements=["dedupe_key"],
+            # created_at 一起換成現在：notifications.service._superseded_by_day_closed_notice 用它判斷哪一封比較新。
+            set_={
+                "payload": payload,
+                "status": OutboxStatus.PENDING.value,
+                "attempts": 0,
+                "error_code": None,
+                "leased_by": None,
+                "leased_until": None,
+                "created_at": now,
+                "next_attempt_at": now,
+                "requeued_at": now,
+            },
+            where=OutboxMessage.status.in_(DAY_CLOSED_RESENDABLE),
+        )
         .returning(OutboxMessage.id)
     )
     return (await db.execute(stmt)).scalar_one_or_none() is not None

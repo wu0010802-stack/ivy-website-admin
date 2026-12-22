@@ -109,7 +109,9 @@ async def test_admin_summary(admin_client, minghua_client, public_client):
     for body in visits:
         assert (await public_client.post(URL, json=body)).status_code == 204
 
-    response = await minghua_client.get(f"{ADMIN_URL}?days=7")
+    # 成效統計 2026-11-29 起只給總管理者（analytics.site）。
+    assert (await minghua_client.get(f"{ADMIN_URL}?days=7")).status_code == 403
+    response = await admin_client.get(f"{ADMIN_URL}?days=7")
     assert response.status_code == 200
     body = response.json()
     assert body["totals"] == {
@@ -158,8 +160,14 @@ async def test_admin_summary(admin_client, minghua_client, public_client):
 @pytest.mark.asyncio
 async def test_booking_form_steps_classes_and_campuses(admin_client, minghua_client, public_client, db_session):
     """第二輪：預約表單卡在哪一步、入學試算的班別、各校興趣對照實際預約。"""
-    from app.operations.models import AnalyticsEvent, AnalyticsEventType
+    from datetime import datetime, timezone
+
+    from sqlalchemy import update
+
+    from app.booking.models import VisitRequest
     from app.common.timezones import now_utc
+    from app.operations.models import AnalyticsEvent, AnalyticsEventType
+    from tests.conftest import legacy_request
 
     done, stuck, no_slots, chooser = (str(uuid.uuid4()) for _ in range(4))
     visits = [
@@ -180,10 +188,20 @@ async def test_booking_form_steps_classes_and_campuses(admin_client, minghua_cli
     ]
     for body in visits:
         assert (await public_client.post(URL, json=body)).status_code == 204
+    # 實際預約＝官網送出、沒被排除的案件（2026-11-20 起同招生統計的口徑，不再讀成效事件）：
+    # 義華兩筆官網案件算；標成測試排除的、後台補登（電話）的不算。取消的仍是送出過的預約，照算。
+    await legacy_request(db_session, campus_key="yihua", status="confirmed")
+    await legacy_request(db_session, campus_key="yihua", status="cancelled")
+    excluded = await legacy_request(db_session, campus_key="yihua", status="confirmed")
+    await legacy_request(db_session, campus_key="yihua", status="confirmed", source="phone")
+    await legacy_request(db_session, campus_key="minghua", status="confirmed")
+    await db_session.execute(
+        update(VisitRequest).where(VisitRequest.id == uuid.UUID(excluded))
+        .values(excluded_at=datetime.now(timezone.utc), exclude_reason="test")
+    )
+    # 只有成效事件、沒有案件的（例如 11-13 清掉案件後留下的事件）不算。
     db_session.add_all([
-        AnalyticsEvent(event_type=AnalyticsEventType.REQUEST_CREATED, campus_key="yihua", created_at=now_utc()),
-        AnalyticsEvent(event_type=AnalyticsEventType.REQUEST_CREATED, campus_key="yihua", created_at=now_utc()),
-        AnalyticsEvent(event_type=AnalyticsEventType.REQUEST_CREATED, campus_key="minghua", created_at=now_utc()),
+        AnalyticsEvent(event_type=AnalyticsEventType.REQUEST_CREATED, campus_key="renwu", created_at=now_utc()),
         AnalyticsEvent(event_type=AnalyticsEventType.VISIT_CANCELLED, campus_key="renwu", created_at=now_utc()),
     ])
     await db_session.commit()
@@ -209,12 +227,8 @@ async def test_booking_form_steps_classes_and_campuses(admin_client, minghua_cli
     assert campuses["minghua"]["bookings"] == 1
     assert list(campuses) == ["yihua", "minghua", "chongde", "international", "renwu"]
 
-    # 各校「實際送出的預約數」比照招生統計，要有 admissions.stats（只有總管理者）：校區帳號沒有這項授權，
-    # 連自己校的預約數也看不到（五校都是 None）；瀏覽類的匿名統計照樣看得到。
-    scoped = {row["campus_key"]: row for row in (await minghua_client.get(f"{ADMIN_URL}?days=7")).json()["campuses"]}
-    assert scoped["yihua"]["bookings"] is None and scoped["yihua"]["visit_sessions"] == 2
-    assert scoped["minghua"]["bookings"] is None
-    assert all(row["bookings"] is None for row in scoped.values())
+    # 成效統計 2026-11-29 起只給總管理者（analytics.site）。
+    assert (await minghua_client.get(f"{ADMIN_URL}?days=7")).status_code == 403
 
 
 @pytest.mark.asyncio
@@ -379,3 +393,154 @@ async def test_polaroid_actions_carry_published_card_labels(admin_client, public
     labels = {row["key"]: row["label"] for row in body["actions"]}
     # 下架的卡、非拍立得的互動沒有名稱，後台照舊用內建對照。
     assert labels == {"polaroid_moment-1793877225050": "戶外寫生", "polaroid_gone": None, "campus_yihua": None}
+
+
+@pytest.mark.asyncio
+async def test_campus_destinations_follow_contacted_school_and_action_order(admin_client, minghua_client, public_client, db_session):
+    from app.operations.models import (
+        ENGAGEMENT_BOOKED_ACTION, ENGAGEMENT_CAMPUS_TRACKING, ENGAGEMENT_CONTACT_AFTER_EMPTY,
+        ENGAGEMENT_FORM_AVAILABLE, ENGAGEMENT_FORM_NO_SLOTS,
+    )
+
+    # 舊版也有「沒有場次」「預約成功」，但沒有完整去向；不能拿來補成 0 或混進新版比較。
+    assert (await public_client.post(URL, json=_visit(
+        page="visit", campus="renwu", actions={"booking_done": 1, "form_no_slots": 1}
+    ))).status_code == 204
+    legacy = (await admin_client.get(f"{ADMIN_URL}?days=7")).json()["campus_destinations"]
+    assert legacy == {"tracked_visits": 0, "first_day": None, "rows": []}
+
+    a, b, c, d = [str(uuid.uuid4()) for _ in range(4)]
+
+    def visit(session, seq, campus, *actions, device="mobile"):
+        return _visit(
+            session=session, seq=seq, page="visit" if campus else "home", campus=campus,
+            device=device, actions=dict.fromkeys((ENGAGEMENT_CAMPUS_TRACKING, *actions), 1),
+        )
+
+    older = visit(d, 1, "renwu", ENGAGEMENT_FORM_NO_SLOTS)
+    events = [
+        # 同次造訪先看義華無場次，在另一頁先後點兩校；再進義華看到有場次、完成線上預約。
+        visit(a, 3, "yihua", ENGAGEMENT_FORM_AVAILABLE, ENGAGEMENT_BOOKED_ACTION),
+        visit(a, 2, None, "contact_phone_yihua", "contact_line_renwu"),
+        visit(a, 1, "yihua", ENGAGEMENT_FORM_NO_SLOTS),
+        visit(a, 4, "yihua", ENGAGEMENT_FORM_AVAILABLE, "contact_phone_yihua"),
+        # 聯絡明華在先，不算無場次後聯絡；同頁先打電話再看到無場次也不算。
+        visit(b, 1, None, "contact_phone_minghua"),
+        visit(b, 2, "minghua", ENGAGEMENT_FORM_NO_SLOTS, "contact_phone_minghua"),
+        # 同一頁先看無場次再點兩種聯絡，合計一次；別的校區未曾看到無場次。
+        visit(c, 1, "minghua", ENGAGEMENT_FORM_NO_SLOTS, ENGAGEMENT_CONTACT_AFTER_EMPTY,
+              "contact_phone_minghua", "contact_line_minghua", "contact_line_chongde", device="desktop"),
+        # 超出期間的無場次不能把本期的聯絡也算成「先無場次」，即使是同次造訪。
+        older, visit(d, 2, None, "contact_phone_renwu"),
+    ]
+    for event in events:
+        assert (await public_client.post(URL, json=event)).status_code == 204
+    await db_session.execute(text("UPDATE engagement_visits SET day = :day WHERE id = :id"), {
+        "day": today_local() - timedelta(days=10), "id": uuid.UUID(older["id"]),
+    })
+    await db_session.commit()
+
+    # 成效統計 2026-11-29 起只給總管理者（analytics.site）。
+    assert (await minghua_client.get(f"{ADMIN_URL}?days=7")).status_code == 403
+    body = (await admin_client.get(f"{ADMIN_URL}?days=7")).json()
+    report = body["campus_destinations"]
+    assert report["tracked_visits"] == len(events) - 1
+    assert report["first_day"] == today_local().isoformat()
+    rows = {row["campus_key"]: row for row in report["rows"]}
+    assert list(rows) == ["yihua", "minghua", "chongde", "international", "renwu"]
+    full = rows
+    assert full["yihua"] == {"campus_key": "yihua", "available": 1, "empty": 1, "phone": 1, "line": 0,
+                             "booked": 1, "contact_after_empty": 1}
+    assert full["minghua"] == {"campus_key": "minghua", "available": 0, "empty": 2, "phone": 2, "line": 1,
+                               "booked": 0, "contact_after_empty": 1}
+    assert {key: value for key, value in rows["yihua"].items() if key != "booked"} == {
+        key: value for key, value in full["yihua"].items() if key != "booked"
+    }
+    assert rows["chongde"]["line"] == 1 and rows["chongde"]["contact_after_empty"] == 0
+    assert rows["renwu"]["line"] == rows["renwu"]["phone"] == 1 and rows["renwu"]["contact_after_empty"] == 0
+    assert full["international"]["booked"] == rows["international"]["empty"] == 0
+    assert not body["actions"]
+
+    mobile = (await admin_client.get(f"{ADMIN_URL}?days=7&device=mobile")).json()["campus_destinations"]
+    assert mobile["tracked_visits"] == report["tracked_visits"] - 1
+    assert next(row for row in mobile["rows"] if row["campus_key"] == "minghua")["contact_after_empty"] == 0
+    desktop = (await admin_client.get(f"{ADMIN_URL}?days=7&device=desktop")).json()["campus_destinations"]
+    assert desktop["tracked_visits"] == 1
+
+
+@pytest.mark.asyncio
+async def test_returning_compares_distinct_visits_and_unknowns(admin_client, public_client):
+    first = _visit(returning=False, actions={"campus_yihua": 2})
+    repeat = _visit(page="visit", campus="yihua", returning=True, actions={"contact_phone_yihua": 1})
+    for payload in (first, repeat, {**repeat, "id": str(uuid.uuid4())}, _visit(device="desktop")):
+        assert (await public_client.post(URL, json=payload)).status_code == 204
+    response = await admin_client.get(ADMIN_URL)
+    assert response.status_code == 200, response.text
+    assert response.json()["cohorts"] == [
+        {"returning": False, "sessions": 1, "campus_sessions": 1, "contact_sessions": 0, "visit_sessions": 0},
+        {"returning": True, "sessions": 1, "campus_sessions": 1, "contact_sessions": 1, "visit_sessions": 1},
+        {"returning": None, "sessions": 1, "campus_sessions": 0, "contact_sessions": 0, "visit_sessions": 0},
+    ]
+    mobile = await admin_client.get(ADMIN_URL, params={"device": "mobile"})
+    assert mobile.json()["cohorts"][-1]["sessions"] == 0
+
+
+def _stored_visit(day, *, session=None, page="home", device="mobile", source="direct", actions=None) -> EngagementVisit:
+    from app.common.timezones import now_utc
+
+    return EngagementVisit(
+        id=uuid.uuid4(), session_id=session or uuid.uuid4(), day=day, page=page, campus_key="", item="", device=device,
+        source=source, active_ms=20_000, scroll_pct=50, sections={}, actions=actions or {}, updated_at=now_utc(), seq=1,
+    )
+
+
+@pytest.mark.asyncio
+async def test_stats_start_trims_the_period_and_drops_the_comparison(db_session):
+    """2026-11-20：起算日（設定 analytics_stats_start）以前的造訪不列入；期間被截短時不跟上一期比。"""
+    today = today_local()
+    db_session.add_all([
+        _stored_visit(today - timedelta(days=10), source="direct"),
+        _stored_visit(today - timedelta(days=3), source="direct"),
+        _stored_visit(today - timedelta(days=1), source="search", actions={"booking_done": 1}),
+        _stored_visit(today, source="line"),
+    ])
+    await db_session.commit()
+
+    summary = await engagement_service.get_engagement_summary(db_session, 7, stats_start=today - timedelta(days=1))
+    assert summary["since"] == (today - timedelta(days=1)).isoformat()
+    assert [row["day"] for row in summary["daily"]] == [(today - timedelta(days=1)).isoformat(), today.isoformat()]
+    assert (summary["totals"]["sessions"], summary["totals"]["booked_sessions"]) == (2, 1)
+    assert sorted(row["source"] for row in summary["sources"]) == ["line", "search"]
+    assert summary["previous"] is None
+    assert all(row["previous_visits"] is None for row in summary["pages"])
+
+    # 起算日還沒到（時鐘早於它）就不限；沒設起算日照舊。
+    later = await engagement_service.get_engagement_summary(db_session, 7, stats_start=today + timedelta(days=1))
+    assert later["totals"]["sessions"] == 3 and len(later["daily"]) == 7
+    assert (await engagement_service.get_engagement_summary(db_session, 7))["totals"]["sessions"] == 3
+
+
+@pytest.mark.asyncio
+async def test_previous_period_only_when_it_is_entirely_after_stats_start(db_session):
+    today = today_local()
+    db_session.add_all([_stored_visit(today - timedelta(days=9)), _stored_visit(today)])
+    await db_session.commit()
+
+    # 這一期 today-6…today、上一期 today-13…today-7：上一期整段在起算日之後才比。
+    whole = await engagement_service.get_engagement_summary(db_session, 7, stats_start=today - timedelta(days=13))
+    assert whole["previous"] is not None and whole["previous"]["sessions"] == 1
+    partial = await engagement_service.get_engagement_summary(db_session, 7, stats_start=today - timedelta(days=12))
+    assert partial["since"] == (today - timedelta(days=6)).isoformat() and len(partial["daily"]) == 7
+    assert partial["previous"] is None
+
+
+@pytest.mark.asyncio
+async def test_admin_route_uses_the_configured_stats_start(app, admin_client, db_session):
+    today = today_local()
+    db_session.add_all([_stored_visit(today - timedelta(days=5)), _stored_visit(today)])
+    await db_session.commit()
+    app.state.settings = app.state.settings.model_copy(update={"analytics_stats_start": today - timedelta(days=2)})
+
+    body = (await admin_client.get(f"{ADMIN_URL}?days=28")).json()
+    assert body["since"] == (today - timedelta(days=2)).isoformat()
+    assert len(body["daily"]) == 3 and body["totals"]["sessions"] == 1

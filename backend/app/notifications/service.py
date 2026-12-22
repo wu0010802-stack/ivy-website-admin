@@ -24,6 +24,7 @@ from app.booking.outbox import (
     PARENT_VISIT_DAY_CLOSED,
     PARENT_VISIT_REMINDER,
     day_closed_dedupe_key,
+    is_by_parent,
     without_old_email,
 )
 from app.booking.parent_policy import change_deadline_hours, day_closed, parent_change_deadline, parent_change_open
@@ -31,11 +32,18 @@ from app.campuses.models import Campus
 from app.common.timezones import slot_start_utc, today_local
 from app.content import service as content_service
 from app.notifications import line as line_api
-from app.notifications import line_flex, line_parent, reminders, web_push
+from app.notifications import line_flex, line_parent, line_parent_actions, line_pnp, reminders, web_push
+from app.notifications.delivery_errors import most_retryable
 from app.notifications.line_group_settings import STAFF_KINDS, targets_for
 from app.notifications.email_adapter import EmailAdapter, outbox_idempotency_key, send_email
 from app.notifications.parent_email import ParentEmail, build_email_changed_notice, build_parent_email, parent_notice
-from app.notifications.models import LineCampusTarget, LineGroup, NotificationDelivery, NotificationInboxItem
+from app.notifications.models import (
+    LineCampusTarget,
+    LineGroup,
+    LinePnpMessage,
+    NotificationDelivery,
+    NotificationInboxItem,
+)
 
 logger = logging.getLogger("app.notifications")
 
@@ -75,14 +83,17 @@ def notification_label(kind: str, payload: dict | None = None) -> str:
 
 _HEADER_UNSAFE_RE = re.compile(r"[\r\n]")
 
-# 超過這個時間還沒送出的訊息只寫站內通知、不再推播或寄信。正常重試（5 次、
-# 最長間隔 15 分鐘）遠短於此，這條只會擋到積壓的舊訊息——例如定期工作第一次
+# 超過這個時間還沒送出的訊息只寫站內通知、不再推播或寄信。自動重試最長約 10 小時
+# （workers/lease_service.py），短於此，這條只會擋到積壓的舊訊息——例如定期工作第一次
 # 上線、或寄信設定修好時，不該把幾天前的通知一次寄給所有人。
 EXTERNAL_DELIVERY_STALE_AFTER = timedelta(hours=24)
 
 # 會推到員工手機的通知種類（Web Push，2026-11-05）。目前只有官網新預約；要加別的種類就加在這裡，
 # 並確認 push_visit_content 的內文不會多放個資。
 PUSH_KINDS = frozenset({"visit_request_created"})
+# 對外送出前要再看一次案件還在不在的員工通知，和「拖多久才看」：平常幾秒內就送，不多查。
+_BOOKED_KINDS = frozenset({"visit_request_created", "visit_request_confirmed", "visit_request_rescheduled"})
+_RECHECK_BOOKING_AFTER = timedelta(minutes=15)
 
 
 def _header_safe(value: str) -> str:
@@ -153,6 +164,26 @@ async def _campus_name(db: AsyncSession, campus_key: str) -> str:
 campus_display_name = _campus_name
 
 
+async def campus_phone(db: AsyncSession, campus_key: str) -> str | None:
+    """已發布的「五校介紹」裡這校的電話；沒有就 None。"""
+    profile = await content_service.published_payload(db, "campus_profile", campus_key) or {}
+    return str(profile.get("phone") or "").strip() or None
+
+
+def campus_map_url(profile: dict) -> str | None:
+    """家長 LINE 卡片「導航到園所」的網址（2026-11-25）：後台填了驗證過的地圖網址就用它，否則用地址組 Google 地圖搜尋
+    （同官網 web/app/utils/site-links.campusMapUrl）；都沒有回 None。"""
+    from urllib.parse import quote
+
+    from app.content.schemas import is_map_url
+
+    map_url = str(profile.get("map_url") or "").strip()
+    if map_url and is_map_url(map_url):
+        return map_url
+    address = str(profile.get("address") or "").strip()
+    return f"https://www.google.com/maps/search/?api=1&query={quote(address, safe='')}" if address else None
+
+
 async def _campus_active(db: AsyncSession, campus_key: str) -> bool:
     """分校是否仍開放公開預約；查不到校區列時維持原行為（當作開放）。"""
     active = (await db.execute(select(Campus.active).where(Campus.key == campus_key))).scalar_one_or_none()
@@ -191,9 +222,11 @@ def staff_line_message(
     slot: VisitSlot | None = None,
     kind: str = "visit_request_created",
     attend_buttons: bool = False,
+    party_size: int | None = None,
+    cancel_reason: str | None = None,
 ) -> dict:
     """園方群組的卡片訊息（2026-11-16 起取代原本的純文字＋網址）：同樣只帶類型、校區、家長稱呼，
-    多了參觀時段；後台連結做成「開啟案件」按鈕。"""
+    多了參觀時段；後台連結做成「開啟案件」按鈕。2026-11-25 起多帶參觀人數與取消方。"""
     return line_flex.staff_card(
         label,
         campus_name,
@@ -203,6 +236,8 @@ def staff_line_message(
         url=admin_visit_url(admin_origin, receipt_id, external_browser=True),
         kind=kind,
         attend_buttons=attend_buttons,
+        party_size=party_size,
+        cancel_reason=cancel_reason,
     )
 
 
@@ -325,6 +360,9 @@ async def _dispatch_parent_email(
     line_clients: line_parent.LineClients | None = None,
 ) -> bool:
     """家長通知：有 Email 就寄信，綁了 LINE 通知（2026-11-16）就推到家長的 LINE，兩個都有就兩個都送。
+    沒留 Email、也沒綁 LINE 的家長，這校開了通知型訊息就用電話號碼送（2026-11-25，line_pnp）。
+    綁了 LINE 但不是好友（在 LINE 裡預約時就綁定，不必先加好友）、沒留 Email、這校又開了通知型訊息的，
+    送出前查一次好友狀態，確定不是好友就改送通知型訊息（2026-12-08 審查）。
     回傳 False 代表不適用（沒有任何管道能送、太舊、已匿名化、預約成功／變更信寄出前案件已不是預約成立、
     參觀提醒寄出前場次已換、那天停課或案件已標記排除），runner 會標成 skipped、不重試。"""
     if adapter is None and line_clients is None:
@@ -342,7 +380,23 @@ async def _dispatch_parent_email(
         return False
     email_ok = adapter is not None and bool(visit_request.email)
     line_link = await _parent_line_link(db, visit_request, line_clients)
-    if not email_ok and line_link is None:
+    # 通知型訊息只給沒留 Email 的家長（有 Email 的只收信，使用者 2026-11-25 決定）。綁了 LINE 的只在
+    # 確定不是好友時才改用它（見下方送出前的好友查詢），所以這裡不看綁定、先備好。
+    pnp_account: str | None = None
+    pnp_phone_hash: str | None = None
+    if not visit_request.email and line_clients is not None:
+        pnp_phone_hash = line_api.pnp_phone_hash(visit_request.phone)
+        if pnp_phone_hash is not None:
+            pnp_account = await line_pnp.campus_account(db, line_clients.settings, visit_request.campus_key)
+        # 家長自己觸發的（送出、改資料、改期、取消）每案每日有上限，見 line_pnp.PARENT_DAILY_CAP。
+        if (
+            pnp_account is not None
+            and is_by_parent(payload)
+            and await line_pnp.parent_daily_cap_reached(db, visit_request.id, outbox_message_id)
+        ):
+            logger.info("家長 LINE 通知型訊息已達每案每日上限，這則不送：outbox=%s", outbox_message_id)
+            pnp_account = None
+    if not email_ok and line_link is None and pnp_account is None:
         return False
     # 排隊中的「預約成功／已變更」還沒寄，案件就取消了：不能再寄一封說預約成立的信，
     # 家長只該收到「已取消」。
@@ -374,8 +428,14 @@ async def _dispatch_parent_email(
         return False
     recipient_key = f"parent:{visit_request.id}"
     email_pending = email_ok and not await _already_delivered(db, outbox_message_id, "email", recipient_key)
-    line_pending = line_link is not None and not await _already_delivered(db, outbox_message_id, "line", recipient_key)
-    if not email_pending and not line_pending:
+    line_done = line_link is not None and await _already_delivered(db, outbox_message_id, "line", recipient_key)
+    pnp_done = (line_link is not None or pnp_account is not None) and await line_pnp.already_attempted(
+        db, outbox_message_id
+    )
+    # 同一則通知，推 LINE 與通知型訊息只送一種：推過 LINE 就不補通知型訊息，送過通知型訊息就不再推。
+    line_pending = line_link is not None and not line_done and not pnp_done
+    pnp_pending = pnp_account is not None and not pnp_done and not line_done
+    if not email_pending and not line_pending and not pnp_pending:
         return True
     # 改期與重新預約連結指向官網（2026-11-12 起後台可能在獨立子網域，見 Settings.parent_origin）。
     origin = public_origin.rstrip("/") if public_origin else None
@@ -402,6 +462,7 @@ async def _dispatch_parent_email(
         party_size=visit_request.party_size,
         campus_address=str(profile.get("address") or "").strip() or None,
         campus_phone=str(profile.get("phone") or "").strip() or None,
+        campus_map_url=campus_map_url(profile),
         manage_url=manage_url,
         change_deadline=change_deadline,
         change_window_passed=not change_open,
@@ -412,11 +473,27 @@ async def _dispatch_parent_email(
         day_word=_day_word(slot.slot_date) if kind == PARENT_VISIT_REMINDER and slot else None,
     )
     recipient = _header_safe(visit_request.email) if email_pending else None
+    pnp_template = line_pnp.template_for(mail) if pnp_pending else None
+    if pnp_pending and pnp_template is None:
+        # 停課內容沒有合適範本：通知型訊息不送。這則通知沒有別的管道時就是不適用（skipped）。
+        pnp_pending = False
+        if not email_pending and not line_pending:
+            return False
+    visit_request_id = visit_request.id
     # 內容組好了：放掉共享鎖再送，不握著案件列鎖等 SMTP 或 LINE。
     await db.commit()
-    # 兩個管道互不阻擋（2026-11-16 審查）：一個失敗也先把另一個送完，最後再丟出第一個錯誤讓整筆重試；
+    if line_pending and pnp_pending and line_link is not None and line_clients is not None:
+        # 兩種都能送＝綁了 LINE、沒留 Email、這校開了通知型訊息。推給不是好友的人送不到（2026-12-08 審查），
+        # 確定不是好友（profile 404）才改送通知型訊息；是好友或查不到（逾時、LINE 出錯）照舊推 LINE。
+        line_client = line_clients.get(line_link.account_key)
+        assert line_client is not None  # _parent_line_link 已確認帳號有設
+        if await line_client.is_friend(line_link.line_user_id) is False:
+            line_pending = False
+        else:
+            pnp_pending = False
+    # 兩個管道互不阻擋（2026-11-16 審查）：一個失敗也先把另一個送完，最後再丟一個錯誤讓整筆重試（有暫時性的就丟它，most_retryable）；
     # 送成的那個已記 delivery，重試只補沒送成的。
-    failure: Exception | None = None
+    failures: list[Exception] = []
     if recipient is not None:
         subject, body = build_parent_email(mail)
         try:
@@ -429,7 +506,7 @@ async def _dispatch_parent_email(
                 idempotency_key=outbox_idempotency_key(outbox_message_id, recipient),
             )
         except Exception as exc:  # noqa: BLE001 —— 先記下，LINE 送完再丟
-            failure = exc
+            failures.append(exc)
         else:
             _record_delivery(db, outbox_message_id, "email", recipient_key)
             await db.commit()
@@ -437,21 +514,96 @@ async def _dispatch_parent_email(
         client = line_clients.get(line_link.account_key)
         assert client is not None  # _parent_line_link 已確認帳號有設
         try:
+            # 參觀提醒（不是停課內容時）多一顆「會準時到」（2026-11-25）。
+            attend = (
+                line_parent_actions.attendance_data(visit_request.id)
+                if kind == PARENT_VISIT_REMINDER and not closed
+                else None
+            )
             await client.push(
                 line_link.line_user_id,
-                [line_flex.parent_card(parent_notice(mail))],
+                [line_flex.parent_card(parent_notice(mail), attendance_data=attend)],
                 key=line_api.retry_key(outbox_message_id, line_link.line_user_id),
             )
         except (line_api.LinePushError, httpx.HTTPError) as exc:
             # 額度用完 429、金鑰失效 401、逾時：記下來，整筆重試時只補推 LINE。
             logger.warning("家長 LINE 推播失敗：outbox=%s error=%s", outbox_message_id, exc)
-            failure = failure or exc
+            failures.append(exc)
         else:
             _record_delivery(db, outbox_message_id, "line", recipient_key)
             await db.commit()
+    if pnp_pending and pnp_account is not None and pnp_template is not None and pnp_phone_hash is not None:
+        assert line_clients is not None
+        try:
+            await _send_pnp(
+                db,
+                line_clients,
+                account_key=pnp_account,
+                outbox_message_id=outbox_message_id,
+                visit_request_id=visit_request_id,
+                phone_hash=pnp_phone_hash,
+                template_key=pnp_template,
+                body=line_pnp.template_body(mail),
+            )
+        except line_api.PnpNotSent as exc:
+            logger.warning("家長 LINE 通知型訊息沒送出，稍後重試：outbox=%s error=%s", outbox_message_id, exc)
+            failures.append(exc)
+    failure = most_retryable(failures)
     if failure is not None:
         raise failure
     return True
+
+
+async def _send_pnp(
+    db: AsyncSession,
+    line_clients: line_parent.LineClients,
+    *,
+    account_key: str,
+    outbox_message_id: uuid.UUID,
+    visit_request_id: uuid.UUID,
+    phone_hash: str,
+    template_key: str,
+    body: dict,
+) -> None:
+    """送一則通知型訊息。通知型訊息不支援 X-Line-Retry-Key，所以先寫 line_pnp_messages 並 commit 再呼叫 LINE：
+    確定沒送出（PnpNotSent）才刪掉這列、丟出讓整筆重試；LINE 回 422（PnpRejected）記 rejected_at、不重試；
+    送出後才逾時（PnpUncertain）留著這列、不重試（重送可能讓家長收到兩則、也付兩次錢）。"""
+    client = line_clients.get(account_key)
+    assert client is not None  # line_pnp.campus_account 已確認帳號有設
+    row_id = uuid.uuid4()
+    db.add(
+        LinePnpMessage(
+            id=row_id,
+            outbox_message_id=outbox_message_id,
+            visit_request_id=visit_request_id,
+            account_key=account_key,
+            template_key=template_key,
+            attempted_at=datetime.now(timezone.utc),
+        )
+    )
+    await db.commit()
+    row = LinePnpMessage.__table__
+    try:
+        await client.pnp_templated_push(
+            phone_hash, template_key, body, delivery_tag=line_api.pnp_delivery_tag(outbox_message_id)
+        )
+    except line_api.PnpNotSent:
+        await db.execute(row.delete().where(row.c.id == row_id))
+        await db.commit()
+        raise
+    except line_api.PnpRejected:
+        # 這支電話沒有 LINE、拒收或不是台日泰門號：不重試，園方從案件頁看得到要改打電話。
+        await db.execute(row.update().where(row.c.id == row_id).values(rejected_at=datetime.now(timezone.utc)))
+        await db.commit()
+        logger.info("家長 LINE 通知型訊息：這支電話收不到（422）outbox=%s", outbox_message_id)
+        return
+    except line_api.PnpUncertain as exc:
+        logger.warning("家長 LINE 通知型訊息送出後逾時，不重送：outbox=%s error=%s", outbox_message_id, exc)
+        return
+    await db.execute(row.update().where(row.c.id == row_id).values(accepted_at=datetime.now(timezone.utc)))
+    # 記成 line 管道（收件人 pnp:<案件>），寄送紀錄頁會顯示已推 LINE。
+    _record_delivery(db, outbox_message_id, "line", f"pnp:{visit_request_id}")
+    await db.commit()
 
 
 async def _parent_line_link(
@@ -657,6 +809,8 @@ async def _dispatch_line_groups(
                     and visit_request.slot is not None
                     and kind != "visit_request_cancelled"
                 ),
+                party_size=visit_request.party_size if visit_request is not None else None,
+                cancel_reason=visit_request.cancel_reason if visit_request is not None else None,
             )
             same_day = kind in MENTION_ALL_KINDS and slot is not None and slot.slot_date == today_local()
         messages = [card]
@@ -690,6 +844,7 @@ async def dispatch_outbox_message(
     payload: dict,
     adapter: EmailAdapter | None,
     created_at: datetime | None = None,
+    queued_at: datetime | None = None,
     line: line_api.LineMessagingClient | None = None,
     admin_origin: str | None = None,
     access_secret: str | None = None,
@@ -712,7 +867,7 @@ async def dispatch_outbox_message(
     則站內通知、且已收到信的人重複收信。
 
     `created_at` 是判斷「太舊不再推播寄信」的基準，人工重新排入的訊息由呼叫端
-    傳重新排入的時間。定期工作產生的提醒在這裡先重新判斷是否仍然成立（改期、
+    傳重新排入的時間；`queued_at` 是最初排入的時間，人工重新排入也不變。定期工作產生的提醒在這裡先重新判斷是否仍然成立（改期、
     取消、已處理），不成立就什麼都不送並回傳 False，其他情況回傳 True。"""
     if kind == PARENT_EMAIL_CHANGED:
         return await _dispatch_email_changed_notice(
@@ -754,6 +909,16 @@ async def dispatch_outbox_message(
     if created_at is not None and datetime.now(timezone.utc) - created_at > EXTERNAL_DELIVERY_STALE_AFTER:
         return True
 
+    # 拖了很久才送的「新預約／已確認／已改期」：案件這段時間可能已經取消或參觀過，再推一則會排在「已取消」後面、
+    # 看起來像又有一筆（2026-12-22，重試拉長到約 10 小時後才會遇到）。站內通知照留。
+    if (
+        kind in _BOOKED_KINDS
+        and queued_at is not None
+        and datetime.now(timezone.utc) - queued_at > _RECHECK_BOOKING_AFTER
+        and not await _still_upcoming(db, payload)
+    ):
+        return True
+
     if push is not None and kind in PUSH_KINDS and push.settings.web_push_enabled:
         await _dispatch_push(
             db, push, outbox_message_id=outbox_message_id, campus_key=campus_key, kind=kind, payload=payload
@@ -772,8 +937,9 @@ async def dispatch_outbox_message(
             admin_origin=admin_origin,
         )
 
+    email_error: Exception | None = None
     if adapter is not None:
-        await _send_pending_emails(
+        email_error = await _send_pending_emails(
             db,
             adapter,
             outbox_message_id=outbox_message_id,
@@ -782,9 +948,19 @@ async def dispatch_outbox_message(
             payload=payload,
             admin_origin=admin_origin,
         )
-    if line_error is not None:
-        raise line_error
+    error = most_retryable([line_error, email_error])
+    if error is not None:
+        raise error
     return True
+
+
+async def _still_upcoming(db: AsyncSession, payload: dict) -> bool:
+    visit_request = await _load_visit_request(db, payload.get("receipt_id"))
+    if visit_request is None:
+        return True  # 查不到案件的舊格式通知照原本送
+    slot = visit_request.slot
+    started = slot is not None and slot_start_utc(slot.slot_date, slot.start_time) <= datetime.now(timezone.utc)
+    return visit_request.status == VisitRequestStatus.CONFIRMED.value and not started
 
 
 async def _send_pending_emails(
@@ -796,14 +972,16 @@ async def _send_pending_emails(
     label: str,
     payload: dict,
     admin_origin: str | None,
-) -> None:
+) -> Exception | None:
+    """寄給這校每一位收件人，回傳要回報的那個失敗（沒有就 None）。一位被拒收或逾時不擋其他人（2026-12-22）：
+    原本照 Email 排序逐個寄、一失敗就中斷，重試又從同一位開始，排在後面的人到放棄為止都收不到。"""
     recipients = await get_notification_recipients(db, campus_key)
     pending = [
         user for user in recipients
         if not await _already_delivered(db, outbox_message_id, "email", user.email)
     ]
     if not pending:
-        return
+        return None
     subject, body = await email_content(
         db,
         label=label,
@@ -811,18 +989,31 @@ async def _send_pending_emails(
         receipt_id=payload.get("receipt_id"),
         admin_origin=admin_origin,
     )
-    for user in pending:
+    errors: list[Exception] = []
+    for user_id, email in [(user.id, user.email) for user in pending]:
         # SMTP 是阻塞 I/O（連線逾時 20 秒）。定期工作跑在 API 的 event loop
         # 上，直接呼叫會讓這段期間所有請求一起卡住。
-        await asyncio.to_thread(
-            send_email,
-            adapter,
-            to=_header_safe(user.email),
-            subject=_header_safe(subject),
-            body=body,
-            idempotency_key=outbox_idempotency_key(outbox_message_id, user.email),
-        )
+        try:
+            await asyncio.to_thread(
+                send_email,
+                adapter,
+                to=_header_safe(email),
+                subject=_header_safe(subject),
+                body=body,
+                idempotency_key=outbox_idempotency_key(outbox_message_id, email),
+            )
+        except Exception as exc:  # noqa: BLE001 —— 寄信伺服器的例外種類很多，任何一種都只算這一位失敗
+            logger.warning(
+                "通知信寄給一位收件人失敗，仍繼續其他人：outbox=%s user=%s error=%s",
+                outbox_message_id, user_id, type(exc).__name__,
+            )
+            errors.append(exc)
+            # 連兩位都逾時多半是伺服器整個沒回應：不必讓其他人也各等 20 秒，下一輪再試。
+            if len([error for error in errors if isinstance(error, (TimeoutError, httpx.TimeoutException))]) >= 2:
+                break
+            continue
         # 寄成功才記，而且立刻 commit——信已經寄出去了，這個事實不能被
         # 後面其他收件人的失敗回滾掉，否則這個人下一輪會再收一封。
-        _record_delivery(db, outbox_message_id, "email", user.email)
+        _record_delivery(db, outbox_message_id, "email", email)
         await db.commit()
+    return most_retryable(errors)

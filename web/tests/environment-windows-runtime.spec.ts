@@ -123,4 +123,49 @@ describe('環境頁捲動模組執行時', () => {
     instance!.replay(root)
     expect(frames.size).toBe(0)
   })
+
+  // 2026-12-22：腳本晚到（慢網路）、訪客已經往下捲時，加上釘住的高度會把正在看的章節推走 945–1695px（正式站實測）。
+  // 釘住後 .renv-hearts 往下移 945px，模擬首屏多出來的高度。
+  function startScrolled(navigationType?: string, sectionTop = -100) {
+    instance!.destroy()
+    const grown = 945
+    const base = vi.mocked(Element.prototype.getBoundingClientRect).getMockImplementation()!
+    vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(function (this: Element) {
+      const rect = base.call(this)
+      if (!this.classList.contains('renv-hearts') || !document.documentElement.classList.contains('renv-pin')) return rect
+      return { ...rect, y: rect.y + grown, top: rect.top + grown, bottom: rect.bottom + grown }
+    })
+    vi.spyOn(performance, 'getEntriesByType').mockReturnValue((navigationType ? [{ type: navigationType }] : []) as unknown as PerformanceEntryList)
+    const scrollBy = vi.fn()
+    vi.stubGlobal('scrollBy', scrollBy)
+    root.querySelector('.renv-stops-sec')!.remove() // 只留首屏與五顆心，錨點一定是五顆心那一章
+    y = 3000 - sectionTop // .renv-hearts 在 3000（判斷線在真頁面是 scroll-padding-top，happy-dom 沒有樣式、是 0）
+    instance = createEnvironmentWindows(root)
+    return { scrollBy, grown }
+  }
+
+  it('一般進站、腳本晚到而訪客已經往下捲：加上釘住的高度後把正在看的章節放回原位', () => {
+    const { scrollBy, grown } = startScrolled('navigate')
+    expect(scrollBy).toHaveBeenCalledTimes(1)
+    expect(scrollBy).toHaveBeenCalledWith({ top: grown, behavior: 'instant' })
+  })
+
+  // 0.4：WebKit 整數捲動的小數誤差（2026-11-20 #meals 被推走 751px）；120：剛捲進下一章，上一塊只剩一條邊。
+  it.each([0.4, 120])('章節頂端還在頁首線下面 %spx：畫面大半是這一章，一樣放回原位', (sectionTop) => {
+    const { scrollBy, grown } = startScrolled('navigate', sectionTop)
+    expect(scrollBy).toHaveBeenCalledWith({ top: grown, behavior: 'instant' })
+  })
+
+  it.each(['reload', 'back_forward'])('%s 的位置交給 Router 還原，這裡不補', (type) => {
+    expect(startScrolled(type).scrollBy).not.toHaveBeenCalled()
+  })
+
+  it('還在首屏時不補位置', () => {
+    instance!.destroy()
+    const scrollBy = vi.fn()
+    vi.stubGlobal('scrollBy', scrollBy)
+    y = 0
+    instance = createEnvironmentWindows(root)
+    expect(scrollBy).not.toHaveBeenCalled()
+  })
 })

@@ -224,7 +224,8 @@ def test_workflow_is_scheduled_read_only_and_pinned():
     assert re.search(r"permissions:\n  contents: read", workflow)
     assert re.search(r"concurrency:\n  group: uptime\n  cancel-in-progress: false", workflow)
     assert "timeout-minutes: 5" in workflow
-    assert "actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4" in workflow
+    # 只驗「用完整 SHA 釘版、後面註明版本」：SHA 本身由 Dependabot 更新，寫死會讓升版的 PR 必紅。
+    assert re.search(r"actions/checkout@[0-9a-f]{40} # v\d", workflow)
     assert "sparse-checkout: deploy/uptime_check.py" in workflow
     assert "vars.UPTIME_BASE_URL || 'https://www.ivykidschool.com'" in workflow
     assert 'python3 deploy/uptime_check.py "$UPTIME_BASE_URL"' in workflow

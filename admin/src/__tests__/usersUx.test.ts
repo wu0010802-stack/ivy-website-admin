@@ -107,13 +107,13 @@ describe('解除別人的 Google／LINE 綁定並登出（2026-09-29）', () => 
     expect(clearLoginItems(wrapper)).toHaveLength(2)
     await button(wrapper, '重設密碼').trigger('click')
     await flushPromises()
-    expect(wrapper.get('[data-test="reset-direct-hint"]').text()).toContain('Google／LINE 綁定也會解除')
+    expect(wrapper.get('[data-test="reset-direct-hint"]').text()).toContain('也會解除 Google／LINE 綁定')
     await button(wrapper, '產生密碼').trigger('click')
     const dialog = wrapper.findAllComponents({ name: 'ElDialog' }).find(item => item.props('modelValue'))!
     await dialog.findAll('button').find(item => item.text() === '重設密碼')!.trigger('click')
     await flushPromises()
     expect(post).toHaveBeenCalledWith('/admin/users/other/password', expect.objectContaining({ password: expect.any(String) }))
-    expect(wrapper.get('[data-test="reset-password"]').text()).toContain('Google／LINE 綁定也已解除')
+    expect(wrapper.get('[data-test="reset-password"]').text()).toContain('也已解除 Google／LINE 綁定')
     // 後端回 204、沒有帳號資料：該列自己改成沒有綁定，「解除綁定並登出」跟著消失。
     expect(clearLoginItems(wrapper)).toHaveLength(0)
   })
@@ -140,6 +140,68 @@ describe('解除別人的 Google／LINE 綁定並登出（2026-09-29）', () => 
     const wrapper = await setup()
     expect(clearLoginItems(wrapper)).toHaveLength(0)
     expect(button(wrapper, '重設密碼')).toBeUndefined()
+  })
+})
+
+// 2026-12-08 審查：後端「解除綁定並登出」與重設密碼本來就會清掉 Passkey（service.clear_external_logins），
+// 使用者頁卻只看 Google／LINE：只登記了 Passkey 的人沒有這個選項、重設前也不說會清掉。
+describe('Passkey 也算快速登入（2026-12-08）', () => {
+  const passkeyOnly = () => testUser('campus_admin', { id: 'pk', email: 'pk@ivy.example', campus_keys: ['yihua'], passkey_count: 2 })
+
+  it('只登記 Passkey 的人：快速登入欄寫 Passkey，「更多」有解除並登出，確認框說要重新登記', async () => {
+    const me = testUser('super_admin', { id: 'local-test', email: 'test@example.invalid' })
+    const target = passkeyOnly()
+    vi.spyOn(api, 'get').mockResolvedValue([me, target])
+    const post = vi.spyOn(api, 'post').mockResolvedValue({ ...target, passkey_count: 0 })
+    const confirm = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as never)
+    const success = vi.spyOn(ElMessage, 'success')
+    const wrapper = await setup()
+    expect(wrapper.find('.login-links').text()).toBe('Passkey')
+    expect(clearLoginItems(wrapper)).toHaveLength(2)
+    const actions = wrapper.findAllComponents(UserActions).find(item => item.props('user').id === 'pk')!
+    actions.findComponent({ name: 'ElDropdown' }).vm.$emit('command', 'clearLogins')
+    await flushPromises()
+    const [message] = confirm.mock.calls[0]!
+    expect(String(message)).toContain('的 Passkey，並登出')
+    expect(String(message)).toContain('重新登記 Passkey')
+    expect(String(message)).not.toContain('Google')
+    expect(post).toHaveBeenCalledWith('/admin/users/pk/clear-external-logins')
+    expect(String(success.mock.calls[0]![0])).toContain('已解除 pk@ivy.example 的 Passkey')
+    expect(clearLoginItems(wrapper)).toHaveLength(0)
+  })
+
+  it('Google／LINE 與 Passkey 都有：確認框兩種都說', async () => {
+    const me = testUser('super_admin', { id: 'local-test', email: 'test@example.invalid' })
+    const both = testUser('campus_admin', { id: 'both', email: 'both@ivy.example', campus_keys: ['yihua'], line_linked: true, passkey_count: 1 })
+    vi.spyOn(api, 'get').mockResolvedValue([me, both])
+    vi.spyOn(api, 'post').mockResolvedValue({ ...both, line_linked: false, passkey_count: 0 })
+    const confirm = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as never)
+    const wrapper = await setup()
+    expect(wrapper.find('.login-links').text()).toBe('LINE・Passkey')
+    const actions = wrapper.findAllComponents(UserActions).find(item => item.props('user').id === 'both')!
+    actions.findComponent({ name: 'ElDropdown' }).vm.$emit('command', 'clearLogins')
+    await flushPromises()
+    const [message] = confirm.mock.calls[0]!
+    expect(String(message)).toContain('Google／LINE 綁定與 Passkey')
+    expect(String(message)).toContain('Google 與 LINE 都要本人')
+    expect(String(message)).toContain('Passkey 也要')
+  })
+
+  it('重設密碼前說明會清掉 Passkey，重設後該列不再有 Passkey', async () => {
+    const me = testUser('super_admin', { id: 'local-test', email: 'test@example.invalid' })
+    vi.spyOn(api, 'get').mockResolvedValue([me, passkeyOnly()])
+    vi.spyOn(api, 'post').mockResolvedValue(undefined as never)
+    const wrapper = await setup()
+    await button(wrapper, '重設密碼').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-test="reset-direct-hint"]').text()).toContain('也會解除 Passkey')
+    await button(wrapper, '產生密碼').trigger('click')
+    const dialog = wrapper.findAllComponents({ name: 'ElDialog' }).find(item => item.props('modelValue'))!
+    await dialog.findAll('button').find(item => item.text() === '重設密碼')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-test="reset-password"]').text()).toContain('也已解除 Passkey')
+    expect(clearLoginItems(wrapper)).toHaveLength(0)
+    expect(wrapper.find('.login-links').exists()).toBe(false)
   })
 })
 

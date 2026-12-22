@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.config import Settings
-from app.facebook.sync import PageSyncResult, sync_pages
+from app.facebook.sync import PageSyncResult, access_expiries, sync_pages
 
 logger = logging.getLogger("app.facebook.loop")
 
@@ -35,6 +35,9 @@ class FacebookSyncLoop:
         self.first_delay_seconds = first_delay_seconds
         self.last_results: list[PageSyncResult] = []
         self.last_run_at: datetime | None = None
+        # 校區 → 粉專授權到期時間（None＝不會到期，沒有這個校區＝查不到）；系統狀態頁讀它
+        # （operations/system_status.py social_items）。只在記憶體，重啟後第一輪就補回。
+        self.access_expires: dict[str, datetime | None] = {}
         self._stopping = asyncio.Event()
         self._task: asyncio.Task | None = None
 
@@ -57,6 +60,8 @@ class FacebookSyncLoop:
 
     async def run_once(self) -> list[PageSyncResult]:
         self.last_results = await sync_pages(self._session_factory, self._settings)
+        # 這一輪沒查到的校區留著上次查到的日期。
+        self.access_expires |= await access_expiries(self._settings)
         self.last_run_at = datetime.now(timezone.utc)
         return self.last_results
 

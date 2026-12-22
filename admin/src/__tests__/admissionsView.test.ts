@@ -29,8 +29,8 @@ describe('側欄與路由', () => {
     expect(visits.indexOf('admissions')).toBe(visits.indexOf('visit-calendar') + 1)
     const item = navItem('admissions')!
     expect(item).toMatchObject({ path: '/admissions', title: '招生入學', icon: 'PieChart' })
-    for (const role of ['super_admin', 'campus_admin', 'reception']) expect(canSeeNavItem(item, { role })).toBe(true)
-    for (const role of ['editor', 'readonly']) expect(canSeeNavItem(item, { role })).toBe(false)
+    for (const role of ['super_admin', 'campus_admin', 'reception'] as const) expect(canSeeNavItem(item, testUser(role))).toBe(true)
+    for (const role of ['editor', 'readonly'] as const) expect(canSeeNavItem(item, testUser(role))).toBe(false)
     const children = routes.find((route) => route.path === '/')!.children!
     expect(children.find((route) => route.name === 'admissions')).toMatchObject({ path: 'admissions', meta: { title: '招生入學' } })
   })
@@ -285,7 +285,8 @@ describe('頁首篩選的作用範圍與手機摘要', () => {
     mockGet(routesOn)
     const { wrapper } = await mountWith(AdmissionsView, { path: '/admissions?campus=yihua&sy=114&sem=2&tab=records' })
     const selects = ['入學學年', '入學學期'].map((label) => wrapper.findAllComponents({ name: 'ElSelect' }).find((item) => item.props('ariaLabel') === label)!)
-    expect(selects.map((item) => item.props('disabled'))).toEqual([false, false])
+    // 2026-11-20 起篩選列沒有停用的狀態（招生統計改成不適用就不出現）：兩個下拉都在、都能用。
+    expect(selects.map((item) => Boolean(item.props('disabled')))).toEqual([false, false])
     expect(wrapper.find('.admissions__scope-note').exists()).toBe(false)
   })
 })

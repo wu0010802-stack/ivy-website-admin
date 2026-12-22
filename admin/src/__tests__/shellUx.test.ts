@@ -11,7 +11,7 @@ import LoginView from '../views/LoginView.vue'
 import AccountView from '../views/AccountView.vue'
 import NotFoundView from '../views/NotFoundView.vue'
 import { authGuard, reloadAfterChunkError, routes } from '../router'
-import { landingPath, NAV_GROUPS, safeRedirectPath, SEARCH_ONLY_GROUP } from '../router/nav'
+import { landingPath, NAV_GROUPS, safeRedirectPath, SEARCH_ONLY_GROUPS } from '../router/nav'
 import { useUnsavedChanges } from '../composables/useUnsavedChanges'
 import { useAuthStore } from '../stores/auth'
 import { api, ApiError, setUnauthorizedHandler } from '../api/client'
@@ -102,6 +102,44 @@ describe('頁首「查看官網」（shell-1）', () => {
   })
 })
 
+// ------------------------------------------------------------- 使用小技巧
+describe('頁首「使用小技巧」（2026-11-20 從側欄搬來）', () => {
+  async function layoutAt(path: string) {
+    vi.spyOn(api, 'get').mockResolvedValue({} as never)
+    const pinia = createPinia()
+    useAuthStore(pinia).user = user('reception')
+    const router = createRouter({ history: createMemoryHistory(), routes: [
+      { path: '/', component: AdminLayout, children: [{ path: ':rest(.*)*', component: { render: () => h('div') } }] },
+      { path: '/login', name: 'login', component: { render: () => h('div') } },
+    ] })
+    await router.push(path)
+    await router.isReady()
+    const wrapper = mount(RouterView, { global: { plugins: [pinia, router, ElementPlus] } })
+    wrappers.push(wrapper)
+    await flushPromises()
+    return { wrapper, router }
+  }
+
+  it('排在「查看官網」左邊，從參觀案件點直接打開參觀案件那一類', async () => {
+    const { wrapper } = await layoutAt('/visit-requests')
+    const links = wrapper.findAll('header.top a')
+    const tips = wrapper.get('a.top__tips')
+    expect(links.indexOf(links.find(link => link.classes('top__tips'))!)).toBe(links.findIndex(link => link.classes('top__site')) - 1)
+    expect(tips.text()).toBe('使用小技巧')
+    expect(tips.attributes('href')).toBe('/tips?section=visits')
+    expect(tips.attributes('target')).toBeUndefined()
+    // 側欄裡沒有了（櫃台的側欄原本最後一項就是它）
+    expect(wrapper.find('.sidebar__nav a[href="/tips"]').exists()).toBe(false)
+  })
+
+  it('對不到分類的頁面打開全部；在小技巧頁上標成目前位置', async () => {
+    const dashboard = await layoutAt('/')
+    expect(dashboard.wrapper.get('a.top__tips').attributes('href')).toBe('/tips')
+    const tipsPage = await layoutAt('/tips?section=visits')
+    expect(tipsPage.wrapper.get('a.top__tips').attributes('aria-current')).toBe('page')
+  })
+})
+
 // --------------------------------------------------------------- 找不到頁面
 describe('網址不存在時（shell-3）', () => {
   it('留在後台外框裡顯示找不到頁面，不是整頁空白', async () => {
@@ -139,10 +177,10 @@ describe('網址不存在時（shell-3）', () => {
     // 是連結不是按鈕：可以中鍵開新分頁，報讀器念「連結」。
     const home = wrapper.get('[data-test="not-found-home"]')
     expect(home.element.tagName).toBe('A')
-    expect(home.attributes('href')).toBe(landingPath('editor'))
+    expect(home.attributes('href')).toBe(landingPath(user('editor')))
     await home.trigger('click')
     await flushPromises()
-    expect(router.currentRoute.value.path).toBe(landingPath('editor'))
+    expect(router.currentRoute.value.path).toBe(landingPath(user('editor')))
   })
 })
 
@@ -152,7 +190,7 @@ describe('沒有權限的深連結（shell-4）', () => {
     const { router } = appRouter(user('editor'))
     vi.spyOn(api, 'get').mockResolvedValue({} as never)
     await router.push('/')
-    expect(router.currentRoute.value.path).toBe(landingPath('editor'))
+    expect(router.currentRoute.value.path).toBe(landingPath(user('editor')))
     expect(router.currentRoute.value.query.denied).toBeUndefined()
   })
 
@@ -161,7 +199,7 @@ describe('沒有權限的深連結（shell-4）', () => {
     const warning = vi.spyOn(ElMessage, 'warning')
     const { pinia, router } = appRouter(user('editor'))
     await router.push('/visit-requests/abc')
-    expect(router.currentRoute.value.path).toBe(landingPath('editor'))
+    expect(router.currentRoute.value.path).toBe(landingPath(user('editor')))
     expect(router.currentRoute.value.query.denied).toBe('visit-detail')
 
     const wrapper = mount(RouterView, { global: { plugins: [pinia, router, ElementPlus] } })
@@ -170,7 +208,7 @@ describe('沒有權限的深連結（shell-4）', () => {
     expect(warning).toHaveBeenCalledTimes(1)
     expect(warning.mock.calls[0]?.[0]).toMatchObject({ message: expect.stringContaining('「案件明細」的權限') })
     expect(router.currentRoute.value.query.denied).toBeUndefined()
-    expect(router.currentRoute.value.path).toBe(landingPath('editor'))
+    expect(router.currentRoute.value.path).toBe(landingPath(user('editor')))
   })
 
   it('校區管理者開 /users 也會說明', async () => {
@@ -227,7 +265,7 @@ describe('頁面點進去才下載（shell-9／cc-8）', () => {
     const wrapper = mount(AdminSidebar, { global: { plugins: [pinia, router, ElementPlus] } })
     wrappers.push(wrapper)
     const links = wrapper.findAll('.sidebar__link')
-    expect(links).toHaveLength(NAV_GROUPS.flatMap(group => group.items).length)
+    expect(links).toHaveLength(NAV_GROUPS.flatMap(group => group.items).filter(item => !item.searchOnly).length)
     expect(links.every(link => link.find('.el-icon svg').exists())).toBe(true)
   })
 })
@@ -269,8 +307,8 @@ describe('被導回登入頁時說明原因（shell-2c）', () => {
     vi.spyOn(api, 'get').mockResolvedValue({ google: false, line: false })
     const { wrapper } = await mountLogin(`/login?redirect=%2Fmedia&reason=${reason}`)
     expect(wrapper.get('[data-test="login-reason"]').text()).toContain(text)
-    expect(wrapper.find(`.el-alert--${type}`).exists()).toBe(true)
-    expect(wrapper.find('.el-alert--error').exists()).toBe(false)
+    expect(wrapper.get('[data-test="login-reason"]').attributes('data-kind')).toBe(type)
+    expect(wrapper.find('[data-kind="error"]').exists()).toBe(false)
   })
 
   it('不認得的 reason 不顯示', async () => {
@@ -452,7 +490,7 @@ describe('登入頁（shell-10／shell-11／jr-login-back）', () => {
 
     const plain = appRouter()
     await plain.router.push('/login')
-    expect(plain.router.currentRoute.value.path).toBe(landingPath('super_admin'))
+    expect(plain.router.currentRoute.value.path).toBe(landingPath(user('super_admin')))
   })
 
   it('session 已失效時照常顯示登入頁，不會因為 /auth/me 回 401 繞圈', async () => {
@@ -572,10 +610,19 @@ describe('側欄搜尋比對員工自己的說法（v-shell-07／shell-8）', ()
     // 「密碼」跟我的帳號的關鍵字完全相同，排在「使用者」（重設密碼）前面。
     expect(await admin.search('密碼')).toEqual(['我的帳號', '使用者'])
     expect(admin.wrapper.find('.sidebar__nav a[href="/account"] .el-icon svg').exists()).toBe(true)
-    expect(SEARCH_ONLY_GROUP.items.map(item => item.path)).toEqual(['/account'])
+    expect(SEARCH_ONLY_GROUPS.flatMap(group => group.items.map(item => item.path))).toEqual(['/account', '/tips'])
     const reception = await sidebar('reception')
     expect(await reception.search('密碼')).toEqual(['我的帳號'])
     expect(await reception.search('預約')).toEqual(['參觀案件', '參觀場次'])
+  })
+
+  it('聯絡片語不在側欄（入口在參觀案件頁）；總管理者搜「片語」找得到，櫃台找不到', async () => {
+    const admin = await sidebar('super_admin')
+    expect(admin.wrapper.find('.sidebar__nav a[href="/contact-phrases"]').exists()).toBe(false)
+    expect(await admin.search('片語')).toEqual(['聯絡片語'])
+    expect(admin.wrapper.find('.sidebar__nav a[href="/contact-phrases"]').exists()).toBe(true)
+    const reception = await sidebar('reception')
+    expect(await reception.search('片語')).toEqual([])
   })
 
   it('按 Enter 前往第一筆結果，選字中的 Enter 不算', async () => {

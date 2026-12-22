@@ -9,6 +9,7 @@ import { api, ApiError } from '../api/client'
 import type { LineSettingsOut } from '../api/types'
 import { useAuthStore } from '../stores/auth'
 import { canSeeNavItem, navItem } from '../router/nav'
+import { TIPS, isGuide } from '../tips/tips'
 import { testUser } from './fixtures'
 
 const GROUP = `C${'a'.repeat(32)}`
@@ -57,8 +58,8 @@ function testButtons(wrapper: VueWrapper) {
 describe('LINE 通知設定頁', () => {
   it('只有總管理者看得到', () => {
     const item = navItem('line-notifications')!
-    expect(canSeeNavItem(item, { role: 'super_admin' })).toBe(true)
-    expect(canSeeNavItem(item, { role: 'campus_admin' })).toBe(false)
+    expect(canSeeNavItem(item, testUser('super_admin'))).toBe(true)
+    expect(canSeeNavItem(item, testUser('campus_admin'))).toBe(false)
   })
 
   it('顯示 webhook 網址、群組狀態，未命名的多人聊天室用 ID 末碼辨認', async () => {
@@ -68,6 +69,16 @@ describe('LINE 通知設定頁', () => {
     expect(wrapper.text()).toContain('義華校務群（群組）')
     expect(wrapper.text()).toContain(`未命名多人聊天室（…${ROOM.slice(-6)}）`)
     expect(wrapper.text()).toMatch(/已離開/)
+  })
+
+  it('設定步驟下面有圖文教學的連結，連到使用小技巧裡真的有的那一條', async () => {
+    const wrapper = await setup()
+    const link = wrapper.get('[data-test="line-guide-link"]')
+    expect(link.text()).toContain('看圖文教學')
+    expect(link.attributes('href')).toBe('/tips#tip-line-group-setup')
+    const guide = TIPS.find(tip => tip.id === 'line-group-setup')
+    expect(guide?.section).toBe('system')
+    expect(guide && isGuide(guide)).toBe(true)
   })
 
   it('沒有指定群組的校區不能送測試訊息', async () => {

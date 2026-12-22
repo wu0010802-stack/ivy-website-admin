@@ -5,7 +5,7 @@ import type { ContactPhrasesOut } from '../api/types'
 import { notifyWarning } from './notify'
 import { usePermissions } from './usePermissions'
 
-// 聯絡片語（2026-10-12 規格 4.2）：總管理者在「系統 → 聯絡片語」維護的全站一份清單，
+// 聯絡片語（2026-10-12 規格 4.2）：總管理者在「參觀案件 → 聯絡片語」維護的全站一份清單，
 // 案件時間線與招生「記錄聯絡」的輸入框上方以一列按鈕顯示，點一下帶入。
 // 讀取失敗、沒有片語、沒有讀取權限時都只是不顯示這一列，不擋輸入。
 

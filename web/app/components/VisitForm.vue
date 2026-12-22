@@ -12,10 +12,12 @@ import { shortDateLabel, slotCountsByDate } from '~/utils/visit-month'
 import { visitResultCopy, visitResultKind } from '~/utils/visit-result'
 import { ctaEntryOf, reportBookingActionClick } from '~/utils/cta-analytics'
 import { reportBookingLead } from '~/utils/third-party-analytics'
+import { SLOTS_AVAILABLE } from '#shared/engagement'
 import { BOOKED_ACTION, FORM_ACTIONS, trackEngagementAction } from '~/utils/engagement'
 import { newIdempotencyKey, restoredIdempotencyKey } from '~/utils/idempotency-key'
 import { formPrivacyEntry } from '~/utils/privacy-policy'
-import { loadTurnstile, serverMessage, type TurnstileApi } from '~/utils/turnstile'
+import { getLiffIdToken, liffAlignedPath, loadLiff, type LineNotifyInit } from '~/utils/line-liff'
+import { loadTurnstile, resetTurnstileLoader, serverMessage, TURNSTILE_SLOW_MS, type TurnstileApi } from '~/utils/turnstile'
 
 // 預約頁首圖已經自己包了 <picture>（橫拿手機換成 1×1 透明圖），所以不用 <ResponsivePicture>：
 // AVIF 的 <source> 排在橫拿手機那個 media source 之後、<img> 之前，橫拿手機仍先命中透明圖。avifSrcset 不是 <img> 的屬性，要先拆出來。
@@ -82,12 +84,18 @@ const privacyEntry = computed(() => formPrivacyEntry(Boolean(props.policyPath), 
 const turnstileSiteKey = computed(() => bookingConfig.value?.turnstile_site_key ?? null)
 const turnstileRef = ref<HTMLElement | null>(null)
 const turnstileToken = ref('')
-const turnstileLoadError = ref('')
+// 驗證元件目前的狀態：載入中（或已顯示、等家長通過）、腳本載入失敗（或太久沒回應）、元件回報驗證失敗。
+const turnstileState = ref<'waiting' | 'load-failed' | 'check-failed'>('waiting')
+// 按了送出卻被機器人驗證擋下時的說明；下次按送出、換校區就清掉。
+const turnstileBlocked = ref('')
+// 每被擋一次加一，當說明那一段的 key：文字相同時也換成新的一段，讀屏才會再念一次。
+const turnstileBlocks = ref(0)
+const turnstileBoxRef = ref<HTMLElement | null>(null)
 let turnstileApi: TurnstileApi | null = null
 let turnstileWidgetId: string | null = null
 let turnstileHost: HTMLElement | null = null
-// 正在載入腳本、準備渲染的容器：onMounted 與 watch 可能同時觸發，不能渲染兩次。
-let turnstileMounting: HTMLElement | null = null
+// 這一次載入與渲染：onMounted 與 watch 可能同時觸發、按「重新載入驗證」時上一次可能還沒結束，都只能渲染一次。
+let turnstileMounting: { host: HTMLElement } | null = null
 let turnstileActive = false
 
 function removeTurnstile() {
@@ -102,30 +110,33 @@ async function mountTurnstile() {
   const host = turnstileRef.value
   const sitekey = turnstileSiteKey.value
   if (!turnstileActive || !host || !sitekey) { removeTurnstile(); return }
-  if (turnstileHost === host || turnstileMounting === host) return
+  if (turnstileHost === host || turnstileMounting?.host === host) return
   removeTurnstile()
-  turnstileMounting = host
-  turnstileLoadError.value = ''
+  const mounting = turnstileMounting = { host }
+  turnstileState.value = 'waiting'
+  const slow = setTimeout(() => { if (turnstileMounting === mounting) turnstileState.value = 'load-failed' }, TURNSTILE_SLOW_MS)
   try {
     const api = await loadTurnstile()
     // 載入期間可能已換校、表單被收起或元件卸載。
-    if (turnstileMounting !== host || !turnstileActive || turnstileRef.value !== host || turnstileSiteKey.value !== sitekey) return
+    if (turnstileMounting !== mounting || !turnstileActive || turnstileRef.value !== host || turnstileSiteKey.value !== sitekey) return
+    turnstileState.value = 'waiting'
     turnstileApi = api
     turnstileWidgetId = api.render(host, {
       sitekey,
       language: 'zh-tw',
       theme: 'light',
       size: 'flexible',
-      callback: (token) => { turnstileToken.value = token },
+      callback: (token) => { turnstileToken.value = token; turnstileState.value = 'waiting' },
       'expired-callback': () => { turnstileToken.value = '' },
       'timeout-callback': () => { turnstileToken.value = '' },
-      'error-callback': () => { turnstileToken.value = '' }
+      'error-callback': () => { turnstileToken.value = ''; turnstileState.value = 'check-failed' }
     }) ?? null
     turnstileHost = host
   } catch {
-    if (turnstileMounting === host) turnstileLoadError.value = '機器人驗證載入失敗，請重新整理頁面後再送出，或直接聯絡園所。'
+    if (turnstileMounting === mounting) turnstileState.value = 'load-failed'
   } finally {
-    if (turnstileMounting === host) turnstileMounting = null
+    clearTimeout(slow)
+    if (turnstileMounting === mounting) turnstileMounting = null
   }
 }
 
@@ -133,6 +144,55 @@ function resetTurnstile() {
   turnstileToken.value = ''
   if (turnstileApi && turnstileWidgetId) turnstileApi.reset(turnstileWidgetId)
 }
+
+// 驗證框下面那一行（2026-12-22）。原本寫在表單最上方、畫面跟著跳上去，驗證框卻在兩千多 px 以下（390 寬實測）；
+// 改成寫在驗證框與送出鈕之間、畫面不動。載入失敗馬上說；元件回報失敗時 Turnstile 會自己重試，等家長按送出才說。
+const turnstileNotice = computed(() => {
+  if (turnstileState.value === 'load-failed') return `機器人驗證載入失敗，請按「重新載入驗證」再試一次。${callFallback.value}`
+  if (!turnstileBlocked.value) return ''
+  if (turnstileToken.value) return '機器人驗證完成了，請再按一次「確認預約」。'
+  if (turnstileState.value === 'check-failed') return `機器人驗證沒有成功，請按「重新載入驗證」再試一次。${callFallback.value}`
+  return `${turnstileBlocked.value}${callFallback.value}`
+})
+const turnstileReloadable = computed(() => Boolean(turnstileNotice.value) && turnstileState.value !== 'waiting')
+function reloadTurnstile() {
+  removeTurnstile()
+  resetTurnstileLoader()
+  void mountTurnstile()
+  // 按鈕按下就消失：焦點留在驗證區（沒有場次時送出鈕是停用的，接不住焦點）。
+  turnstileBoxRef.value?.focus({ preventScroll: true })
+}
+async function blockOnTurnstile(message: string) {
+  turnstileBlocked.value = message
+  turnstileBlocks.value++
+  await nextTick()
+  submitButtonRef.value?.focus()
+}
+
+// 在 LINE 裡預約（2026-11-28，docs/specs/2026-11-28-line-apis-design.md §7.2）：掛載時在背景啟動 LIFF，不阻塞畫面。
+// 沒設 LIFF ID 或不是 LINE App 內的瀏覽器就什麼都不做（不載 SDK）。liff.init() 的 Promise 完成前不能改網址：
+// 這個元件唯一會改網址的是家長按「更換校區」（changeCampus），那裡會先等 liffReady（最多 3 秒）；完成後網址和路由不同
+// （LIFF 第二次轉址沒有整頁重新載入）就用 replace 對齊，並去掉 liff.* 查詢參數。
+const liffUsable = ref(false)
+let liffReady: Promise<boolean> | null = null
+const LIFF_WAIT_MS = 3000
+async function startLiff() {
+  liffReady = loadLiff(useRuntimeConfig().public.lineLiffId, navigator.userAgent)
+  liffUsable.value = await liffReady
+  if (!liffUsable.value) return
+  const target = liffAlignedPath(window.location, router.currentRoute.value)
+  if (target) await navigateTo(target, { replace: true })
+}
+// 最多等 3 秒讓 LIFF 初始化完成；回傳可不可用（沒啟動或逾時都當不可用）。
+function liffSettled(): Promise<boolean> {
+  if (!liffReady) return Promise.resolve(false)
+  return Promise.race([liffReady, new Promise<boolean>(resolve => setTimeout(resolve, LIFF_WAIT_MS, false))])
+}
+// 送單前：逾時就不帶 token（預約照常成立，只是不綁 LINE）。
+async function liffTokenForSubmit(): Promise<string | null> {
+  return (await liffSettled()) ? getLiffIdToken() : null
+}
+onMounted(() => { void startLiff() })
 
 onMounted(() => { turnstileActive = true; void mountTurnstile() })
 onBeforeUnmount(() => { turnstileActive = false; removeTurnstile() })
@@ -144,6 +204,10 @@ const availableSlots = ref<PublicVisitSlot[]>([])
 // 顯示「沒有場次」、瀏覽器卻先顯示載入中而造成節點不一致。
 const slotsPending = ref(true)
 const slotsError = ref('')
+// 各校預約去向（2026-11-18）：這一校的場次讀取成功、畫面真的顯示了「有場次」或「沒有場次」才記。
+const resolvedSlotsCampus = ref('')
+const availableSlotsPanel = ref<HTMLElement | null>(null)
+const emptySlotsPanel = ref<HTMLElement | null>(null)
 const selectedVisitDate = ref('')
 const selectedSlotId = ref('')
 const submittedSlot = ref<PublicVisitSlot | null>(null)
@@ -217,10 +281,16 @@ async function restoreDraftSlot(campusKey: string) {
 }
 onMounted(restoreDraft)
 
+// $fetch 預設沒有逾時：訊號很弱（電梯、地下室）時畫面會一直停在「正在讀取…」「正在預約…」（2026-12-22）。逾時走既有的
+// 失敗畫面，場次有「重新載入」；$fetch 對 GET 預設會自動再試一次，等待就變兩倍，所以關掉。送單的 key 不變，再按一次若前一次其實成功，伺服器回同一筆，不會約兩次。
+const SLOTS_TIMEOUT_MS = 8_000
+const SUBMIT_TIMEOUT_MS = 30_000
+
 async function loadSlots() {
   const request = ++slotRequest
   const campusKey = form.campus
   slotsError.value = ''
+  resolvedSlotsCampus.value = ''
   if (action.value.kind !== 'form' || bookingConfig.value?.mode !== 'slots') {
     availableSlots.value = []
     slotsPending.value = false
@@ -230,10 +300,13 @@ async function loadSlots() {
   today.value = taipeiDate()
   try {
     const slots = await $fetch<PublicVisitSlot[]>('/api/website/v1/public/slots', {
-      query: newBookingSlotsQuery(campusKey, today.value)
+      query: newBookingSlotsQuery(campusKey, today.value),
+      retry: 0,
+      timeout: SLOTS_TIMEOUT_MS
     })
     if (request !== slotRequest) return
     availableSlots.value = slots.filter(slot => slot.remaining > 0).sort((a, b) => `${a.slot_date} ${a.start_time}`.localeCompare(`${b.slot_date} ${b.start_time}`))
+    resolvedSlotsCampus.value = campusKey
     if (!slotDates.value.includes(selectedVisitDate.value)) selectedVisitDate.value = ''
     if (!availableSlots.value.some(slot => slot.id === selectedSlotId.value)) selectedSlotId.value = ''
     if (draftSlot) await restoreDraftSlot(campusKey)
@@ -257,7 +330,12 @@ watch(selectedVisitDate, () => { selectedSlotId.value = ''; clearFieldError('vis
 watch(selectedVisitDate, (value) => { if (value) trackEngagementAction(FORM_ACTIONS.date) })
 watch(selectedSlotId, (value) => { if (value) trackEngagementAction(FORM_ACTIONS.slot) })
 watch(() => Boolean(form.parentName || form.childName || form.phone || form.email), (started) => { if (started) trackEngagementAction(FORM_ACTIONS.contact) })
-watch(() => step.value === 2 && bookingConfig.value?.mode === 'slots' && !slotsPending.value && !slotsError.value && !availableSlots.value.length, (empty) => { if (empty) trackEngagementAction(FORM_ACTIONS.noSlots) })
+// 只有 DOM 顯示這一校已成功讀取的場次結果才計入。讀取失敗、切校中的舊回應都不算無場次。
+watch([availableSlotsPanel, emptySlotsPanel, resolvedSlotsCampus, () => props.routeCampus], ([available, empty, campus, routeCampus]) => {
+  if (!campus || campus !== routeCampus) return
+  if (available) trackEngagementAction(SLOTS_AVAILABLE, campus)
+  if (empty) trackEngagementAction(FORM_ACTIONS.noSlots, campus)
+}, { flush: 'post' })
 onBeforeUnmount(() => { slotsMounted = false; slotRequest++ })
 
 const submitted = ref(false)
@@ -270,6 +348,8 @@ const linkCopyFailed = ref(false)
 const manageUrl = computed(() => managePath.value && import.meta.client ? new URL(managePath.value, window.location.origin).href : '')
 // 用 LINE 接收通知（2026-11-16）：按下去時用修改連結裡的 token 換家長 session。
 const manageToken = computed(() => managePath.value ? new URLSearchParams(managePath.value.split('#')[1] ?? '').get('token') : null)
+// 預約當下用 LIFF 綁了 LINE（2026-11-28）：回應的 line_notify；有它時待確認的預約也顯示「已用 LINE 接收通知」。
+const lineNotifyResult = ref<LineNotifyInit | null>(null)
 const resultKind = computed(() => visitResultKind(resultStatus.value))
 const resultCopy = computed(() => visitResultCopy(resultKind.value, {
   emailEnabled: Boolean(bookingConfig.value?.parent_email_enabled),
@@ -367,9 +447,18 @@ const bookingSummary = computed(() => selectedSlot.value
   ? [shortDateLabel(selectedSlot.value.slot_date), slotTime(selectedSlot.value)]
   : [])
 // 線上 parent_email_enabled 為 false 時不會寄信：欄位說明不能承諾確認信。Email 選填（2026-11-13），兩句都以「有填的話」開頭。
-const emailHint = computed(() => bookingConfig.value?.parent_email_enabled
-  ? '有填的話，確認信與修改連結會寄到這裡。'
-  : '有填的話，園所可以用 Email 聯絡你；修改連結會顯示在預約完成頁。')
+// 這校開了 LINE 通知型訊息（2026-11-25）：沒填 Email 的家長會用手機號碼在 LINE 收到通知，送出前就要講。
+// 不保證一定收到（家長的 LINE 要綁這支號碼、沒拒收），所以寫「綁定這支號碼的 LINE」。
+const emailPnpHint = computed(() => {
+  const base = bookingConfig.value?.parent_email_enabled
+    ? '有填的話，確認信與修改連結會寄到這裡。'
+    : '有填的話，園所可以用 Email 聯絡你；修改連結會顯示在預約完成頁。'
+  return bookingConfig.value?.line_pnp_enabled
+    ? `${base}沒填的話，預約確認、提醒與修改連結會用 LINE 通知型訊息傳到綁定這支手機號碼的 LINE。`
+    : base
+})
+// 在 LINE 裡預約（2026-11-28）：這校開了 LIFF 而且 LIFF 可用，預約當下就綁 LINE，多一句說明。
+const emailHint = computed(() => bookingConfig.value?.line_liff_enabled && liffUsable.value ? `${emailPnpHint.value}預約通知也會傳到您的 LINE。` : emailPnpHint.value)
 // 這位家長會不會收到確認信：有開寄信、而且他有填 Email（選填）。沒填的人不能叫他去信裡找連結。
 const mailedToParent = computed(() => Boolean(bookingConfig.value?.parent_email_enabled && form.email))
 
@@ -384,7 +473,25 @@ async function focusStage() {
   target?.scrollIntoView({ block: 'start', behavior: 'instant' })
 }
 
+// 伺服器渲染時剛好讀不到這一校的設定（API 部署或重啟的幾十秒）：Nuxt 接手時已有錯誤就不會重抓，畫面會一直停在
+// 「暫時無法載入」。隔幾秒自己重讀，最多兩次；家長已按重新載入、換校或離開就不再試（2026-12-22）。
+const BOOKING_RETRY_DELAYS = [2_000, 6_000]
+let bookingRetryTimer: ReturnType<typeof setTimeout> | undefined
+function scheduleBookingRetry(attempt = 0) {
+  const delay = BOOKING_RETRY_DELAYS[attempt]
+  if (!bookingError.value || delay === undefined) return
+  const campusKey = form.campus
+  bookingRetryTimer = setTimeout(async () => {
+    if (!bookingError.value || bookingPending.value || form.campus !== campusKey) return
+    await refreshBookingConfig()
+    scheduleBookingRetry(attempt + 1)
+  }, delay)
+}
+onMounted(() => scheduleBookingRetry())
+onBeforeUnmount(() => clearTimeout(bookingRetryTimer))
+
 async function retryBookingConfig() {
+  clearTimeout(bookingRetryTimer)
   await refreshBookingConfig()
   await loadSlots()
   await focusStage()
@@ -396,6 +503,8 @@ async function retryBookingConfig() {
 
 async function changeCampus() {
   if (submitting.value) return
+  // liff.init() 完成前不能改網址（官方規則）；但同送單最多等 3 秒，初始化卡住時按鈕不能從此沒反應（2026-12-08 審查）。
+  await liffSettled()
   await router.push('/visit')
 }
 
@@ -415,6 +524,7 @@ function resetResult() {
   resultStatus.value = null
   receiptId.value = ''
   managePath.value = null
+  lineNotifyResult.value = null
   submittedSlot.value = null
   linkCopied.value = false
   linkCopyFailed.value = false
@@ -441,6 +551,20 @@ async function bookAgain() {
   await loadSlots()
   await focusStage()
 }
+
+// 從結果畫面按「修改或取消預約」到管理頁，改好再按上一頁：瀏覽器原樣還原離開前的畫面（bfcache），場次與「加入行事曆」
+// 都還是改之前的（2026-12-22）。收起結果，上方「您已預約…」（VisitRememberedNotice）會讀到最新的場次。
+// 只管從那顆按鈕離開的：從 LINE、行事曆回來的家長還要看結果、複製連結。
+let leftForManage = false
+function markLeftForManage() {
+  leftForManage = true
+}
+function onPageShow(event: PageTransitionEvent) {
+  if (event.persisted && leftForManage && submitted.value) void bookAgain()
+  leftForManage = false
+}
+onMounted(() => window.addEventListener('pageshow', onPageShow))
+onBeforeUnmount(() => window.removeEventListener('pageshow', onPageShow))
 
 // 手機直拿時月曆在上、場次在下：點了月曆下半的日子，場次常在畫面外（390×844 點第一列就在約 1028px）。
 // 選好日子後把第一個場次捲進畫面；已經看得到就不動（桌機兩欄並排，場次本來就在旁邊）。
@@ -503,6 +627,7 @@ async function focusError() {
 
 watch(() => form.campus, () => {
   submitError.value = null
+  turnstileBlocked.value = ''
   selectedSlotId.value = ''
   selectedVisitDate.value = ''
   fieldErrors.value = {}
@@ -514,6 +639,7 @@ async function onSubmit() {
   trackEngagementAction(FORM_ACTIONS.submit)
   submitError.value = null
   submitRetryHint.value = false
+  turnstileBlocked.value = ''
   form.parentName = form.parentName.trim()
   form.childName = form.childName.trim()
   form.email = form.email.trim()
@@ -528,8 +654,8 @@ async function onSubmit() {
     return
   }
   if (turnstileSiteKey.value && !turnstileToken.value) {
-    submitError.value = turnstileLoadError.value || '請先完成下方的機器人驗證，再確認預約。'
-    await focusError()
+    // Managed 模式多半自動通過；Cloudflare 有疑慮時會出現方框，要家長自己勾。
+    await blockOnTurnstile('機器人驗證還沒完成。上面有方框時請先勾選，打勾後再按一次「確認預約」。')
     return
   }
 
@@ -538,9 +664,13 @@ async function onSubmit() {
   saveDraft()
   // 伺服器 422 指出欄位時，等送出中的 fieldset 解除 disabled 再把焦點交給第一個出錯的欄位（比照上面的前端驗證）。
   let focusInvalidField = false
+  let botCheckRejected = false
   try {
-    const created = await $fetch<{ receipt_id: string; status: string; manage_path: string | null }>('/api/website/v1/public/visit-requests', {
+    // 送單當下才取 LIFF 的 ID token；只跟著這次送單送到自己的 API，不存、不進統計。
+    const lineIdToken = await liffTokenForSubmit()
+    const created = await $fetch<{ receipt_id: string; status: string; manage_path: string | null; line_notify?: LineNotifyInit | null }>('/api/website/v1/public/visit-requests', {
       method: 'POST',
+      timeout: SUBMIT_TIMEOUT_MS,
       headers: { 'Idempotency-Key': idempotencyKey.value },
       body: {
         campus_key: form.campus,
@@ -554,6 +684,7 @@ async function onSubmit() {
         referral_sources: form.referralSources,
         ...(form.expectedStart ? { expected_start: form.expectedStart } : {}),
         slot_id: selectedSlotId.value,
+        ...(lineIdToken ? { line_id_token: lineIdToken } : {}),
         turnstile_token: turnstileSiteKey.value ? turnstileToken.value : undefined
       }
     })
@@ -563,6 +694,7 @@ async function onSubmit() {
     resultStatus.value = created?.status ?? null
     receiptId.value = created?.receipt_id || idempotencyKey.value
     managePath.value = created?.manage_path ?? null
+    lineNotifyResult.value = created?.line_notify?.linked ? created.line_notify : null
     // 預約成立時後端發了「這台裝置記住預約」的 cookie（VisitRememberedNotice）：這次造訪再回到選校步驟就查得到。
     if (created?.status === 'confirmed' && created?.manage_path) rememberedHint.value = true
     linkCopied.value = false
@@ -606,7 +738,12 @@ async function onSubmit() {
           ? '這支電話已經預約過這個場次了，不用再送一次。要改期或取消，請用確認信裡的連結。'
           : '這支電話已經預約過這個場次了，不用再送一次。要改期或取消，請直接聯絡園所。') + callFallback.value
     } else if (code === 'BOT_CHECK_FAILED') {
-      submitError.value = serverMessage(detail, '請完成機器人驗證後再送出。')
+      if (turnstileSiteKey.value) botCheckRejected = true
+      else {
+        // 這一頁讀到的設定還沒有驗證（金鑰剛設好）：重讀設定讓驗證框出現，說明寫在上方，驗證框旁還沒有地方可寫。
+        submitError.value = serverMessage(detail, '請完成機器人驗證後再送出。')
+        await refreshBookingConfig()
+      }
     } else if (code === 'BOOKING_LIMIT') {
       // 每個網路的時段占位上限或每校每小時上限；伺服器的訊息會說是哪一種。
       submitError.value = serverMessage(detail, '目前線上預約人數較多，請稍後再試，或直接來電洽詢園所。')
@@ -649,6 +786,8 @@ async function onSubmit() {
     await nextTick()
     submitButtonRef.value?.focus()
   }
+  // 伺服器說驗證沒過也一樣：說明在驗證框旁邊，畫面不跳走。
+  if (botCheckRejected) await blockOnTurnstile('機器人驗證沒有通過。上面有方框時請先勾選，重新打勾後再按一次「確認預約」。')
 }
 
 </script>
@@ -738,13 +877,14 @@ async function onSubmit() {
                 <h2 id="visit-contact-title">歡迎與{{ selectedCampus.name }}聯絡</h2>
                 <p class="visit-status" role="status">{{ action.message || (action.href ? `透過以下方式聯絡園所，一起安排合適的參觀時間。` : '目前無法使用線上表單，請直接聯絡園所確認參觀安排。') }}</p>
                 <div class="visit-contact-actions">
-                  <a v-if="action.href && action.kind !== 'phone'" data-booking-cta class="button primary" :href="action.href" target="_blank" rel="noopener noreferrer" @click="trackContactAction"><svg v-if="action.kind === 'line'" class="icon icon-line" aria-hidden="true"><use href="#i-line" /></svg>{{ action.label }}<span class="sr-only">（另開新視窗）</span></a>
-                  <a v-else-if="action.href" data-booking-cta class="button primary" :href="action.href" @click="trackContactAction"><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg>{{ action.label }}</a>
+                  <a v-if="action.href && action.kind !== 'phone'" :data-contact-channel="action.kind" data-booking-cta class="button primary" :href="action.href" target="_blank" rel="noopener noreferrer" @click="trackContactAction"><svg v-if="action.kind === 'line'" class="icon icon-line" aria-hidden="true"><use href="#i-line" /></svg>{{ action.label }}<span class="sr-only">（另開新視窗）</span></a>
+                  <!-- 寫出校名與號碼（2026-12-22）：原本只有「致電洽詢」，看不出會撥到哪裡；下面沒有預約電話時的致電鈕一直是這樣寫。 -->
+                  <a v-else-if="action.href" data-booking-cta class="button primary" :href="action.href" @click="trackContactAction"><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg>致電{{ selectedCampus.name }}<span class="visit-call-number">{{ action.href.replace(/^tel:/, '') }}</span></a>
                   <a v-if="selectedCampus.phone && (action.kind !== 'phone' || !action.href)" class="button" :class="action.href ? 'outline' : 'primary'" :href="`tel:${selectedCampus.phone}`"><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg>致電{{ selectedCampus.name }}<span class="visit-call-number">{{ selectedCampus.phone }}</span></a>
                   <button v-if="action.kind === 'unavailable'" type="button" class="button" :class="selectedCampus.phone ? 'outline' : 'primary'" @click="retryBookingConfig">重新載入參觀方式</button>
                   <!-- 2026-11-17 LINE 原本是金色致電鈕旁一條底線小字＋↗，像附註；改成和「重新載入」同一種外框鈕，帶 LINE 圖示、和致電鈕等高。
                        這一步與預約成功畫面的按鈕都不放 ↗（使用者要求），另開分頁只留給讀屏的說明。 -->
-                  <a v-if="selectedCampus.line && selectedCampus.line !== action.href" class="button outline" :href="selectedCampus.line" target="_blank" rel="noopener noreferrer"><svg class="icon icon-line" aria-hidden="true"><use href="#i-line" /></svg>LINE 聯絡{{ selectedCampus.name }}<span class="sr-only">（另開新視窗）</span></a>
+                  <a v-if="selectedCampus.line && selectedCampus.line !== action.href" class="button outline" data-contact-channel="line" :href="selectedCampus.line" target="_blank" rel="noopener noreferrer"><svg class="icon icon-line" aria-hidden="true"><use href="#i-line" /></svg>LINE 聯絡{{ selectedCampus.name }}<span class="sr-only">（另開新視窗）</span></a>
                 </div>
               </section>
 
@@ -755,21 +895,22 @@ async function onSubmit() {
                   <legend class="sr-only">寶貝與家長資料</legend>
                   <section v-if="bookingConfig?.mode === 'slots'" class="visit-form-section visit-schedule-section" aria-labelledby="visit-schedule-title">
                     <h3 id="visit-schedule-title">參觀安排</h3>
-                    <!-- 停用 JS 時才顯示（visit-booking.css 的 @media (scripting: none)）：沒有 JS 就讀不到場次，請家長直接來電。 -->
+                    <!-- 停用 JS 時才顯示（visit-booking.css 的 @media (scripting: none)）：沒有 JS 就讀不到場次，請家長直接來電。
+                         不執行 JS 的 AI 爬蟲讀到的也是這一段，所以不寫「無法選擇」（和 llms.txt 矛盾，2026-12-22）。 -->
                     <div class="visit-slots-empty visit-slots-nojs" hidden>
-                      <p>目前無法在這個頁面選擇參觀場次，歡迎直接來電安排。</p>
+                      <p>參觀日期與場次可以在這個頁面選擇；如果沒有出現場次，歡迎直接來電安排。</p>
                       <div v-if="selectedCampus.phone" class="visit-contact-actions"><a class="button primary" :href="`tel:${selectedCampus.phone}`"><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg>致電{{ selectedCampus.name }}<span class="visit-call-number">{{ selectedCampus.phone }}</span></a></div>
                     </div>
                     <p v-if="slotsPending" class="visit-status visit-slots-loading" role="status">正在讀取可預約場次…</p>
                     <!-- 沒有場次時重新載入幫不上忙：只給寫出號碼的致電主要按鈕；讀取失敗才加「重新載入場次」外框鈕。
                          說明放進和參觀方式步驟同一種淡色底塊（2026-10-13，原本是一行灰字＋大外框鈕＋沒有號碼的小連結）。 -->
-                    <div v-else-if="slotsError || !availableSlots.length" class="visit-slots-empty" role="status">
+                    <div v-else-if="slotsError || !availableSlots.length" ref="emptySlotsPanel" class="visit-slots-empty" role="status">
                       <p>{{ slotsError || '目前沒有開放的參觀場次，歡迎直接聯絡園所安排。' }}</p>
                       <div v-if="selectedCampus.phone || slotsError" class="visit-contact-actions"><a v-if="selectedCampus.phone" class="button primary" :href="`tel:${selectedCampus.phone}`"><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg>致電{{ selectedCampus.name }}<span class="visit-call-number">{{ selectedCampus.phone }}</span></a><button v-if="slotsError" type="button" class="button" :class="selectedCampus.phone ? 'outline' : 'primary'" @click="loadSlots">重新載入場次</button></div>
                     </div>
-                    <div v-else class="visit-schedule-fields">
+                    <div v-else ref="availableSlotsPanel" class="visit-schedule-fields">
                       <div class="visit-date-field"><VisitDatePicker v-model="selectedVisitDate" :counts="slotCounts" :invalid="Boolean(fieldErrors.visitDate)" describedby="visit-date-error" @update:model-value="revealSlots" /><p id="visit-date-error" class="visit-field-error">{{ fieldErrors.visitDate }}</p></div>
-                      <fieldset ref="slotListRef" class="visit-slot-list" aria-describedby="visit-slot-error"><legend>預約場次<small>必填</small></legend><p v-if="!selectedVisitDate" class="visit-field-hint">先在月曆選一天，再選當天的場次。</p><div v-else class="visit-slot-options"><label v-for="slot in daySlots" :key="slot.id"><input v-model="selectedSlotId" type="radio" name="slotId" :value="slot.id" required :aria-invalid="Boolean(fieldErrors.slotId)" @change="clearFieldError('slotId')"><span>{{ slotTime(slot) }}<small>尚可預約 {{ slot.remaining }} 組</small></span></label></div><p id="visit-slot-error" class="visit-field-error">{{ fieldErrors.slotId }}</p></fieldset>
+                      <fieldset ref="slotListRef" class="visit-slot-list" aria-describedby="visit-slot-error"><legend>預約場次<small>必填</small></legend><p v-if="!selectedVisitDate" class="visit-field-hint">先在月曆選一天，再選當天的場次。</p><div v-else class="visit-slot-options"><label v-for="slot in daySlots" :key="slot.id"><input v-model="selectedSlotId" type="radio" name="slotId" :value="slot.id" required :aria-invalid="Boolean(fieldErrors.slotId)" @change="clearFieldError('slotId')"><span>{{ slotTime(slot) }}</span></label></div><p id="visit-slot-error" class="visit-field-error">{{ fieldErrors.slotId }}</p></fieldset>
                     </div>
                   </section>
                   <p v-else class="visit-config-note">{{ selectedCampus.name }}將與你聯繫，另行確認參觀日期與場次。</p>
@@ -803,9 +944,10 @@ async function onSubmit() {
                   <a v-else-if="privacyEntry === 'policy-link'" class="visit-privacy-link" href="/privacy" target="_blank" rel="noopener noreferrer">隱私權政策<span class="sr-only">（另開新視窗）</span></a>
                 </fieldset>
                 <p v-if="Object.keys(fieldErrors).length" class="sr-only" role="alert">請確認標示的欄位：{{ Object.values(fieldErrors).join(' ') }}</p>
-                <div v-if="turnstileSiteKey" class="visit-turnstile">
+                <div v-if="turnstileSiteKey" ref="turnstileBoxRef" class="visit-turnstile" tabindex="-1">
                   <div ref="turnstileRef" class="visit-turnstile-widget" />
-                  <p v-if="turnstileLoadError" class="visit-field-error" role="alert">{{ turnstileLoadError }}</p>
+                  <p v-if="turnstileNotice" :key="turnstileBlocks" :class="turnstileToken ? 'visit-field-hint' : 'visit-field-error'" role="alert">{{ turnstileNotice }}</p>
+                  <button v-if="turnstileReloadable" type="button" class="visit-inline-link" @click="reloadTurnstile">重新載入驗證</button>
                 </div>
                 <div class="visit-submit-row"><div class="visit-submit-summary"><template v-if="bookingSummary.length"><p class="visit-summary-what"><strong>{{ selectedCampus.name }}</strong><span v-for="(part, index) in bookingSummary" :key="index" class="visit-nowrap">{{ part }}{{ index < bookingSummary.length - 1 ? '・' : '' }}</span></p><p>按下就完成預約，之後可以用修改連結改時間或取消。</p></template><p v-else>還沒選參觀日期與場次。</p></div><p v-if="submitRetryHint && submitError" class="visit-submit-retry" aria-hidden="true">{{ turnstileSiteKey ? '送出沒有成功，機器人驗證重新完成後再按一次。' : '送出沒有成功，可以直接再按一次。' }}{{ callFallback }}</p><button ref="submitButtonRef" type="submit" class="button primary" :disabled="submitting || slotsPending || (bookingConfig?.mode === 'slots' && (!availableSlots.length || Boolean(slotsError)))">{{ submitting ? '正在預約…' : '確認預約' }}<span v-if="!submitting" aria-hidden="true">→</span></button></div>
               </form>
@@ -822,13 +964,13 @@ async function onSubmit() {
               v-if="resultKind === 'booked' && submittedSlot && selectedCampus"
               :campus="selectedCampus" :slot="submittedSlot" :uid="`visit-${receiptId}@ivy-website`"
             />
-            <VisitLineNotify v-if="resultKind === 'booked' && manageToken && bookingConfig?.line_notify_enabled" :token="manageToken" :visit-id="receiptId" />
+            <VisitLineNotify v-if="manageToken && (lineNotifyResult || (resultKind === 'booked' && bookingConfig?.line_notify_enabled))" :token="manageToken" :visit-id="receiptId" :initial="lineNotifyResult" />
             <div v-if="resultKind === 'booked' && managePath" class="visit-result-next">
               <h3>之後要改時間或取消</h3>
               <p>用這個連結就能改場次、修改資料或取消預約，請收藏起來，不要轉給其他人。</p>
               <div class="visit-contact-actions">
                 <!-- 整頁導覽：client 端導覽會把含 token 的網址存進 router 的 history.state。 -->
-                <a class="button primary" :href="managePath">修改或取消預約</a>
+                <a class="button primary" :href="managePath" @click="markLeftForManage">修改或取消預約</a>
                 <button type="button" class="button outline" @click="copyManageLink">{{ linkCopied ? '已複製連結' : '複製連結' }}</button>
               </div>
               <p class="visit-copy-feedback" role="status">{{ linkCopyFailed ? '沒有複製成功，請長按下面的網址複製。' : '' }}</p>
