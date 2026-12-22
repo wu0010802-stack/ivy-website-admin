@@ -41,7 +41,9 @@ function parseFaces(css: string): Face[] {
 
 const inlineFaces = parseFaces(inlineCss)
 const extendedFaces = parseFaces(extendedCss)
-const allFaces = [...inlineFaces, ...extendedFaces]
+// critical 在兩支 CSS 各宣告一次（見「每個字重最後一段一定是 critical」），算覆蓋範圍與下載量時只算 inline 那一份
+const inlineFiles = new Set(inlineFaces.map((face) => face.src))
+const allFaces = [...inlineFaces, ...extendedFaces.filter((face) => !inlineFiles.has(face.src))]
 const sha12 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex').slice(0, 12)
 
 describe('LINE Seed TW 完整字型分片', () => {
@@ -88,6 +90,23 @@ describe('LINE Seed TW 完整字型分片', () => {
     const inline = new Set(inlineFaces.flatMap((face) => face.codepoints))
     for (const cp of siteChars) expect(inline.has(cp)).toBe(true)
     expect(extendedFaces.length).toBeGreaterThan(inlineFaces.length)
+  })
+
+  // WebKit（Safari、iPhone 上所有瀏覽器）算行高的字型：空白刻意不放進字形，critical 的 U+20 在這裡沒有用，會退回同字重
+  // 「最後宣告」的那一段，而且馬上下載它。最後一段不是 critical 時，每頁白抓用不到的分片（一片 33–40 KB），下載期間行高
+  // 先換成後備字型、載完再換回來（2026-12-22 用 WebKitGTK 2.52.6 量：環境頁首屏四顆按鈕的文字框高 28 → 21 → 28 px）。
+  it.each([['inline 的 font-subsets.css', inlineFaces], ['執行時掛上的 lineseed-extended-*.css', extendedFaces]] as const)('%s：每個字重最後一段一定是 critical', (_, faces) => {
+    for (const [weight, { critical }] of Object.entries(fontManifest.weights)) {
+      expect(faces.filter((face) => face.weight === Number(weight)).at(-1)?.src, weight).toBe(critical.src)
+    }
+  })
+
+  it('兩支 CSS 只重複宣告 critical，而且逐字相同：網址一樣才會沿用已經載好的那一份，不會重複下載', () => {
+    const rules = (css: string) => css.match(/@font-face\{[^}]*\}/g)!
+    const inlineRules = new Set(rules(inlineCss))
+    const criticalFiles = Object.values(fontManifest.weights).map(({ critical }) => critical.src)
+    expect(extendedFaces.map((face) => face.src).filter((src) => inlineFiles.has(src))).toEqual(criticalFiles)
+    expect(rules(extendedCss).filter((rule) => inlineRules.has(rule))).toHaveLength(criticalFiles.length)
   })
 
   it.each(Object.keys(pageChars))('%s 用到的 Bold 字都在 inline，整頁要下載的分片不超過預算', (page) => {
