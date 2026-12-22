@@ -14,6 +14,19 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
 - 後台：<https://www.ivykidschool.com/admin/>
 - Railway 網址：<https://web-production-04caa.up.railway.app/>（部署 smoke 與過渡期使用，robots 全擋；轉址與收尾見 `docs/website-admin/migration-checklist.md`「切換後待辦」）
 
+## 2026-12-22 環境頁換照：7 處換新，其餘 7 張只調色（PR #195，main `5e5d0ef1`；已部署）
+
+內容見根目錄 README 同日段落，出處與裁法在 DESIGN.md「環境頁換照」。
+
+使用者看過本機預覽與換照前後對照後同意上線。原本的 PR #191 兩輪 CI 都全綠，但等待時 main 先後合併了 #190、#192，README 與 DESIGN.md 開頭一直衝突，改由照片與程式完全相同的 #195 接到最新 main。PR 的 CI（[run 51000932401](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/51000932401)）全綠，以 merge commit 合併成 `5e5d0ef1`。main 的 CI 與部署（[run 51003987743](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/51003987743)）全綠。沒有 migration，不需先備份正式庫。
+
+- **推之前**：接到最新 main 後 web 單元測試 176 檔 2,691 項與 typecheck 通過；admin 環境頁相關 58 項與 typecheck 是在前一版 main 上跑的，最新 main 由 CI 全套重跑。135 個新圖檔都確認沒有 EXIF、GPS。
+- **正式站唯讀檢查**（只發 GET；統計、錯誤回報與第三方請求在瀏覽器裡擋掉）：
+  - `/release.json` 是 `5e5d0ef1`；首頁、關於、特色教學、預約頁、API health 與後台登入頁都是 200。
+  - `/environment` 的 HTML 有全部 7 處新替代文字，舊的一處都沒有；首屏圖檔是新的。
+  - 桌機 1440、手機 390 各 14 張照片都沒有壞圖，也沒有載入失敗、程式錯誤與水平溢出；換掉的 7 處都在兩種尺寸上看過截圖。
+- **沒驗證**：iPhone 實機。
+
 ## 2026-12-22 全站檢查：選校斷線整頁空白、招生年級低一班、環境頁推走章節等 15 項（PR #192，main `3ded665a`；已部署）
 
 內容見根目錄 README 同日段落。沒有 migration，不需先備份。
