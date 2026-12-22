@@ -17,7 +17,8 @@
 背景工作狀態改在後台「系統 → 系統狀態」（總管理者，`GET /admin/system-status`）看：
 定期工作的 `running`、`last_completed_at`、`last_clean_at`（最近一次每一步都成功）、`failed_steps`、`stalled`，
 轉檔迴圈的 `loop_running`、`last_processed_at`；同頁另有寄信與推播等設定是否已設、公開資料是否過期、
-寄送與排程發布失敗筆數，以及寄測試信給自己（2026-10-15）。`last_completed_at` 只代表「有跑完一輪」，
+寄送與排程發布失敗筆數，以及寄測試信給自己（2026-10-15）；2026-12-22 起也有粉專貼文與廣告名單同步
+（連續 3 小時／30 分鐘沒有成功、從來沒成功過、或 Facebook 授權 14 天內到期算要注意）。`last_completed_at` 只代表「有跑完一輪」，
 步驟失敗也會更新，要看 `failed_steps` 是否為空；失敗步驟也會在 log 記一行 WARNING。
 
 同一時間全域只會跑一輪（PostgreSQL advisory lock），多個 worker／副本或同時手動
@@ -225,7 +226,7 @@ npm run test:e2e   # 公開站四視口 Playwright（先 npm run e2e:build；自
 - **做什麼**：家長在 Facebook／Instagram 的即時表單送出後，後端每分鐘拉進後台「參觀預約 → 廣告名單」，並推一則「有 N 筆新名單」到該校 LINE 群組（只有校名與筆數，不含家長個資）。櫃檯打電話確認後按「轉成參觀案件」，走原本的補登（要選場次）；規格 6.2 不得自動建案，名單本身不占名額。打不通、重複的按「略過」。
 - **啟用**（使用者在 Railway 設）：沿用 `WEBSITE_FACEBOOK_ACCESS_TOKEN`、`WEBSITE_FACEBOOK_PAGES`，另設 `WEBSITE_META_LEADS_ENABLED=true`。選填 `WEBSITE_META_LEADS_SYNC_SECONDS`（預設 60）、`WEBSITE_META_LEADS_RETENTION_DAYS`（預設 90）。token 要再有 `leads_retrieval`、`pages_manage_ads`；粉專若在「潛在顧客存取權管理員」限制了存取，要把產生 token 的人或系統使用者加進去。
 - **其他校要接（2026-11-26）**：五校粉專由不同 FB 帳號管理，各校放自己的 `WEBSITE_FACEBOOK_<校>_ACCESS_TOKEN`（沒放的沿用共用那把），並用 `WEBSITE_META_LEADS_PAGES` 列出要拉名單的校區（有設就以它為準，不影響粉專貼文同步用的 `WEBSITE_FACEBOOK_PAGES`）。步驟見 `deploy/README.md`「Meta 名單型廣告」。
-- **同步失敗**：頁面上顯示步驟與 Meta 錯誤代碼。「讀取即時表單」或「讀取名單」HTTP 403／code 200、code 10 多半是權杖少了上面兩個權限；code 190 是權杖過期。換好 token 後按「立即同步」。
+- **同步失敗**：頁面上顯示步驟與 Meta 錯誤代碼。「讀取即時表單」或「讀取名單」HTTP 403／code 200、code 10 多半是權杖少了上面兩個權限；code 190 是權杖過期。換好 token 後按「立即同步」。連續 30 分鐘不成功時，系統狀態與營運總覽會列「要注意」；授權到期前 14 天在系統狀態「粉專貼文同步」那一列提醒（義華 2027-02-24 到期，步驟見 `deploy/README.md`「各校 Facebook 粉專貼文同步」A 段，權限要含 `leads_retrieval`、`pages_manage_ads`）。
 - **個資**：轉成案件時名單上的姓名、電話、作答立刻清掉（資料在案件裡，跟著案件的保存政策走）；沒轉的名單收到 90 天後自動刪除。
 - **回傳 Meta**：轉成的案件在「標記已到場」「已預繳」時，若設了 `WEBSITE_META_PIXEL_ID`、`WEBSITE_META_CAPI_TOKEN`，會以 CRM 名單事件格式送 Meta 名單編號（不送姓名電話），之後可在 Meta 事件管理工具設定「轉換名單最佳化」。
 - **各活動的花費與成效（2026-11-29）**：「招生統計 → 廣告成效」的「Meta 活動」每小時從廣告帳號抓各行銷活動的花費、曝光、名單數，接上這些名單轉成的案件、到場、預繳。要另一把有 `ads_read` 的用戶權杖（`WEBSITE_META_ADS_ACCESS_TOKEN`，授權約 90 天要重做一次，畫面會提醒）與 `WEBSITE_META_AD_ACCOUNTS`；設了之後 Meta 花費不用再每月手填。讀取失敗寫步驟與代碼：code 190 是權杖到期，照 `deploy/README.md`「Meta 廣告活動的花費與成效」重新產生。
