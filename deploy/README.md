@@ -14,6 +14,21 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
 - 後台：<https://www.ivykidschool.com/admin/>
 - Railway 網址：<https://web-production-04caa.up.railway.app/>（部署 smoke 與過渡期使用，robots 全擋；轉址與收尾見 `docs/website-admin/migration-checklist.md`「切換後待辦」）
 
+## 2026-12-22 全站檢查：選校斷線整頁空白、招生年級低一班、環境頁推走章節等 15 項（PR #192，main `3ded665a`；已部署）
+
+內容見根目錄 README 同日段落。沒有 migration，不需先備份。
+
+使用者同意後以 merge commit 合併。PR 與 main 的 CI 全綠（PR 端到端 319 項通過、48 項略過）；main 的 CI 與部署（[run 50999691407](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/50999691407)）從開始到部署完成約 12 分鐘。
+
+- **正式站唯讀檢查**（只發 GET；統計與第三方請求在瀏覽器裡擋掉，場次用假資料）。同一支腳本部署前後各跑一次，下列前四項部署前都重現得到，部署後全部通過：
+  - 選校時斷線：原本頁首、表單、頁尾都消失，現在留著，恢復後看得到場次月曆（1440、390）。
+  - 環境頁捲動腳本晚到：`#care`、`#meals` 原本被推走 945、1,695px，現在留在原位。
+  - 關閉中的最新消息：原本每頁原始碼都有全文，現在 8 頁都沒有。
+  - 內頁都帶 `Cache-Control: no-cache, max-age=0`；預約頁無 JS 備援文案已換成新的。
+  - `/release.json` 的 base_commit 是 `3ded665ae10b09cd09f006fb621dacae8604c78e`；`/api/website/v1/health` 與後台登入頁回 200。
+  - 9 個頁面在 1440、390 都沒有 JS 錯誤、4xx／5xx 或水平溢出；api 啟動紀錄沒有錯誤。
+- **沒驗證**：iOS 實機；後台那五項在正式站沒有登入操作過（本機真後端與 CI 端到端有驗）；API 卡住時的 0.8 秒退回只在本機驗過。
+
 ## 2026-12-22 優化盤點第二批：機器人驗證提示、標題字型重切、兩張首屏照片、Facebook 授權到期提醒（PR #189，main `aed424ec`；已部署）
 
 內容見根目錄 README 同日段落。沒有 migration，不需先備份。
