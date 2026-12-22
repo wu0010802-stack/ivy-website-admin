@@ -54,18 +54,18 @@ function framedPhoto(builtin: string, photo: MediaImage | undefined, desk: [numb
 }
 
 // 內建照片與它的 alt 留在這裡（後台沒換照片時用；換了照片就用後台的圖、焦點與說明，後台沒填說明則用素材庫的說明）。
-const HERO_ALT = '兩個孩子在教室裡緊緊抱在一起'
+// 2026-12-22 換照：首屏、健康把關、衣物保暖、情緒安撫、遊樂區、教室、戶外廣場換成園方雲端的照片，其餘七張只調色（定時消毒是使用者指定保留）。
+// 代號不改，後台與測試都認它；出處與裁法記在 DESIGN.md「環境頁換照」，首屏兩張的裁法在 utils/responsive-image.ts。
+const HERO_ALT = '孩子在戶外廣場笑著往前跑，頭髮被風吹了起來'
 // 2026-11-04 保育主照片換成園方雲端「外師戶外課」（2026-01-23，Canon 6090×4060，母檔 2.2:1 → 2640×1200）：
 // 取代 1477px 的絲瓜棚（桌機 Retina 只有 0.56 倍）。老師和孩子在正中，橫幅置中也不會切到頭。
 const CARE_PHOTO_ALT = '戴著聖誕帽的孩子握著小木槌，專心敲著桌上的彩色木樁'
-// 2026-11-12 改用義華 NAS「2024-02-23 車車封面＋吃湯圓reels／IMG_5755」（3984×2656，裁 x7%–93%、y14%–100% → 1600×1067），
-// 就是 ivykids.tw 首頁輪播那張；六個孩子坐在溜滑梯前揮手，取代人很小的遊戲區全景。
-const FEATURE_ALT = '孩子們在大型遊具旁溜滑梯、騎小車，一個男孩朝鏡頭走來'
+const FEATURE_ALT = '孩子們在草地上爬木製拱架，老師在一旁陪著，後面是紅磚校舍'
 const CARE = [
-  { image: 'env-care-health', alt: '老師幫戴著口罩的孩子確認身體狀況' },
+  { image: 'env-care-health', alt: '穿著小醫師白袍的孩子，拿額溫槍幫同學量額溫' },
   { image: 'env-care-meal', alt: '男孩拿著湯匙，從紅色碗裡舀飯吃' },
-  { image: 'env-care-clothes', alt: '穿著淺藍色羽絨外套的女孩站在桌邊' },
-  { image: 'env-care-comfort', alt: '大人抱著剛哭過的女孩，用手指輕輕幫她擦臉' },
+  { image: 'env-care-clothes', alt: '穿著毛背心和高領上衣的孩子，握著球棒笑得很開心' },
+  { image: 'env-care-comfort', alt: '孩子笑著緊緊抱住大人' },
   { image: 'env-care-clean', alt: '男孩站在一整排水龍頭前，雙手搓著肥皂洗手' }
 ]
 // 五件照顧的小事：大小有主次的五扇窗（桌機 12 欄排成 3＋4＋5／5＋7，手機兩欄、第五張整列）。
@@ -74,9 +74,8 @@ const CARE = [
 // 定時消毒的母檔是 2:1（1477×738，水龍頭在左三分之一、洗手的男孩在右三分之二），所以放在最寬的那一扇（2:1），整張都看得到。
 // 2026-11-12 定時消毒換成崇德校粉專 2025-05-09 的洗手照（fbid 122188786028272677，原圖 1477×1108，母檔裁 y70–808 → 1477×738）；
 // 上緣裁在 y70 是為了避開後面戴口罩的孩子，重裁時別再往上收。
-// 2026-11-10 情緒安撫換成義華 NAS「2024-12-10 照片／未命名檔案夾／5D4A2780」（6720×4480，母檔裁 x1500–6300、y600–4200 → 1600×1200），
-// 大人抱著剛哭過的女孩替她擦臉；大人是老師還是家長待園方確認，替代文字只寫「大人」。/about「情緒」那格也用這張。
-// 健康把關的母檔 2026-11-13 從 1961×934 的橫幅重裁成 747×934（4:5，同後台的裁切預覽），放 4:5 的拱窗，焦點 50%。
+// 情緒安撫照片裡的大人是老師還是家長待園方確認，替代文字只寫「大人」。
+// 健康把關的母檔就是 4:5（同後台的裁切預覽），放 4:5 的拱窗，焦點 50%。
 const CARE_LOOKS: { shape: string; color: Block; ar: number; w: number; nar: number; wide?: boolean; pos: string }[] = [
   { shape: 'sh-arch', color: 'pink', ar: 0.8, w: 279, nar: 0.8, pos: '50% 50%' },
   { shape: 'sh-circle', color: 'mustard', ar: 1, w: 381, nar: 1, pos: '58% 30%' },
@@ -86,20 +85,20 @@ const CARE_LOOKS: { shape: string; color: Block; ar: number; w: number; nar: num
 ]
 // 六個空間。戶外廣場使用明華校的照片。
 const SPACES = [
-  { image: 'env-space-classroom', alt: '陽光照進木地板教室，牆邊是矮櫃與小桌椅' },
+  { image: 'env-space-classroom', alt: '孩子們靠著小樹造型的牆面，坐在教室的綠色地毯上' },
   { image: 'env-space-materials', alt: '女孩坐在桌前，專心組著各式彩色操作教具' },
-  { image: 'env-space-plaza', alt: '明華校的戶外廣場上，女孩笑著往前跑，旁邊的孩子坐著看' },
+  { image: 'env-space-plaza', alt: '明華校的戶外廣場上，孩子笑著往前跑' },
   // 2026-11-03 安全角落改用園方雲端「115招生照片」的 Hape 遊戲室（推測崇德校、待確認，不標校別）；原本的球池照原檔只有 900px
   { image: 'env-space-corner', alt: '孩子在室內遊戲室笑著爬過軟墊積木，兩旁的欄杆也包著軟墊' },
   { image: 'env-space-restroom', alt: '孩子高度的洗手台，掛著一排小毛巾' },
   { image: 'env-space-animals', alt: '孩子蹲在圍欄邊，拿紅蘿蔔餵裡面的小兔子' }
 ]
 // 六個空間的窗：形狀（sh-<名>，桌機舞台上窗就在這六個形狀之間變形，見 utils/environment-windows.ts 的 stopShapes）、積木色、
-// 形狀的寬高比（算 sizes 用）、內建照片的位置。戶外廣場放在拱窗，對焦在跑步的女孩（33%）。
+// 形狀的寬高比（算 sizes 用）、內建照片的位置。戶外廣場放在拱窗，母檔裁成跑步的孩子在正中。
 const STOP_LOOKS: { sh: string; color: Block; ar: number; pos?: string }[] = [
   { sh: 'rect', color: 'terra', ar: 5 / 4 },
   { sh: 'circle', color: 'mustard', ar: 1, pos: '50% 35%' },
-  { sh: 'arch', color: 'sage', ar: 4 / 5, pos: '33% 40%' },
+  { sh: 'arch', color: 'sage', ar: 4 / 5, pos: '50% 40%' },
   { sh: 'u', color: 'pink', ar: 1, pos: '50% 38%' },
   { sh: 'dome', color: 'mist', ar: 2, pos: '50% 78%' },
   { sh: 'leaf', color: 'terra', ar: 5 / 4, pos: '68% 50%' }
@@ -312,7 +311,7 @@ watch([() => props.page, () => props.campuses], () => windows?.refresh(), { deep
                   <source :media="ENVIRONMENT_HERO_WIDE_MEDIA" :srcset="hero.wide.srcset" :sizes="hero.wide.sizes" :width="hero.wide.width" :height="hero.wide.height">
                 </template>
                 <source v-if="hero.img.avifSrcset" type="image/avif" :srcset="hero.img.avifSrcset" :sizes="hero.img.sizes">
-                <img :src="hero.img.src" :srcset="hero.img.srcset" :sizes="hero.img.sizes" :width="hero.img.width" :height="hero.img.height" :style="pagePhotoStyle('70% 38%', page.heroPhoto)" :alt="pagePhotoAlt(HERO_ALT, page.heroPhoto, page.heroPhotoAlt)" loading="eager" fetchpriority="high">
+                <img :src="hero.img.src" :srcset="hero.img.srcset" :sizes="hero.img.sizes" :width="hero.img.width" :height="hero.img.height" :style="pagePhotoStyle('50% 22%', page.heroPhoto)" :alt="pagePhotoAlt(HERO_ALT, page.heroPhoto, page.heroPhotoAlt)" loading="eager" fetchpriority="high">
               </picture>
             </div>
           </div>
