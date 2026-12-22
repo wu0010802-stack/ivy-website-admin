@@ -603,7 +603,7 @@ const hasTodo = computed(() => visitTodo.value || contentTodo.value || systemTod
               <p v-if="taskGroupLabels" id="task-group-system" class="task-group__label">系統</p>
               <router-link v-if="systemAttention > 0" class="task task--urgent" to="/system-status" v-bind="taskAria('system')">
                 <span id="task-system-n" class="task__number">{{ systemAttention }}</span>
-                <div><h3 id="task-system-t">系統狀態有 {{ systemAttention }} 項要注意</h3><span id="task-system-d" class="visually-hidden">寄信設定、背景排程、轉檔或公開資料同步需要處理</span><span id="task-system-a" class="task__action">查看</span></div>
+                <div><h3 id="task-system-t">系統狀態有 {{ systemAttention }} 項要注意</h3><span id="task-system-d" class="visually-hidden">寄信設定、背景排程、轉檔、公開資料、粉專與廣告名單同步，或 Facebook 授權需要處理</span><span id="task-system-a" class="task__action">查看</span></div>
               </router-link>
               <router-link v-if="summary.failed_notifications > 0" class="task" to="/notifications" v-bind="taskAria('notify')">
                 <span id="task-notify-n" class="task__number">{{ summary.failed_notifications }}</span>

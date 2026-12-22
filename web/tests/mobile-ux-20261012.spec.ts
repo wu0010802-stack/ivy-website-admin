@@ -221,7 +221,7 @@ describe('30 週年頁', () => {
 describe('404 與全站', () => {
   const error = read('../app/error.vue')
   it('404 的五校校名是連到該校預約頁的連結；橫拿手機校徽縮小、上距收短', () => {
-    expect(error).toContain('<NuxtLink class="error-campus-name" :to="`/visit/${campus.key}`">{{ campus.name }}</NuxtLink>')
+    expect(error).toContain('<NuxtLink v-if="content" class="error-campus-name" :to="`/visit/${campus.key}`">{{ campus.name }}</NuxtLink>')
     expect(error).not.toContain('<span class="error-campus-name">')
     expect(error).toContain('@media(max-width:1179px) and (max-height:500px) and (orientation:landscape) {.error-page {padding-top:24px}.error-crest {--size:96px;margin-bottom:8px}}')
   })

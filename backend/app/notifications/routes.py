@@ -11,10 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.deps import get_current_user, get_db_session
 from app.auth.models import User
 from app.auth.permissions import CapabilityDenied, campus_scope, covers_campus, has_capability, require_scope
-from app.booking.models import OutboxStatus, VisitRequest, VisitSlot
+from app.booking.models import VisitRequest, VisitSlot
 from app.notifications import outbox_admin
 from app.notifications.area_kinds import AREA_NOTICE_KINDS
 from app.notifications.models import NotificationInboxItem, UserNotification
+from app.workers import lease_service
 
 router = APIRouter(prefix="/api/website/v1", tags=["notifications"])
 
@@ -400,7 +401,7 @@ async def list_failed_notifications(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ) -> dict:
-    """寄送失敗（已達自動重試上限）的通知，最新的在前，最多 200 則；total 是
+    """寄送失敗（自動重試 5 次仍沒送出；status 是 pending 的還會自動再試）的通知，最新的在前，最多 200 則；total 是
     全部的則數，超過 200 則時後台提示重新寄送後再按一次。沒指定校區時列出你
     負責的所有校區。"""
     require_scope(current_user, "booking.read")
@@ -429,7 +430,7 @@ async def retry_failed_notification(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="找不到這個項目")
     message, campus_key = loaded
     require_scope(current_user, "booking.handle", campus_keys=[campus_key])
-    if message.status != OutboxStatus.FAILED.value:
+    if not lease_service.is_undelivered(message):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={"code": "INVALID_TRANSITION", "message": "這則通知已經不是寄送失敗狀態，請重新整理"},
@@ -451,7 +452,7 @@ async def retry_failed_notifications(
     requeued = skipped = 0
     for message_id in dict.fromkeys(body.ids):
         loaded = await outbox_admin.load_for_update(db, message_id)
-        if loaded is None or not covers_campus(current_user, loaded[1]) or loaded[0].status != OutboxStatus.FAILED.value:
+        if loaded is None or not covers_campus(current_user, loaded[1]) or not lease_service.is_undelivered(loaded[0]):
             skipped += 1
             continue
         await outbox_admin.requeue_with_audit(

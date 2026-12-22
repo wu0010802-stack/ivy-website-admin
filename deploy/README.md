@@ -14,6 +14,53 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
 - 後台：<https://www.ivykidschool.com/admin/>
 - Railway 網址：<https://web-production-04caa.up.railway.app/>（部署 smoke 與過渡期使用，robots 全擋；轉址與收尾見 `docs/website-admin/migration-checklist.md`「切換後待辦」）
 
+## 2026-12-22 全站檢查：選校斷線整頁空白、招生年級低一班、環境頁推走章節等 15 項（PR #192，main `3ded665a`；已部署）
+
+內容見根目錄 README 同日段落。沒有 migration，不需先備份。
+
+使用者同意後以 merge commit 合併。PR 與 main 的 CI 全綠（PR 端到端 319 項通過、48 項略過）；main 的 CI 與部署（[run 50999691407](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/50999691407)）從開始到部署完成約 12 分鐘。
+
+- **正式站唯讀檢查**（只發 GET；統計與第三方請求在瀏覽器裡擋掉，場次用假資料）。同一支腳本部署前後各跑一次，下列前四項部署前都重現得到，部署後全部通過：
+  - 選校時斷線：原本頁首、表單、頁尾都消失，現在留著，恢復後看得到場次月曆（1440、390）。
+  - 環境頁捲動腳本晚到：`#care`、`#meals` 原本被推走 945、1,695px，現在留在原位。
+  - 關閉中的最新消息：原本每頁原始碼都有全文，現在 8 頁都沒有。
+  - 內頁都帶 `Cache-Control: no-cache, max-age=0`；預約頁無 JS 備援文案已換成新的。
+  - `/release.json` 的 base_commit 是 `3ded665ae10b09cd09f006fb621dacae8604c78e`；`/api/website/v1/health` 與後台登入頁回 200。
+  - 9 個頁面在 1440、390 都沒有 JS 錯誤、4xx／5xx 或水平溢出；api 啟動紀錄沒有錯誤。
+- **沒驗證**：iOS 實機；後台那五項在正式站沒有登入操作過（本機真後端與 CI 端到端有驗）；API 卡住時的 0.8 秒退回只在本機驗過。
+
+## 2026-12-22 優化盤點第二批：機器人驗證提示、標題字型重切、兩張首屏照片、Facebook 授權到期提醒（PR #189，main `aed424ec`；已部署）
+
+內容見根目錄 README 同日段落。沒有 migration，不需先備份。
+
+使用者說「把優先級高的先處理掉」，PR 開好後說「幫我併入正式站」。PR 第一次 CI 只有後端第 1 組紅在 pip-audit（Pillow 13.0.0 的新公告 CVE-2026-137940，沒有修正版，和改動無關），使用者同意後放行那一則（2027-03-22 到期），第二次全綠，以 merge commit 合併成 `aed424ec`。main 的 CI 與部署（[run 50969272920](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/50969272920)）：web、admin、後端三組、Deploy 全部成功，從開始到部署完成約 12 分鐘。
+
+- **正式站唯讀檢查**（只發 GET；統計、錯誤回報與第三方請求在瀏覽器裡擋掉，場次用假資料）：
+  - `/release.json` 的 base_commit 是 `aed424ecf0179fe437492a8f41b6c5b473fe4e5a`，snapshot `2d76e40fda8c…`。
+  - 首頁、`/visit/yihua`、`/api/website/v1/health`、`/api/public-site`、`https://admin.ivykidschool.com/admin/login` 都回 200；系統狀態 API 未登入回 401。
+  - 無頭 Chrome 開 8 個頁面（手機 390）加首頁與 `/visit/yihua` 桌機，沒有 JS 錯誤、沒有 4xx／5xx；預約表單、驗證區與月曆都在。
+  - 同一支腳本在部署前後各跑一次，手機整頁捲完的標題字型：`/environment` 310→77 KB、`/about` 223→73 KB、`/privacy` 346→72 KB；`/about`、`/admission` 首屏照片從 1200w 變 800w。
+  - api 啟動後定期工作 `failed_steps=[]`，部署期間沒有 5xx；警告只有既有的門牌、評鑑 ConnectTimeout。粉專同步第一輪後沒有「Facebook 授權：…查不到」的警告。
+- **沒驗證**：
+  - 系統狀態「粉專貼文同步」那一列實際寫的到期日（應為 2027/02/24），要總管理者登入看。
+  - 真的 Turnstile 驗證失敗時的畫面、iOS 實機。
+- **順帶看到、之前就有**：桌機首頁捲到拍立得時，`paperPrints.ts` 的 `baselineIn` 用「永」這個參考字量字身高度，會為了一個字多抓一片約 42 KB 的字型（舊版也是）。換成首屏字型裡已有的字就不用抓，留到下次改官網時一起做。
+
+## 2026-12-21 優化盤點第一批：首屏關鍵字字型、後端測試分組、vite 重大公告、Actions 釘版測試（PR #187，main `ae6ee789`；已部署）
+
+內容見根目錄 README 同日段落。
+
+使用者問「哪裡可以優化」，看完盤點說先做前四項，之後說「幫我合併進 main 並部署」（中途提到 staging，但這個專案只有 main → 正式站一條部署路，沒有 staging 環境）。PR 的 CI（[run 50750713619](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/50750713619)）全綠，以 merge commit 合併成 `ae6ee789`。main 的 CI 與部署（[run 50753080549](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/50753080549)）全綠。沒有 migration，不需先備份正式庫。
+
+- **推之前**：後端全套 6322 通過（唯一失敗是 sparse worktree 沒簽出 `docs/`，補上後過）、新分組第 1 組 2108 通過；web `typecheck` 過、單元測試 2642 通過；`deploy/tests` 48 通過。
+- **部署流程變快**：從 run 開始到部署完成 13 分 22 秒 → 11 分 31 秒；開始部署的時間點 9 分 32 秒 → 7 分 56 秒。後端三組 job 9:27／5:55／6:30 → 6:49／6:05／7:52（pytest 300／400／280 秒，同一份分組在 CI 上的耗時會浮動）。現在部署前等的最長兩段是後端第 3 組 7:52 和 Frontend (admin) 7:37，兩者差不多，再要快就得兩邊一起處理。
+- **正式站唯讀檢查**（只發 GET；統計、錯誤回報與第三方請求在瀏覽器裡擋掉）：
+  - `/release.json` 的 base_commit 是 `ae6ee78980dc01f900db098aa72fd33b47ffd920`，snapshot `9ab339fbae30…`。
+  - 首頁、`/about`、`/api/website/v1/health`、`https://admin.ivykidschool.com/admin/login` 都回 200。
+  - 首頁 HTML 預載 `lineseed-bd-critical-a28861d5c159.woff2` 與 `lineseed-eb-critical-f527370fe2d8.woff2`，inline CSS 有 800 的 critical 宣告。
+  - 無頭 Chrome（本機網路、無快取）桌機 1440 與手機 390 各三輪：關鍵字換成 800 的時間點都落在首次繪製前後一個取樣間隔（50 ms）內（首次繪製 384–1708 ms）。修正前同一支腳本量到首次繪製後約 0.6 秒才換（約 0.8 秒時寬度 197.3 → 189.5 px）。
+- **沒驗證**：慢速手機網路與 iOS Safari 實機（`font-display:swap`，字型比首次繪製晚到時仍會換一下）；Dependabot #185、#186 還要 rebase 到新 main 才會轉綠。
+
 ## 2026-12-16 Codex 後台查核：批次標記、休假日、結算紀錄四項（PR #181，main `402860e2`；已部署）
 
 內容見根目錄 README 同日段落。另 7 項只開 issue（#174–#180），沒改程式。
@@ -960,7 +1007,7 @@ migration `c4e7b2a91f63` 只新增六張表（商家檔案每日指標、每月�
 
 ## 外部存活監測：UptimeRobot（2026-11-12 規格第 5 節，不寫程式，帳號與通知收件人由使用者決定）
 
-正式站已有 GitHub Actions 的 `.github/workflows/uptime.yml`（每 10 分鐘，見下方「前端錯誤回報與外部存活監測」）。UptimeRobot 免費方案是**另一條獨立的外部監測**，補它三個不足：5 分鐘一次、通知收件人不用綁在「最後改排程的人」、不依賴 GitHub 的排程（GitHub 負載高時會略過）。兩個可以並存。**這個帳號不能由 agent 代辦**——需要本人註冊並決定誰收通知。
+正式站已有 GitHub Actions 的 `.github/workflows/uptime.yml`（排程寫每 10 分鐘，**實際平均一天約 3 次、最長隔 26 小時**：2026-11-06 到 12-21 只執行了應有次數的 2.2%，11-13 停機 20 分鐘那次完全沒抓到；見下方「前端錯誤回報與外部存活監測」）。UptimeRobot 免費方案是**另一條獨立的外部監測**，補它三個不足：5 分鐘一次、通知收件人不用綁在「最後改排程的人」、不依賴 GitHub 的排程（GitHub 負載高時會略過）。兩個可以並存。**這個帳號不能由 agent 代辦**——需要本人註冊並決定誰收通知。
 
 1. 到 <https://uptimerobot.com/> 註冊免費帳號（免費方案：50 個監測、5 分鐘一次、email 通知）。**註冊前請本人看一眼 <https://uptimerobot.com/terms>**：免費方案 2024 年曾限非商業用途，2026-11-12 查到的官方條款已改成任何用途（含商業）都可用，但說明中心與定價頁仍有舊說法；若條款又改回去，改用同類服務（例如 Better Stack 的免費方案），下面三個監測的設定通用。
 2. 建三個監測（Add New Monitor，間隔 5 分鐘）：
@@ -990,7 +1037,7 @@ migration `c4e7b2a91f63` 只新增六張表（商家檔案每日指標、每月�
 上線後要知道：
 
 - 設好之後，家長確認信、變更／取消信、參觀前 24 小時提醒、停課通知、重設密碼連結都會開始真的寄出；提醒信第一輪會替接下來 24 小時內的參觀補排（見 `docs/website-admin/operations.md`）。之前因為沒設定而略過的信不會補寄。
-- Resend 免費方案有每日與每月寄信上限（以 Resend 定價頁為準）；超過時通知會以 `ResendQuotaError` 失敗並自動重試，後台「通知」頁看得到。
+- Resend 免費方案有每日與每月寄信上限（以 Resend 定價頁為準）；超過時通知會以 `ResendQuotaError` 失敗並自動重試（2026-12-22 起每日額度與寄太快最多試 25 次、約 10 小時，每月額度用完試 5 次就停）；試過 5 次仍沒送出就列進後台「通知」頁的寄送失敗清單，還會再試的標「還在自動重試」。
 - 寄件地址是不收信的位址時，家長直接回信會被退；信的內文已寫「請勿直接回覆」。
 - 還沒在 Resend 驗證網域就設變數：每封信都會被拒（`ResendRejectedError`），不會寄出也不會漏到別處。
 
@@ -4195,10 +4242,10 @@ api 改成優先採信 `WEBSITE_TRUSTED_CLIENT_IP_HEADER` 指定的 header，
 - **開關**：`NUXT_ERROR_REPORTS_ENABLED`（web，選填）。production 預設開；設 `false` 後伺服器直接回 204（執行期改變數即可，不用重建映像）。
 - **回退**：舊版程式不認識 `error_groups`，表留著不影響；要停用只關開關即可。
 
-**外部存活監測**：`.github/workflows/uptime.yml` 每 10 分鐘執行 `deploy/uptime_check.py`，從 GitHub 的機器打正式站，檢查首頁、`/api/website/v1/health`（status ok、environment production）、`/api/public-site`（有已發布內容，會讀資料庫）、`/admin/`；每項最多 3 次、間隔 20 秒（撐過部署重啟）、逾時 15 秒，失敗就用 `::error::` 註記並讓 workflow 失敗。User-Agent 固定 `ivy-website-uptime/1.0`，不帶帳號或 email。
+**外部存活監測**：`.github/workflows/uptime.yml` 排程每 10 分鐘（GitHub 實際平均一天只跑約 3 次，2026-12-22 統計；要及時知道停機得靠 UptimeRobot）執行 `deploy/uptime_check.py`，從 GitHub 的機器打正式站，檢查首頁、`/api/website/v1/health`（status ok、environment production）、`/api/public-site`（有已發布內容，會讀資料庫）、`/admin/`；每項最多 3 次、間隔 20 秒（撐過部署重啟）、逾時 15 秒，失敗就用 `::error::` 註記並讓 workflow 失敗。User-Agent 固定 `ivy-website-uptime/1.0`，不帶帳號或 email。
 
 - **通知**：workflow 失敗時 GitHub 寄失敗通知信給**最後修改排程（cron 那一行）的人**；對方的 GitHub 帳號通知設定要開 Actions 失敗通知（Settings → Notifications → Actions）。要換人，由新的人修改一次 `uptime.yml` 的 cron 並提交。
-- **限制**：排程只在預設分支（main）執行，GitHub 負載高時可能延遲數分鐘甚至略過一次；公開 repo 連續 60 天沒有任何活動，GitHub 會自動停用排程（到 Actions 頁手動重新啟用）。這是外部的粗略監測，不取代 Railway 自己的 healthcheck。
+- **限制**：排程只在預設分支（main）執行，GitHub 負載高時會略過，實測大多數都被略過；公開 repo 連續 60 天沒有任何活動，GitHub 會自動停用排程（到 Actions 頁手動重新啟用）。這是外部的粗略監測，不取代 Railway 自己的 healthcheck。
 - **改網址**：預設打正式站網址；要改打別的網址，在 repo 的 Settings → Secrets and variables → Actions → Variables 設 `UPTIME_BASE_URL`。也可以在 Actions 頁手動 Run workflow 立刻跑一次。
 - **本機試跑**：`python3 deploy/uptime_check.py [網址]`（結束碼 0 全部正常、1 有項目失敗）。macOS 的 python.org 版 Python 沒裝憑證時四項都會報 `SSLCertVerificationError`（不是網站壞了），前面加 `SSL_CERT_FILE=/etc/ssl/cert.pem`；GitHub 的機器不受影響。
 

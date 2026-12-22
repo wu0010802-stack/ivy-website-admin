@@ -21,7 +21,9 @@ from app.admissions.geo.models import DATASETS, GeoDatasetStatus
 from app.auth.models import Role
 from app.booking.models import OutboxMessage, OutboxStatus
 from app.content.models import ContentItem, ContentRevision, PublishJob
+from app.facebook.models import FacebookPageSync
 from app.media.models import MediaJob, MediaStatus
+from app.meta_leads.models import MetaLeadSync
 from app.notifications.email_adapter import EmailNotConfigured
 from app.common import ratelimit
 from app.operations import audit_service, system_status
@@ -355,10 +357,11 @@ async def test_dataset_list_follows_backend_datasets(db_session):
 
 async def test_failed_outbox_messages_are_counted_but_not_attention(db_session):
     receipt = await legacy_request(db_session, status="confirmed")
-    db_session.add_all([_outbox(receipt, OutboxStatus.FAILED), _outbox(receipt, OutboxStatus.SENT)])
+    # _outbox 一律 attempts=5：還在排隊的代表對方服務中斷、超過一般次數仍在自動重試（2026-12-22）。
+    db_session.add_all([_outbox(receipt, OutboxStatus.FAILED), _outbox(receipt, OutboxStatus.SENT), _outbox(receipt, OutboxStatus.PENDING)])
     await db_session.commit()
     row = _by_key(await system_status.notification_items(db_session))["failed_outbox"]
-    assert (row.level, row.detail) == ("info", {"count": 1})
+    assert (row.level, row.detail) == ("info", {"count": 1, "retrying": 1})
 
 
 async def test_failed_publish_jobs_count_only_the_unresolved_ones(db_session):
@@ -372,7 +375,7 @@ async def test_failed_publish_jobs_count_only_the_unresolved_ones(db_session):
 async def test_no_failures_means_notification_rows_are_ok(db_session):
     items = await system_status.notification_items(db_session)
     assert [(item.key, item.level, item.detail) for item in items] == [
-        ("failed_outbox", "ok", {"count": 0}),
+        ("failed_outbox", "ok", {"count": 0, "retrying": 0}),
         ("failed_publish_jobs", "ok", {"count": 0}),
     ]
 
@@ -687,3 +690,196 @@ async def test_test_email_result_survives_an_audit_write_failure(admin_client, d
     assert response.json() == {"ok": True, "error": None}
     assert len(mailer.sent) == 2
     assert len(await _test_email_audits(db_session)) == 1
+
+
+# --- 粉專貼文與廣告名單同步（2026-12-22） ------------------------------------------
+# 義華的粉專授權 2027-02-24 到期，到期後貼文和廣告名單都會停；原本只有打開那兩頁才看得到，總覽和這一頁都不會提醒。
+
+
+def _social_settings(app, **changes):
+    return _settings(app, **{
+        "facebook_access_token": "page-token-should-not-leak", "facebook_pages": "yihua=1111111111,minghua=2222222222",
+        "meta_leads_enabled": True, "meta_leads_pages": "yihua=1111111111", **changes,
+    })
+
+
+def _social_loop(*, running=True, ran=False, **expires):
+    return SimpleNamespace(running=running, access_expires=expires, last_run_at=NOW if ran else None)
+
+
+def _page_sync(campus_key: str, *, ok_ago: timedelta | None, error: str | None = None) -> FacebookPageSync:
+    return FacebookPageSync(
+        campus_key=campus_key, page_id="1", last_attempt_at=NOW, last_error=error,
+        last_success_at=None if ok_ago is None else NOW - ok_ago,
+    )
+
+
+def _lead_sync(campus_key: str, *, ok_ago: timedelta | None, error: str | None = None) -> MetaLeadSync:
+    return MetaLeadSync(
+        campus_key=campus_key, page_id="1", last_attempt_at=NOW, last_error=error,
+        last_success_at=None if ok_ago is None else NOW - ok_ago,
+    )
+
+
+async def _social(db_session, app, *rows, facebook=None, leads=None, **changes):
+    db_session.add_all(rows)
+    await db_session.commit()
+    items = _by_key(await system_status.social_items(
+        db_session, _social_settings(app, **changes), facebook or _social_loop(), leads or _social_loop(), NOW
+    ))
+    return items["facebook_sync"], items["meta_leads_sync"]
+
+
+async def test_social_sync_rows_are_off_when_not_configured(app, db_session):
+    items = _by_key(await system_status.social_items(db_session, app.state.settings, None, None, NOW))
+    assert {key: item.level for key, item in items.items()} == {"facebook_sync": "off", "meta_leads_sync": "off"}
+
+
+async def test_social_sync_ok_and_before_the_first_run(app, db_session):
+    # 剛部署、還沒跑第一輪：沒有任何紀錄，不算故障。
+    facebook, leads = await _social(db_session, app)
+    assert (facebook.level, leads.level) == ("ok", "ok")
+    assert facebook.detail["last_success_at"] is None
+    facebook, leads = await _social(
+        db_session, app, _page_sync("yihua", ok_ago=timedelta(hours=1)), _page_sync("minghua", ok_ago=timedelta(minutes=20)),
+        _lead_sync("yihua", ok_ago=timedelta(minutes=1)),
+    )
+    assert (facebook.level, leads.level) == ("ok", "ok")
+    # 多校時報最舊的那個（最保守）。
+    assert facebook.detail["last_success_at"] == NOW - timedelta(hours=1)
+
+
+async def test_social_sync_needs_attention_only_after_failing_for_a_while(app, db_session):
+    # Meta 偶爾失敗一兩次：還在門檻內不算（貼文 3 小時、名單 30 分鐘）。
+    facebook, leads = await _social(
+        db_session, app, _page_sync("yihua", ok_ago=timedelta(hours=2), error="讀取貼文（HTTP 500）"),
+        _lead_sync("yihua", ok_ago=timedelta(minutes=10), error="讀取即時表單（HTTP 500）"),
+    )
+    assert (facebook.level, leads.level) == ("ok", "ok")
+
+
+async def test_social_sync_failing_past_the_threshold_names_the_campus(app, db_session):
+    facebook, leads = await _social(
+        db_session, app, _page_sync("yihua", ok_ago=timedelta(hours=4), error="取得粉專權杖（HTTP 400、code 190）"),
+        _page_sync("minghua", ok_ago=timedelta(minutes=5)),
+        _lead_sync("yihua", ok_ago=timedelta(minutes=31), error="取得粉專權杖（HTTP 400、code 190）"),
+    )
+    assert (facebook.level, facebook.detail["failed_campuses"], facebook.detail["stale_minutes"]) == ("attention", ["義華校"], 180)
+    assert (leads.level, leads.detail["failed_campuses"], leads.detail["stale_minutes"]) == ("attention", ["義華校"], 30)
+
+
+async def test_social_sync_that_never_succeeded_is_listed_apart(app, db_session):
+    # 新接一校、第一輪就失敗：不能說成「超過 3 小時沒有同步成功」。
+    facebook, _ = await _social(db_session, app, _page_sync("yihua", ok_ago=None, error="取得粉專權杖（HTTP 400、code 190）"))
+    assert (facebook.level, facebook.detail["never_synced"], facebook.detail["failed_campuses"]) == ("attention", ["義華校"], [])
+
+
+async def test_social_sync_campus_key_typo_does_not_look_like_just_started(app, db_session):
+    # 同步程式不認得的校區代號只記警告就略過、不寫紀錄：跑過一輪還沒有紀錄就要說出來。
+    typo = dict(facebook_pages="yihau=1111111111", meta_leads_pages="yihau=1111111111")
+    fresh, _ = await _social(db_session, app, **typo)
+    assert fresh.level == "ok"
+    facebook, leads = await _social(db_session, app, facebook=_social_loop(ran=True), leads=_social_loop(ran=True), **typo)
+    assert (facebook.level, facebook.detail["never_synced"]) == ("attention", ["yihau"])
+    assert (leads.level, leads.detail["never_synced"]) == ("attention", ["yihau"])
+
+
+async def test_social_sync_threshold_follows_long_intervals(app, db_session):
+    facebook, leads = await _social(
+        db_session, app, _page_sync("yihua", ok_ago=timedelta(hours=20)), _lead_sync("yihua", ok_ago=timedelta(hours=2)),
+        facebook_sync_seconds=86400, meta_leads_sync_seconds=3600,
+    )
+    assert (facebook.level, facebook.detail["stale_minutes"]) == ("ok", 3 * 24 * 60)
+    assert (leads.level, leads.detail["stale_minutes"]) == ("ok", 180)
+
+
+async def test_social_leads_row_checks_the_campuses_that_sync_leads(app, db_session):
+    facebook, leads = await _social(
+        db_session, app, _page_sync("yihua", ok_ago=timedelta(minutes=5)), _lead_sync("renwu", ok_ago=timedelta(hours=1)),
+        facebook_pages="yihua=1111111111", meta_leads_pages="renwu=3333333333",
+    )
+    assert facebook.level == "ok"
+    assert (leads.level, leads.detail["failed_campuses"]) == ("attention", ["仁武校"])
+
+
+async def test_social_sync_ignores_campuses_that_were_removed_from_the_settings(app, db_session):
+    facebook, _ = await _social(
+        db_session, app, _page_sync("renwu", ok_ago=timedelta(days=30), error="舊設定留下的列"), _page_sync("yihua", ok_ago=timedelta(minutes=5))
+    )
+    assert facebook.level == "ok"
+
+
+async def test_social_sync_loop_not_running_is_attention(app, db_session):
+    items = _by_key(await system_status.social_items(db_session, _social_settings(app), None, _social_loop(running=False), NOW))
+    assert (items["facebook_sync"].level, items["meta_leads_sync"].level) == ("attention", "attention")
+    assert items["facebook_sync"].detail["running"] is False
+
+
+# NOW 是台北 10/15 中午；剩幾天照台北的日曆算：畫面只寫日期，用 24 小時進位會在前一天寫「剩 2 天」。
+@pytest.mark.parametrize(("expires", "expiring"), [
+    (datetime(2026, 10, 30, 4, 0, tzinfo=timezone.utc), None),  # 15 天後
+    (datetime(2026, 10, 29, 3, 0, tzinfo=timezone.utc), (14, False)),
+    (datetime(2026, 10, 16, 15, 0, tzinfo=timezone.utc), (1, False)),  # 明天晚上 11 點
+    (datetime(2026, 10, 15, 9, 0, tzinfo=timezone.utc), (0, False)),  # 今天傍晚
+    (datetime(2026, 10, 15, 3, 0, tzinfo=timezone.utc), (0, True)),  # 一小時前
+])
+async def test_social_access_expiry_warns_two_weeks_ahead(app, db_session, expires, expiring):
+    facebook, leads = await _social(
+        db_session, app, _page_sync("yihua", ok_ago=timedelta(minutes=5)), _page_sync("minghua", ok_ago=timedelta(minutes=5)),
+        facebook=_social_loop(ran=True, yihua=expires, minghua=None),
+    )
+    assert facebook.detail["access_expires_at"] == expires
+    # minghua 是不會到期的權杖：不是「查不到」。
+    assert facebook.detail["access_unknown"] == []
+    if expiring is None:
+        assert (facebook.level, facebook.detail["access_expiring"]) == ("ok", [])
+    else:
+        days, expired = expiring
+        assert facebook.level == "attention"
+        assert facebook.detail["access_expiring"] == [{
+            "campuses": ["義華校"], "expires_at": expires, "expired": expired, "days_left": days, "posts": True, "leads": True,
+        }]
+    # 同一把授權只算一項要注意，不重複計兩次。
+    assert leads.level == "ok"
+
+
+async def test_social_access_expired_campus_does_not_hide_the_others(app, db_session):
+    soon = NOW + timedelta(days=2)
+    facebook, _ = await _social(
+        db_session, app, facebook_pages="yihua=1111111111", meta_leads_pages="yihua=1,minghua=2,renwu=3,chongde=4",
+        facebook=_social_loop(yihua=soon + timedelta(seconds=5), minghua=soon, renwu=soon, chongde=NOW - timedelta(days=20)),
+    )
+    # 已到期的在前；同一天到期、停掉的東西也相同的併一組（差幾秒不算兩天），只拉名單的校區不說貼文會停。
+    assert [(group["campuses"], group["expired"], group["days_left"], group["posts"], group["leads"]) for group in facebook.detail["access_expiring"]] == [
+        (["崇德校"], True, 0, False, True), (["明華校", "仁武校"], False, 2, False, True), (["義華校"], False, 2, True, True),
+    ]
+
+
+async def test_social_access_expiry_that_cannot_be_looked_up_is_said_out_loud(app, db_session):
+    rows = (_page_sync("yihua", ok_ago=timedelta(minutes=5)), _page_sync("minghua", ok_ago=timedelta(minutes=5)))
+    facebook, _ = await _social(db_session, app, *rows, facebook=_social_loop(ran=True, minghua=NOW + timedelta(days=60)))
+    assert (facebook.level, facebook.detail["access_unknown"]) == ("ok", ["義華校"])
+    # 還沒跑過第一輪：不是查不到。
+    facebook, _ = await _social(db_session, app, facebook=_social_loop())
+    assert facebook.detail["access_unknown"] == []
+
+
+async def test_social_sync_counts_toward_attention_and_never_leaks_the_token(app, db_session):
+    db_session.add(_lead_sync("yihua", ok_ago=timedelta(hours=2), error="取得粉專權杖（HTTP 400、code 190）"))
+    await db_session.commit()
+    settings = _social_settings(
+        app, admissions_enabled=False, geo_auto_sync=False, background_jobs_interval_seconds=0, media_video_processing="inline",
+    )
+    # 兩個迴圈各給不同的狀態：接反了授權那一列就不會亮。
+    state = SimpleNamespace(
+        maintenance=None, media_jobs=None, geo_sync=None,
+        facebook_sync=_social_loop(ran=True, yihua=NOW + timedelta(days=3), minghua=NOW + timedelta(days=60)), meta_leads_sync=_social_loop(),
+    )
+    db_session.add_all([_page_sync("yihua", ok_ago=timedelta(minutes=5)), _page_sync("minghua", ok_ago=timedelta(minutes=5))])
+    await db_session.commit()
+    status = await system_status.build_status(db_session, state, settings, NOW)
+    background = _by_key(status.background)
+    assert background["facebook_sync"].detail["access_expiring"][0]["days_left"] == 3
+    assert (background["facebook_sync"].level, background["meta_leads_sync"].level) == ("attention", "attention")
+    assert status.attention_count == 2
+    assert "should-not-leak" not in status.model_dump_json()

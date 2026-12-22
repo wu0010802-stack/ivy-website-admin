@@ -2,6 +2,8 @@
 設定、Graph API 同步、轉成 campus_news 草稿、略過與權限。Meta 一律用 httpx.MockTransport 假造。"""
 from __future__ import annotations
 
+import hashlib
+import hmac
 import io
 import logging
 import uuid
@@ -18,7 +20,7 @@ from sqlalchemy import func, select
 from app.config import Settings
 from app.facebook.models import FacebookPagePost, FacebookPageSync
 from app.facebook.service import article_id, build_article
-from app.facebook.sync import sync_pages
+from app.facebook.sync import access_expiries, sync_pages
 from app.media.models import MediaAsset, MediaKind
 from app.operations.models import AuditLogEntry
 
@@ -591,3 +593,106 @@ async def test_loop_runs_and_stops(app, monkeypatch):
         await asyncio.sleep(0.01)
     await loop.stop(timeout=2)
     assert len(calls) >= 2 and not loop.running and loop.last_run_at is not None
+
+
+# ── 授權到期（2026-12-22，系統狀態頁提前提醒） ─────────────────────────
+
+ADS_USER_TOKEN = "ADS-USER-TOKEN-should-never-leak"
+DATA_ACCESS_ENDS = datetime(2027, 2, 24, 4, 0, tzinfo=timezone.utc)
+
+
+def _debug_token(requests: list, *, refused: tuple[str, ...] = (), expires_at: int = 0, data_access: int | None = None):
+    """refused：用這幾把去問會被 Meta 退回。"""
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = dict(pair.split("=", 1) for pair in request.content.decode().split("&"))
+        caller = request.headers["authorization"].removeprefix("Bearer ")
+        requests.append((caller, form["input_token"], form.get("appsecret_proof")))
+        # 權杖不能進網址：httpx 的 INFO 紀錄會印完整網址。
+        assert "should-never-leak" not in str(request.url)
+        if caller in refused:
+            return httpx.Response(400, json={"error": {"message": f"bad {caller}", "code": 190}})
+        return httpx.Response(200, json={"data": {
+            "type": "PAGE", "expires_at": expires_at, "scopes": [],
+            "data_access_expires_at": int(DATA_ACCESS_ENDS.timestamp()) if data_access is None else data_access,
+        }})
+    return httpx.MockTransport(handler)
+
+
+async def test_access_expiry_is_asked_with_the_ads_user_token_once_per_token(app):
+    requests: list = []
+    settings = _settings(app.state.settings, meta_ads_access_token=ADS_USER_TOKEN, facebook_minghua_access_token=PAGE_TOKEN)
+    result = await access_expiries(settings, transport=_debug_token(requests))
+    assert result == {"yihua": DATA_ACCESS_ENDS, "minghua": DATA_ACCESS_ENDS}
+    # Meta 只保證 App 權杖或同一個 App 的用戶權杖查得到別把權杖。
+    assert requests == [(ADS_USER_TOKEN, SYSTEM_TOKEN, None), (ADS_USER_TOKEN, PAGE_TOKEN, None)]
+
+
+async def test_access_expiry_proof_belongs_to_the_token_that_asks(app):
+    requests: list = []
+    settings = _settings(app.state.settings, meta_ads_access_token=ADS_USER_TOKEN, facebook_app_secret="app-secret")
+    await access_expiries(settings, transport=_debug_token(requests))
+    proof = hmac.new(b"app-secret", ADS_USER_TOKEN.encode(), hashlib.sha256).hexdigest()
+    assert requests == [(ADS_USER_TOKEN, SYSTEM_TOKEN, proof)]
+
+
+async def test_access_expiry_asks_with_the_token_itself_when_the_ads_token_is_dead(app, caplog):
+    # 兩把授權分開到期（粉專 2027-02-24、廣告花費 2027-02-27）：廣告那把失效不能讓粉專的提醒跟著消失。
+    requests: list = []
+    settings = _settings(app.state.settings, meta_ads_access_token=ADS_USER_TOKEN)
+    with caplog.at_level(logging.WARNING, logger="app.facebook.sync"):
+        result = await access_expiries(settings, transport=_debug_token(requests, refused=(ADS_USER_TOKEN,)))
+    assert result["yihua"] == DATA_ACCESS_ENDS
+    assert [caller for caller, _, _ in requests] == [ADS_USER_TOKEN, SYSTEM_TOKEN]
+    assert "用廣告花費的權杖查不到" in caplog.text
+
+
+async def test_access_that_never_expires_is_none_not_unknown(app):
+    assert await access_expiries(_settings(app.state.settings), transport=_debug_token([], data_access=0)) == {"yihua": None, "minghua": None}
+
+
+async def test_access_expiry_shares_one_lookup_and_falls_back_to_the_token_itself(app):
+    requests: list = []
+    settings = _settings(app.state.settings)
+    result = await access_expiries(settings, transport=_debug_token(requests))
+    assert set(result) == {"yihua", "minghua"} and requests == [(SYSTEM_TOKEN, SYSTEM_TOKEN, None)]
+
+
+async def test_access_expiry_uses_whichever_date_comes_first(app):
+    sooner = datetime(2027, 1, 10, tzinfo=timezone.utc)
+    result = await access_expiries(_settings(app.state.settings), transport=_debug_token([], expires_at=int(sooner.timestamp())))
+    assert result["yihua"] == sooner
+
+
+async def test_access_expiry_covers_campuses_that_only_sync_leads(app):
+    settings = _settings(
+        app.state.settings, facebook_pages=f"yihua={YIHUA_PAGE}", meta_leads_enabled=True, meta_leads_pages="renwu=3333333333",
+    )
+    assert set(await access_expiries(settings, transport=_debug_token([]))) == {"yihua", "renwu"}
+
+
+async def test_access_expiry_lookup_failure_is_only_a_warning(app, caplog):
+    with caplog.at_level(logging.WARNING, logger="app.facebook.sync"):
+        assert await access_expiries(_settings(app.state.settings), transport=_debug_token([], refused=(SYSTEM_TOKEN,))) == {}
+    assert "權杖自己查不到 yihua、minghua 的到期時間" in caplog.text
+    assert "should-never-leak" not in caplog.text
+    # 沒設粉專就什麼都不查。
+    assert await access_expiries(app.state.settings) == {}
+
+
+async def test_sync_loop_keeps_the_last_known_expiry_when_a_later_lookup_fails(app, monkeypatch):
+    from app.workers import facebook_loop
+
+    answers = [{"yihua": DATA_ACCESS_ENDS}, {}]
+
+    async def fake_sync(session_factory, settings):
+        return []
+
+    async def fake_expiries(settings):
+        return answers.pop(0)
+
+    monkeypatch.setattr(facebook_loop, "sync_pages", fake_sync)
+    monkeypatch.setattr(facebook_loop, "access_expiries", fake_expiries)
+    loop = facebook_loop.FacebookSyncLoop(app.state.session_factory, app.state.settings, interval_seconds=3600)
+    await loop.run_once()
+    await loop.run_once()
+    assert loop.access_expires == {"yihua": DATA_ACCESS_ENDS}

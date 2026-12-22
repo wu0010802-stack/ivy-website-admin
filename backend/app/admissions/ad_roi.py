@@ -13,6 +13,7 @@ import calendar
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
 from sqlalchemy import and_, case, exists, func, literal, or_, select
@@ -100,7 +101,8 @@ def _ratio(spend: int | None, denominator: int) -> int | None:
     """成本＝花費 ÷ 分母四捨五入；沒花費或分母 0 回 None（§7.3）。"""
     if spend is None or denominator <= 0:
         return None
-    return round(spend / denominator)
+    # 剛好 .5 時 round() 會取偶數（252.5 → 252），改成一般的四捨五入（2026-12-22，#180）。
+    return int((Decimal(spend) / denominator).quantize(Decimal(1), rounding=ROUND_HALF_UP))
 
 
 def _google_section(state: GoogleState) -> dict:

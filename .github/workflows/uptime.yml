@@ -1,9 +1,10 @@
 name: Website uptime
 
-# 外部存活監測（2026-11-05）：每 10 分鐘從 GitHub 的機器打正式站，掛了就讓這個 workflow 失敗，
+# 外部存活監測（2026-11-05）：從 GitHub 的機器打正式站，掛了就讓這個 workflow 失敗，
 # GitHub 會寄失敗通知信（帳號的 Actions 通知要開）。檢查內容與重試規則見 deploy/uptime_check.py，
 # 設定與限制見 deploy/README.md「外部存活監測」。
-# 排程只在預設分支（main）上執行，可能延遲數分鐘；公開 repo 60 天沒有活動，GitHub 會停用排程。
+# 排程寫每 10 分鐘，GitHub 實際平均一天只跑約 3 次、最長隔 26 小時（2026-11-06 到 12-21 統計）：只能當備用，
+# 及時通知要靠 UptimeRobot（步驟在 deploy/README.md，需要本人註冊）。只在預設分支（main）上執行；公開 repo 60 天沒有活動，GitHub 會停用排程。
 # 網址預設正式站，要改打別的網址在 repo 的 Variables 設 UPTIME_BASE_URL。
 on:
   schedule:

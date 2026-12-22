@@ -35,8 +35,6 @@ export const easeOut = (t: number) => 1 - Math.pow(1 - t, 3)
 /** 釘住的條件（不用範圍寫法：Safari 16.4 以前不認得） */
 export const PIN_QUERY = '(min-width: 1100px) and (min-height: 600px)'
 export const MOTION_QUERY = '(prefers-reduced-motion: no-preference)'
-/** 換版面時找「正在看的那一塊」：頂端過了頁首線（scroll-padding）幾 px 內都算（WebKit 整數捲動的小數誤差） */
-export const ANCHOR_SLACK = 4
 
 /**
  * 首屏：標題收了多少（t，0→1）與捲動進度（w，0→1）→ 還沒打開多少（qt：標題、q：拱窗；1＝起始、0＝完成）。
@@ -498,21 +496,22 @@ export function createEnvironmentWindows(root: HTMLElement, options: Environment
     stopsTravel = Math.max(1, (el.stopsSec?.offsetHeight ?? 0) - (el.stopsStage?.offsetHeight ?? 0))
     heroLayout(); heartsLayout(); stopsLayout()
   }
-  /** 使用者正在看的那一塊（頂端在頁首以上、最靠下的一塊）與它現在的位置：換版面後把它放回原位。
-   *  判斷線多留 ANCHOR_SLACK：WebKit 的捲動位置只能是整數，章節頂端會帶著小數誤差（實測 #meals 落在 113.4、線在 113），
-   *  只留 1px 時會改挑上一塊（六個空間），換回釘住版面後那一塊長高 751px，正在看的章節就被推走（2026-11-20）。
-   *  每一塊都高好幾百 px，多幾 px 不會挑錯。 */
+  /** 使用者正在看的那一塊（頁首以下的畫面裡占最高的一塊）與它現在的位置：換版面後把它放回原位。
+   *  不能用「頂端越過頁首線的最後一塊」：剛捲進下一章、它的頂端還在線下幾 px 時會挑到上一塊，釘住版面讓上一塊長高後，
+   *  正在看的章節就被推走 750–945px（2026-12-22 真瀏覽器量到；2026-11-20 WebKit 的小數誤差是同一個原因）。 */
   function anchor(): { target: Element; top: number } | null {
     let found: { target: Element; top: number } | null = null
-    const edge = Math.max(HH, parseFloat(getComputedStyle(html).scrollPaddingTop) || 0) + ANCHOR_SLACK
+    let most = 0
+    const edge = Math.max(HH, parseFloat(getComputedStyle(html).scrollPaddingTop) || 0)
     for (const target of $$(':scope > section, .renv-stops-sec')) {
-      const top = target.getBoundingClientRect().top
-      if (top <= edge) found = { target, top }
+      const { top, bottom } = target.getBoundingClientRect()
+      const seen = Math.min(bottom, innerHeight) - Math.max(top, edge)
+      if (seen > 0 && seen >= most) { most = seen; found = { target, top } }
     }
     return found && found.target !== el.hero ? found : null
   }
-  function landedOnHash(): boolean {
-    if (location.hash.length < 2) return false
+  /** 一般進站（不是重新整理、也不是整頁的上一頁／下一頁）：捲動位置沒有人會再還原。 */
+  function freshLoad(): boolean {
     const nav = performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined
     return nav?.type !== 'reload' && nav?.type !== 'back_forward'
   }
@@ -528,9 +527,10 @@ export function createEnvironmentWindows(root: HTMLElement, options: Environment
     const pin = fx && allowPin && mqPin.matches
     if (started && fx === FX && pin === PIN) return
     const first = !started
-    // 啟動時只有「帶著 #章節 進來」才補位置（瀏覽器已經跳到那一章，加了釘住的高度後要把它放回原位）；
+    // 啟動時：一般進站要補位置。帶著 #章節 進來時瀏覽器已經跳到那一章；沒帶的話，這支腳本晚到（慢網路）時訪客也可能已經往下捲，
+    // 加上釘住的高度會把正在看的章節推走 945–1695px（2026-12-22 正式站實測，CLS 0.57–1.0）。畫面大半還是首屏時 anchor() 回 null，不補。
     // 重新整理、上一頁的絕對位置交給 Router 等版面就緒後還原，這裡不再補一遍。
-    const saved = !first || landedOnHash() ? anchor() : null
+    const saved = !first || freshLoad() ? anchor() : null
     started = true
     FX = fx; PIN = pin
     html.classList.toggle('renv-fx', FX)

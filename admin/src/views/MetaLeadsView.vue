@@ -35,6 +35,8 @@ const linked = route.query.campus
 const campus = ref(typeof linked === 'string' && visibleCampusKeys.value.includes(linked) ? linked : selected.value)
 const status = ref<Status>('new')
 const data = ref<MetaLeadListOut | null>(null)
+// 手上這份名單是哪個頁籤的：換了頁籤、新的還沒回來時，不把上一個頁籤的名單放在新頁籤底下（2026-12-22，#177）。
+const listStatus = ref<MetaLeadState | null>(null)
 const loading = ref(false)
 const loadError = ref<string | null>(null)
 // 正在做的動作：同步、或對某一筆略過／放回；同時只做一件，避免連點。
@@ -70,6 +72,7 @@ let loadedAt = 0
 async function load(options: { quiet?: boolean } = {}) {
   if (!campus.value) return
   const request = requests.begin()
+  const wanted = status.value
   if (!options.quiet) {
     loading.value = true
     loadError.value = null
@@ -81,10 +84,15 @@ async function load(options: { quiet?: boolean } = {}) {
     // 載入途中換了校區或頁籤：丟掉舊的回應，不然清單會和選中的頁籤對不上。
     if (requests.isCurrent(request)) {
       data.value = result
+      listStatus.value = wanted
       loadedAt = Date.now()
     }
   } catch (err) {
-    if (requests.isCurrent(request) && !options.quiet) loadError.value = apiErrorMessage(err, '讀不到廣告名單，請重新載入')
+    if (requests.isCurrent(request) && !options.quiet) {
+      loadError.value = apiErrorMessage(err, '讀不到廣告名單，請重新載入')
+      // 換頁籤後讀不到：手上只有上一個頁籤的清單，拿掉才看得到錯誤與「重新載入」。
+      if (listStatus.value !== wanted) data.value = null
+    }
   } finally {
     if (requests.isCurrent(request) && !options.quiet) loading.value = false
   }
@@ -135,6 +143,7 @@ async function syncNow() {
     // 回應是這校的新名單分頁。
     if (status.value !== 'new') status.value = 'new'
     data.value = result
+    listStatus.value = 'new'
     loadedAt = Date.now()
   } catch (err) {
     notifyError(apiErrorMessage(err, '同步失敗，請稍後再試'))
@@ -254,7 +263,9 @@ const emptyText = computed(() => {
           </p>
         </div>
 
-        <p v-if="!data.leads.length" class="empty-note ml-none">{{ emptyText }}</p>
+        <!-- 換頁籤、新的清單還沒回來：頁籤留著，下面不放上一個頁籤的名單（2026-12-22，#177）。 -->
+        <el-skeleton v-if="listStatus !== status" animated :rows="4" />
+        <p v-else-if="!data.leads.length" class="empty-note ml-none">{{ emptyText }}</p>
         <template v-else>
           <p v-if="status === 'converted'" class="hint ml-note">轉成案件後，家長資料已移到案件裡，這裡不再保留。</p>
           <ul class="panel ml-list" :aria-busy="loading">

@@ -1,7 +1,7 @@
 // 系統狀態頁的文字（2026-10-15 規格 docs/specs/2026-10-15-admin-system-status-design.md §3.3）。
 // 後端只回 key、level 與結構化的 detail（鍵見 backend/app/operations/system_status.py），文案都在這裡；
 // systemStatus.test.ts 會比對後端的步驟名、公開資料清單與列 key，新增了沒補中文會失敗。
-import { formatDateTime } from '../api/labels'
+import { formatDate, formatDateTime } from '../api/labels'
 import type { SystemStatusItem } from '../api/types'
 
 export type StatusLevel = SystemStatusItem['level']
@@ -25,6 +25,8 @@ export const ITEM_LABELS: Record<string, string> = {
   maintenance: '維護排程',
   media_jobs: '影片轉檔',
   geo_sync_loop: '公開資料同步程式',
+  facebook_sync: '粉專貼文同步',
+  meta_leads_sync: '廣告名單同步',
   error_reports: '錯誤回報',
   failed_outbox: '通知寄送失敗',
   failed_publish_jobs: '排程發布失敗',
@@ -143,6 +145,57 @@ function describeGeoLoop(item: SystemStatusItem, d: Detail): string {
   return d.last_run_at ? `上次同步 ${when(d.last_run_at)}` : '剛啟動，還沒有跑完第一輪'
 }
 
+const span = (minutes: number): string => (minutes >= 60 && minutes % 60 === 0 ? `${minutes / 60} 小時` : `${minutes} 分鐘`)
+
+const names = (value: unknown): string => (Array.isArray(value) ? (value as string[]).join('、') : '')
+
+function syncProblems(d: Detail): string[] {
+  const failed = names(d.failed_campuses)
+  const never = names(d.never_synced)
+  return [
+    failed && `${failed}超過 ${span(count(d.stale_minutes))}沒有同步成功`,
+    never && `${never}還沒有同步成功過`,
+  ].filter(Boolean)
+}
+
+const lastSynced = (d: Detail): string => (d.last_success_at ? `上次同步 ${when(d.last_success_at)}` : '剛啟動，還沒有跑完第一輪')
+
+// 後端 system_status.py _access_detail 的一組：同一天到期、停掉的東西也相同的校區。
+interface AccessGroup { campuses: string[]; expires_at: string; expired: boolean; days_left: number; posts: boolean; leads: boolean }
+
+function describeAccess(group: AccessGroup): string {
+  const what = group.posts && group.leads ? '貼文和廣告名單都不會' : group.leads ? '廣告名單不會' : '貼文不會'
+  const whose = `${group.campuses.join('、')}的 Facebook 授權`
+  const day = formatDate(group.expires_at)
+  if (group.expired) return `${whose}已在 ${day} 到期，${what}再更新，請重新授權一次`
+  return `${whose} ${day} 到期（${group.days_left > 0 ? `剩 ${group.days_left} 天` : '今天'}），到期後${what}再更新，請重新授權一次`
+}
+
+// 粉專貼文同步（2026-12-22）：貼文和廣告名單用同一把 Facebook 授權，到期前 14 天在這一列提醒（門檻與天數由後端算）。
+function describeFacebookSync(item: SystemStatusItem, d: Detail): string {
+  if (item.level === 'off') return '沒有設定粉專，不會同步貼文'
+  if (!d.running) return '粉專貼文同步程式沒有在跑'
+  const expiring = Array.isArray(d.access_expiring) ? (d.access_expiring as AccessGroup[]) : []
+  const unknown = names(d.access_unknown)
+  const notes = [
+    // 有校區快到期時不再寫最早的到期日，下面已經逐校列出。
+    !expiring.length && d.access_expires_at ? `Facebook 授權到 ${formatDate(text(d.access_expires_at))}` : '',
+    unknown && `查不到${unknown}的 Facebook 授權到期日`,
+  ].filter(Boolean)
+  const problems = [...syncProblems(d), ...expiring.map(describeAccess)]
+  return problems.length ? [...problems, ...notes].join('；') : [lastSynced(d), ...notes].join('・')
+}
+
+function describeLeadsSync(item: SystemStatusItem, d: Detail): string {
+  if (item.level === 'off') return '沒有開啟廣告名單同步'
+  if (!d.running) return '廣告名單同步程式沒有在跑'
+  const problems = syncProblems(d)
+  return problems.length ? `${problems.join('；')}，新的廣告名單進不來` : lastSynced(d)
+}
+
+/** 同步出問題時才連過去：那兩頁看得到步驟與 Meta 錯誤代碼。只有授權快到期時那兩頁一切正常，連過去會找不到問題。 */
+const syncBroken = (item: SystemStatusItem, d: Detail): boolean => item.level === 'attention' && (!d.running || syncProblems(d).length > 0)
+
 // LINE 官方帳號（2026-11-16）：有設帳號時 detail.accounts 列出每個帳號本月用了幾則；用到八成或查不到額度算要注意。
 function describeLine(d: Detail): string {
   const base = d.configured ? '已設定，參觀通知會推到各校的 LINE 群組' : '園方群組推播未設定'
@@ -196,10 +249,18 @@ export function describeItem(item: SystemStatusItem, section: StatusSection): st
       return describeMedia(d)
     case 'geo_sync_loop':
       return describeGeoLoop(item, d)
+    case 'facebook_sync':
+      return describeFacebookSync(item, d)
+    case 'meta_leads_sync':
+      return describeLeadsSync(item, d)
     case 'error_reports':
       return count(d.open_last_24h) ? `過去 24 小時有 ${count(d.open_last_24h)} 種錯誤` : '過去 24 小時沒有未處理的錯誤'
     case 'failed_outbox':
-      return count(d.count) ? `${count(d.count)} 則通知自動重試後仍沒有送出` : '沒有寄送失敗的通知'
+      // retrying（2026-12-22）：寄信或 LINE 服務暫時有問題，試過 5 次以上、還會再自動試（最長約 10 小時）。
+      return [
+        count(d.count) ? `${count(d.count)} 則通知自動重試後仍沒有送出` : '',
+        count(d.retrying) ? `${count(d.retrying)} 則寄信或 LINE 服務暫時有問題，還在自動重試` : '',
+      ].filter(Boolean).join('；') || '沒有寄送失敗的通知'
     case 'failed_publish_jobs':
       return count(d.count) ? `${count(d.count)} 項排程發布時間到了沒有執行` : '沒有沒執行的排程發布'
     default:
@@ -219,10 +280,14 @@ export function itemLink(item: SystemStatusItem, section: StatusSection): { to: 
       return { to: '/policies', label: '前往個資與搜尋設定' }
     case 'media_jobs':
       return count(d.failed_assets) ? { to: '/media', label: '前往素材庫' } : null
+    case 'facebook_sync':
+      return syncBroken(item, d) ? { to: '/content/facebook-posts', label: '看 Facebook 貼文' } : null
+    case 'meta_leads_sync':
+      return syncBroken(item, d) ? { to: '/meta-leads', label: '看廣告名單' } : null
     case 'error_reports':
       return count(d.open_last_24h) ? { to: '/system-status#errors', label: '看錯誤' } : null
     case 'failed_outbox':
-      return count(d.count) ? { to: '/notifications', label: '重新寄送' } : null
+      return count(d.count) || count(d.retrying) ? { to: '/notifications', label: '重新寄送' } : null
     case 'failed_publish_jobs':
       return count(d.count) ? { to: '/releases?tab=schedules', label: '查看排程' } : null
     default:

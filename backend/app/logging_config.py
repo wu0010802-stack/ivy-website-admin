@@ -101,6 +101,21 @@ def _below_warning(record: logging.LogRecord) -> bool:
     return record.levelno < logging.WARNING
 
 
+def _split_uvicorn_streams() -> None:
+    """uvicorn 自己的啟動、關閉訊息（INFO）預設寫 stderr，平台日誌因此每次部署都多出幾行「錯誤」（2026-12-22）。
+    WARNING 以上照舊走 stderr，其他改走 stdout，格式沿用 uvicorn 的。"""
+    logger = logging.getLogger("uvicorn")
+    for handler in list(logger.handlers):
+        if type(handler) is not logging.StreamHandler or handler.stream is not sys.stderr or handler.level >= logging.WARNING:
+            continue
+        info = logging.StreamHandler(sys.stdout)
+        info.setLevel(handler.level)
+        info.setFormatter(handler.formatter)
+        info.addFilter(_below_warning)
+        handler.setLevel(logging.WARNING)
+        logger.addHandler(info)
+
+
 def configure_logging() -> None:
     root = logging.getLogger()
     if not root.handlers:
@@ -116,6 +131,7 @@ def configure_logging() -> None:
         root.setLevel(logging.INFO)
     # root 的 handler 收 app.* 與定期工作；uvicorn 自己的 handler 收 uvicorn.error
     # （ASGI 未處理例外的完整堆疊），它不往 root 傳。
+    _split_uvicorn_streams()
     _install_redaction(root)
     _install_redaction(logging.getLogger("uvicorn"))
     access = logging.getLogger("uvicorn.access")

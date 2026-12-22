@@ -8,7 +8,7 @@ import fixture from '../server/data/site-fixture.json'
 import type { Campus, EnvironmentPageContent, SiteContent } from '../app/types/site-content'
 import EnvironmentContent from '../app/components/EnvironmentContent.vue'
 import ResponsivePicture from '../app/components/ResponsivePicture.vue'
-import { ANCHOR_SLACK, MOTION_QUERY, PIN_QUERY, dayFrame, easeInOut, heartPath, heartsFrame, heartsGeometry, heroProgress, stopShapes, stopsFrame, titleRow } from '../app/utils/environment-windows'
+import { MOTION_QUERY, PIN_QUERY, dayFrame, easeInOut, heartPath, heartsFrame, heartsGeometry, heroProgress, stopShapes, stopsFrame, titleRow } from '../app/utils/environment-windows'
 
 // 環境頁 2026-11-17「拱窗打開」（比稿 design/environment-grand-directions-20261117/ 方向 B）的守門測試：
 // 伺服器輸出的結構、第四章先開哪一校、校名與下一所、水果小盤的位置、關鍵 CSS 規則、捲動敘事的純函式。
@@ -210,12 +210,6 @@ describe('五所校園：五扇線稿拱窗分頁（WAI-ARIA tabs）', () => {
   it('沒有腳本時分頁按了沒反應：五校的面板全部攤開', () => {
     expect(css).toContain('.renv-tour-panel[hidden]{display:none}')
     expect(css).toContain('@media (scripting:none){.renv-tour-panel[hidden]{display:grid}.renv-tour-panel+.renv-tour-panel{margin-top:40px}}')
-  })
-
-  it('換版面時「正在看的章節」判斷線留幾 px 容差：WebKit 整數捲動的小數誤差不會讓它改挑上一章（2026-11-20 #meals 被推走 751px）', () => {
-    expect(ANCHOR_SLACK).toBeGreaterThanOrEqual(2)
-    expect(ANCHOR_SLACK).toBeLessThanOrEqual(8)
-    expect(moduleSource).toContain("const edge = Math.max(HH, parseFloat(getComputedStyle(html).scrollPaddingTop) || 0) + ANCHOR_SLACK")
   })
 
   it('選哪一校，打開的面板都接在分頁底下：面板間距只在沒有腳本、全部攤開時才有（2026-11-20 只有義華接得上）', () => {

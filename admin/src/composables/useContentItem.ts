@@ -277,6 +277,8 @@ export interface ContentEditorState {
   review?: (decision: 'approve' | 'reject', note?: string) => Promise<boolean>
   schedules?: Ref<PublishJob[]>
   loadSchedules?: () => Promise<void>
+  /** 這份內容成功讀回來過一次（還沒讀過就不必先問排程）。 */
+  hasLoaded?: Ref<boolean>
   /** 排程發布最新一版（有未儲存修改會先存）；publishAt 帶時區的 ISO 字串 */
   schedule?: (publishAt: string) => Promise<boolean>
   cancelSchedule?: (jobId: string) => Promise<boolean>
@@ -992,6 +994,7 @@ export function useContentItem<TPayload extends object>(
     review,
     schedules,
     loadSchedules,
+    hasLoaded: computed(() => item.value !== null),
     schedule,
     cancelSchedule,
     acknowledgeSchedule,

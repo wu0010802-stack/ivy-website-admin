@@ -100,6 +100,65 @@ describe('文案', () => {
   })
 })
 
+// 2026-12-22：義華的粉專授權 2027-02-24 到期，原本只有打開貼文或廣告名單頁才看得到同步停了。
+describe('粉專貼文與廣告名單同步', () => {
+  const base = { running: true, failed_campuses: [], never_synced: [], last_success_at: '2026-12-22T01:00:00Z' }
+  const access = { access_expires_at: null, access_expiring: [], access_unknown: [] }
+  const facebook = (level: SystemStatusItem['level'], detail: Record<string, unknown> = {}) => item('facebook_sync', level, { ...base, ...access, stale_minutes: 180, ...detail })
+  const leads = (level: SystemStatusItem['level'], detail: Record<string, unknown> = {}) => item('meta_leads_sync', level, { ...base, stale_minutes: 30, ...detail })
+  const group = (changes: Record<string, unknown> = {}) => ({ campuses: ['義華校'], expires_at: '2027-02-24T04:00:00Z', expired: false, days_left: 12, posts: true, leads: true, ...changes })
+  const text = (row: SystemStatusItem) => describeItem(row, 'background')
+
+  it('正常時寫上次同步，查得到授權期限就一起寫；查不到要明說，不會到期的不寫', () => {
+    expect(text(facebook('ok', { access_expires_at: '2027-02-24T04:00:00Z' }))).toBe('上次同步 2026/12/22 09:00・Facebook 授權到 2027/02/24')
+    expect(text(facebook('ok', { access_unknown: ['義華校'] }))).toBe('上次同步 2026/12/22 09:00・查不到義華校的 Facebook 授權到期日')
+    expect(text(facebook('ok'))).toBe('上次同步 2026/12/22 09:00')
+    expect(text(leads('ok'))).toBe('上次同步 2026/12/22 09:00')
+    expect(text(leads('ok', { last_success_at: null }))).toBe('剛啟動，還沒有跑完第一輪')
+  })
+
+  it('授權快到期、今天到期、已到期：寫哪一校、哪一天、會停掉什麼、要做什麼', () => {
+    expect(text(facebook('attention', { access_expiring: [group()] })))
+      .toBe('義華校的 Facebook 授權 2027/02/24 到期（剩 12 天），到期後貼文和廣告名單都不會再更新，請重新授權一次')
+    expect(text(facebook('attention', { access_expiring: [group({ days_left: 0, leads: false })] })))
+      .toBe('義華校的 Facebook 授權 2027/02/24 到期（今天），到期後貼文不會再更新，請重新授權一次')
+    expect(text(facebook('attention', { access_expiring: [group({ expired: true, days_left: 0 })] })))
+      .toBe('義華校的 Facebook 授權已在 2027/02/24 到期，貼文和廣告名單都不會再更新，請重新授權一次')
+  })
+
+  it('多校各自的授權：每一組都列，只拉名單的校區不說貼文會停', () => {
+    expect(text(facebook('attention', {
+      access_expires_at: '2027-02-01T04:00:00Z',
+      access_expiring: [group({ campuses: ['崇德校'], expires_at: '2027-02-01T04:00:00Z', expired: true, days_left: 0, posts: false }), group({ campuses: ['明華校', '仁武校'], days_left: 2, posts: false })],
+    }))).toBe('崇德校的 Facebook 授權已在 2027/02/01 到期，廣告名單不會再更新，請重新授權一次；明華校、仁武校的 Facebook 授權 2027/02/24 到期（剩 2 天），到期後廣告名單不會再更新，請重新授權一次')
+  })
+
+  it('一直同步不成功：寫哪幾校、多久；從來沒成功過的分開寫；和授權到期同時發生時都寫', () => {
+    expect(text(leads('attention', { failed_campuses: ['義華校', '明華校'] }))).toBe('義華校、明華校超過 30 分鐘沒有同步成功，新的廣告名單進不來')
+    expect(text(leads('attention', { failed_campuses: ['義華校'], never_synced: ['明華校'] }))).toBe('義華校超過 30 分鐘沒有同步成功；明華校還沒有同步成功過，新的廣告名單進不來')
+    expect(text(facebook('attention', { failed_campuses: ['義華校'], access_expires_at: '2027-04-01T04:00:00Z' }))).toBe('義華校超過 3 小時沒有同步成功；Facebook 授權到 2027/04/01')
+    expect(text(facebook('attention', { failed_campuses: ['義華校'], access_expiring: [group({ expired: true, days_left: 0 })] })))
+      .toBe('義華校超過 3 小時沒有同步成功；義華校的 Facebook 授權已在 2027/02/24 到期，貼文和廣告名單都不會再更新，請重新授權一次')
+  })
+
+  it('沒開與沒在跑', () => {
+    expect(text(item('facebook_sync', 'off', { enabled: false }))).toBe('沒有設定粉專，不會同步貼文')
+    expect(text(item('meta_leads_sync', 'off', { enabled: false }))).toBe('沒有開啟廣告名單同步')
+    expect(text(facebook('attention', { running: false }))).toBe('粉專貼文同步程式沒有在跑')
+    expect(text(leads('attention', { running: false }))).toBe('廣告名單同步程式沒有在跑')
+  })
+
+  it('同步出問題才連到看得到錯誤的那一頁；只是授權快到期、或沒事時不放連結', () => {
+    const link = (row: SystemStatusItem) => itemLink(row, 'background')
+    expect(link(facebook('attention', { failed_campuses: ['義華校'] }))).toEqual({ to: '/content/facebook-posts', label: '看 Facebook 貼文' })
+    expect(link(leads('attention', { never_synced: ['義華校'] }))).toEqual({ to: '/meta-leads', label: '看廣告名單' })
+    expect(link(facebook('attention', { running: false }))).not.toBeNull()
+    expect(link(facebook('attention', { access_expiring: [group()] }))).toBeNull()
+    expect(link(facebook('ok'))).toBeNull()
+    expect(link(item('meta_leads_sync', 'off', { enabled: false }))).toBeNull()
+  })
+})
+
 describe('處理連結', () => {
   it('寄送失敗、排程發布失敗、轉檔失敗、公開資料出問題時才給連結，沒事的同一列沒有', () => {
     expect(itemLink(item('failed_outbox', 'info', { count: 3 }), 'notifications')).toEqual({ to: '/notifications', label: '重新寄送' })
