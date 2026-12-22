@@ -146,7 +146,15 @@ async function load() {
   }
 }
 
-watch([month, campusFilter], load)
+// 換校區時先拿掉舊校的場次與休假（2026-12-22，#174）：不然新校讀回來之前，標題已是新校、月曆和當天名單卻還是舊校的。
+// 換月份是同一校，原本的資料沒有錯，留著等新的。
+watch([month, campusFilter], (_now, [, previousCampus]) => {
+  if (campusFilter.value !== previousCampus) {
+    slots.value = []
+    holidays.value = new Map()
+  }
+  void load()
+})
 watch(tab, value => {
   if (value === 'calendar') void load()
 })
