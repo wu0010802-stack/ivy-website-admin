@@ -14,6 +14,13 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
 - 後台：<https://www.ivykidschool.com/admin/>
 - Railway 網址：<https://web-production-04caa.up.railway.app/>（部署 smoke 與過渡期使用，robots 全擋；轉址與收尾見 `docs/website-admin/migration-checklist.md`「切換後待辦」）
 
+## 2026-12-22 修掉兩支會偶發失敗的測試（PR #197，main `d6ea3a10`；已部署）
+
+只改測試與文件，內容見根目錄 README 同日段落。沒有 migration，不需先備份。PR 與 main 的 CI 都是第一次就全綠（[run 51027182837](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/51027182837)），從開始到部署完成約 12 分鐘。
+
+- **正式站唯讀檢查**（只發 GET，不登入）：`/release.json` 的 base_commit 是 `d6ea3a105a3bfc24beb02e251415a2b4b5fdd79f`；官網 9 頁在 1440、390 沒有 JS 錯誤、4xx／5xx 或水平溢出；後台登入頁正常，137 個 JS 分塊都能載入；api 啟動紀錄沒有錯誤。
+- 檢查時首頁逾時過一次：伺服器紀錄那段時間沒有錯誤、最慢 0.42 秒，也找不到逾時的那次請求；之後重開一百多頁沒有再發生。判斷在檢查用的電腦，確切原因沒有查到。
+
 ## 2026-12-22 後台開發工具 Vite 8.3.5 → 8.4.4（PR #185，main `967d3d46`；已部署）
 
 修補 GHSA-p4f5-76q4-ffq7（只影響對外開放的 Vite 開發伺服器，正式站不受影響）。只動 `admin/package.json` 與 lockfile，沒有 migration，不需先備份。

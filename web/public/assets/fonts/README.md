@@ -23,12 +23,11 @@ zip 為 `LINE_Seed_TW.zip`（ver02，Version 1.400），sha256 記在 `web/app/g
 
 ## 分片切法與首屏預載（`scripts/subset-critical-fonts.py`）
 
-兩個字重各切成 109 片互斥 `unicode-range` 分片，聯集＝完整字型 cmap（不含空白字元，見下）：
+兩個字重各切成 108 片互斥 `unicode-range` 分片，聯集＝完整字型 cmap（不含空白字元，見下）：
 
 1. **critical**：首屏用字（fixture 首頁主標＋五校名保底 ∪ `web/app/generated/first-screen-chars.json`
-   實際量到的首屏用字），只有首屏真的用到的字重才預載——2026-09-25 現況是 h1 最終被壓成 700
-   （`studio.css` 的 `.studio-hero h1` 被後續規則蓋成 `font-weight:700`），所以**只預載 Bold critical
-   （13,852 bytes）**，ExtraBold 不預載。
+   實際量到的首屏用字），只有首屏真的用到的字重才預載。2026-12-21 起首頁標語的關鍵字是 ExtraBold，
+   **兩個字重的 critical 都預載**（12,164＋11,924 bytes）。
 2. **page**（2026-10-05 起）：`web/app/generated/page-font-chars.json`（`scripts/page-font-chars.cjs`
    從正式站各頁收集的 LINE Seed 用字）扣掉 critical，依「哪幾頁的哪個字重用到」分組：同一批頁面
    一起用到的字切在同一片，英數標點固定一片。inline 進 `font-subsets.css`。原本依字頻切，每頁都要抓
@@ -41,12 +40,16 @@ zip 為 `LINE_Seed_TW.zip`（ver02，Version 1.400），sha256 記在 `web/app/g
    `subsets/lineseed-extended-<hash>.css`，由 `web/app/plugins/title-font-slices.client.ts`
    在瀏覽器執行時掛上（不阻塞渲染，也不讓每頁 HTML 多幾十 KB 的 unicode-range）。
 
-**LINE Seed 的 `@font-face` 只有這兩個來源**：`web/app/assets/css/font-subsets.css`（inline，700
-critical＋page＋site）與 `web/public/assets/fonts/subsets/lineseed-extended-<hash>.css`（其餘 700 全部
-與全部 800，共約 195 個 `@font-face`）。`styles.css`／任何其他檔案不能再另外宣告 LINE Seed 的
-`@font-face`（`web/tests/title-fonts.spec.ts` 會擋；兩份都留瀏覽器會重複下載同一批字）。
-`web/app/generated/font-manifest.json` 記錄來源、`preload[]`（目前只有 Bold critical）與各字重的片數／
+**LINE Seed 的 `@font-face` 只有這兩個來源**：`web/app/assets/css/font-subsets.css`（inline，700 的
+page＋site 與兩個字重的 critical）與 `web/public/assets/fonts/subsets/lineseed-extended-<hash>.css`（其餘 700、
+800 分片，檔尾再宣告一次兩個 critical，共約 200 個 `@font-face`）。`styles.css`／任何其他檔案不能再另外宣告
+LINE Seed 的 `@font-face`（`web/tests/title-fonts.spec.ts` 會擋；兩份都留瀏覽器會重複下載同一批字）。
+`web/app/generated/font-manifest.json` 記錄來源、`preload[]`（兩個 critical）與各字重的片數／
 位元組數，`nuxt.config.ts` 用 `...fontManifest.preload` 預載。
+
+**每個字重在兩支 CSS 裡的最後一段一定是 critical**（2026-12-22）。WebKit 算行高時，字型檔沒有空白字形就改用同字重
+最後宣告的那一段，並馬上下載它；不是 critical 的話，每頁會白抓用不到的分片，下載期間行高還會先換成後備字型。
+extended 檔尾那兩段看起來重複，不要刪：網址和 inline 的一樣，不會重複下載。
 
 重切指令（需 fontTools 4.63.0＋Brotli；預設讀 `output/fonts-src/LINE_Seed_TW.zip`——`output/` 已
 gitignore，沒有就下載，也可用 `--zip` 指定已下載的檔案）：
@@ -64,7 +67,8 @@ uv run --no-project --with 'fonttools[woff]==4.63.0' python scripts/subset-criti
 重跑會核對每片 cmap、每字字寬與 halt 值跟官方 OTF 一致，並拿凍結原型的 `assets/fonts/lineseed-bd.woff`／
 `lineseed-eb.woff`（737 字子集，`app.js`／`index.html` 專用，未受這次影響）逐字比對；完成後刪掉
 `subsets/` 裡沒用到的舊雜湊檔。空白字元刻意不放進字形（避免改變既有標題行寬），critical 的
-unicode-range 仍含 `U+20`，讓它成為 CSS 的 first available font（決定行框高度）。
+unicode-range 仍含 `U+20`，讓它成為 CSS 的 first available font（決定行框高度）；WebKit 要字型檔
+真的有空白字形才算，靠的是上面的宣告順序。
 
 **已刪除**：舊的 737 字子集 `lineseed-bd.woff(2)`／`lineseed-eb.woff(2)`（`subsets/lineseed-bd-critical-*`／
 `lineseed-bd-remaining-*`）與 `scripts/optimize-site-fonts.py`。`scripts/check-font-coverage.py` 是給
