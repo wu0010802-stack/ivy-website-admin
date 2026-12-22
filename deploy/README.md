@@ -14,6 +14,23 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
 - 後台：<https://www.ivykidschool.com/admin/>
 - Railway 網址：<https://web-production-04caa.up.railway.app/>（部署 smoke 與過渡期使用，robots 全擋；轉址與收尾見 `docs/website-admin/migration-checklist.md`「切換後待辦」）
 
+## 2026-12-22 優化盤點第三批：通知重試、預約逾時、錯誤頁電話、後台殘留舊資料（PR #190，main `8e16c9db`；已部署）
+
+內容見根目錄 README 同日段落。沒有 migration，不需先備份。
+
+使用者說「剩下的小問題也幫我處理掉」，PR 的 CI 全綠後說「幫我併入正式站」。以 merge commit 合併成 `8e16c9db`，main 的 CI 與部署見 [run 50995193724](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/50995193724)：7 項全綠（含 E2E），合併後約 14 分鐘完成部署（07:11 UTC）。
+
+- **正式站唯讀檢查**（只發 GET；統計、錯誤回報與第三方請求在瀏覽器裡擋掉，場次用假資料；下列「→」是同一支腳本在部署前後各跑一次）：
+  - `/release.json` 的 base_commit 是 `8e16c9db3e66ffac659eb895dfe718b712d8f6b0`，snapshot `d346552cf162…`。
+  - `/visit/renwu` 主鈕「致電洽詢」→「致電仁武校 07-375-7081」。
+  - 從關閉中的 `/anniversary` 離開再按上一頁：整頁空白 → 正常顯示「找不到這一頁」。
+  - `/about` 捲到 400px 後按 Shift+Tab：跳回 0、焦點掉出頁首 → 留在 400、焦點在膠囊裡。
+  - `/admin/assets/` 的 JS 沒有快取標頭 → `public, max-age=31536000, immutable`；不存在的檔案照舊 404 `no-cache`，`/admin/` 照舊 `no-store`。
+  - 桌機首頁整頁捲完的字型 104 KB → 63 KB。
+  - 無頭 Chrome 開 8 個頁面（手機 390）加首頁與 `/visit/yihua` 桌機，沒有 JS 錯誤、沒有 4xx／5xx；預約表單、驗證區與月曆都在。系統狀態 API 未登入回 401（要用 `admin.ivykidschool.com`，www 一律 404）。
+  - api 日誌：啟動與資料庫升級訊息改列 info；門牌、評鑑連不上各只剩一行原因、沒有堆疊；定期工作 `failed_steps=[]`；部署期間沒有 5xx。
+- **沒驗證**：真的寄信或 LINE 服務中斷時的重試、登入後的後台畫面（換校、LINE 開關、寄送失敗清單）、在籍清冊比對在正式站門牌表上的時間、iOS 實機。
+
 ## 2026-12-22 優化盤點第二批：機器人驗證提示、標題字型重切、兩張首屏照片、Facebook 授權到期提醒（PR #189，main `aed424ec`；已部署）
 
 內容見根目錄 README 同日段落。沒有 migration，不需先備份。
