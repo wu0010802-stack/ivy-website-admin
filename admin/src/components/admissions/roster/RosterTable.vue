@@ -83,6 +83,12 @@ function submitDraft(room: RosterClassWithStudents) {
   justSubmitted = true
   emit('add', room.id, names)
 }
+// 輸入法選字時按的 Enter 不算（isComposing；Safari 在選字結束那一下是 keyCode 229），不然會多建一位只有前半段名字的幼生。
+function submitOnEnter(room: RosterClassWithStudents, event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229) return
+  event.preventDefault()
+  submitDraft(room)
+}
 function pasteInto(room: RosterClassWithStudents, event: ClipboardEvent) {
   const text = event.clipboardData?.getData('text') ?? ''
   if (!/[\r\n\t]/.test(text.trim())) return
@@ -264,7 +270,7 @@ function changeTarget(room: RosterClassWithStudents, event: Event) {
                     class="roster-cell-input"
                     placeholder="輸入姓名按 Enter，可貼上整欄"
                     aria-label="新增幼生姓名"
-                    @keydown.enter.prevent="submitDraft(room)"
+                    @keydown.enter="submitOnEnter(room, $event)"
                     @keydown.esc="cancelAdd"
                     @paste="pasteInto(room, $event)"
                     @blur="leaveAdd(room)"

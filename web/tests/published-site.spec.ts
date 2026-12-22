@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import fixture from '../server/data/site-fixture.json'
 import type { SiteContent } from '../app/types/site-content'
 import { applyContentOverlay, type ContentOverlay } from '../app/utils/content-overlay'
-import { loadPublishedSite, PUBLISHED_SITE_TTL_MS, resetPublishedSiteCache } from '../server/utils/published-site'
+import { loadPublishedSite, PUBLISHED_SITE_TTL_MS, resetPublishedSiteCache, STALE_AFTER_MS } from '../server/utils/published-site'
 
 const config = { websiteEnv: 'production', websiteApiInternalBase: 'http://api.test', public: { contentMode: 'live' } }
 const live = (release: string) => ({ release_id: release, schema_version: '1', content: {} })
@@ -104,6 +104,75 @@ it('API 暫時失敗時退回上一份成功內容，不讓全站 503', async ()
   // API 一恢復就換回新內容。
   expect((await loadPublishedSite(config)).releaseId).toBe('v2')
   expect(fetchMock).toHaveBeenCalledTimes(4)
+})
+
+// 2026-12-22：API 接了連線卻不回應時，手上明明有上一份成功內容，每個請求仍要等滿 8 秒才退回。
+it('API 卡住不回應：最多等 STALE_AFTER_MS 就先回上一份，更新在背景跑完；卡住期間後面的請求不必再等', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+  vi.setSystemTime(new Date('2026-12-22T00:00:00Z'))
+  let answer: (response: Response) => void = () => undefined
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(ok('v1', '"e1"'))
+    .mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve }))
+  vi.stubGlobal('fetch', fetchMock)
+  await loadPublishedSite(config)
+  await vi.advanceTimersByTimeAsync(PUBLISHED_SITE_TTL_MS)
+
+  let first: string | undefined
+  void loadPublishedSite(config).then((site) => { first = site.releaseId })
+  await vi.advanceTimersByTimeAsync(STALE_AFTER_MS - 1)
+  expect(first).toBeUndefined()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(first).toBe('v1')
+
+  let second: string | undefined
+  void loadPublishedSite(config).then((site) => { second = site.releaseId })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(second).toBe('v1')
+  expect(fetchMock).toHaveBeenCalledTimes(2)
+
+  // 背景那次讀完就換成新內容，不用再打一次。
+  answer(ok('v2', '"e2"'))
+  await vi.advanceTimersByTimeAsync(0)
+  expect((await loadPublishedSite(config)).releaseId).toBe('v2')
+  expect(fetchMock).toHaveBeenCalledTimes(2)
+})
+
+it('重新驗證在 STALE_AFTER_MS 內回來就用新內容：編輯剛發布的看得到', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+  vi.setSystemTime(new Date('2026-12-22T00:00:00Z'))
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(ok('v1', '"e1"'))
+    .mockImplementationOnce(() => new Promise<Response>((resolve) => setTimeout(() => resolve(ok('v2', '"e2"')), STALE_AFTER_MS - 100)))
+  vi.stubGlobal('fetch', fetchMock)
+  await loadPublishedSite(config)
+  await vi.advanceTimersByTimeAsync(PUBLISHED_SITE_TTL_MS)
+  const pending = loadPublishedSite(config)
+  await vi.advanceTimersByTimeAsync(STALE_AFTER_MS)
+  expect((await pending).releaseId).toBe('v2')
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('卡住之後才失敗：已經回上一份的請求不受影響，也不會有未處理的例外', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const unhandled = vi.fn()
+  process.on('unhandledRejection', unhandled)
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+  vi.setSystemTime(new Date('2026-12-22T00:00:00Z'))
+  let fail: (error: Error) => void = () => undefined
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(ok('v1', '"e1"'))
+    .mockReturnValueOnce(new Promise<Response>((_resolve, reject) => { fail = reject })))
+  await loadPublishedSite(config)
+  await vi.advanceTimersByTimeAsync(PUBLISHED_SITE_TTL_MS)
+  const pending = loadPublishedSite(config)
+  await vi.advanceTimersByTimeAsync(STALE_AFTER_MS)
+  expect((await pending).releaseId).toBe('v1')
+  fail(new Error('timeout'))
+  await new Promise((resolve) => setImmediate(resolve))
+  process.off('unhandledRejection', unhandled)
+  expect(unhandled).not.toHaveBeenCalled()
 })
 
 it('向 API 取內容有逾時上限', async () => {

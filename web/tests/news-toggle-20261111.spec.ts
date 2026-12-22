@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { applyContentOverlay } from '../app/utils/content-overlay'
+import { publishedContent } from '../app/utils/published-content'
 import { isNewsHref, llmsTxt, newsEnabled, sitemapXml } from '../app/utils/seo'
 import siteFixture from '../server/data/site-fixture.json'
 import type { SiteContent } from '../app/types/site-content'
@@ -48,6 +49,24 @@ describe('最新消息開關', () => {
     expect(builtin.siteMeta.primaryNav).toEqual(site.siteMeta.primaryNav)
     // 消息內容本身不動：再打開就照舊顯示
     expect(builtin.news.articles).toEqual(applyContentOverlay(site, { site_meta: meta }).news.articles)
+  })
+
+  // 2026-12-22：每頁 HTML 都帶整份內容，原本關閉中的消息全文仍在每一頁原始碼裡。
+  it('關閉：送到官網的內容不含消息與活動全文；打開就照舊', () => {
+    const home_news = { section_id: 'latest-news', sample_note: '', articles: [{
+      id: 'a1', campus_key: null, title: '運動會花絮', type: 'news', summary: '摘要', body: ['關閉中的全文'], image: null, published_on: '2026-12-01'
+    }], events: [] }
+    const live = (news_enabled: boolean) => publishedContent(site, {
+      schema_version: '1', release_id: 'r1', content: { home_news, site_meta: { ...meta, news_enabled } } as never
+    }).content
+    expect(live(true).news.articles.length).toBeGreaterThan(0)
+    const off = live(false)
+    expect(off.news.articles).toEqual([])
+    expect(off.news.events).toEqual([])
+    expect(JSON.stringify(off)).not.toContain('關閉中的全文')
+    // 首頁與 /news 照這個開關決定要不要顯示，其他欄位照舊。
+    expect(newsEnabled(off.siteMeta)).toBe(false)
+    expect(off.news.sectionId).toBe(live(true).news.sectionId)
   })
 
   it('關閉：後台選單只有最新消息時退回內建選單；30 週年也關著就一併拿掉', () => {

@@ -197,7 +197,8 @@ test('同頁章節的上一頁還原離開位置，下一頁回到新章節', as
   await expectChapter(page, 'meals')
 })
 
-test('捲動模組晚到，直接章節連結仍等釘住版面就緒再定位', async ({ page }) => {
+// 扣住捲動模組，直到呼叫 release()；intercepted() 回報有沒有真的扣到。
+async function holdWindowsModule(page: Page) {
   let release!: () => void
   let intercepted = false
   const held = new Promise<void>(resolve => { release = resolve })
@@ -217,16 +218,43 @@ test('捲動模組晚到，直接章節連結仍等釘住版面就緒再定位',
     }
     await route.fulfill({ response })
   })
+  return { release, intercepted: () => intercepted }
+}
+
+test('捲動模組晚到，直接章節連結仍等釘住版面就緒再定位', async ({ page }) => {
+  const windows = await holdWindowsModule(page)
   try {
     await page.goto('/environment#meals', { waitUntil: 'domcontentloaded' })
     await expect(page.locator('#meals')).toBeAttached()
-    await expect.poll(() => intercepted).toBe(true)
+    await expect.poll(windows.intercepted).toBe(true)
   } finally {
-    release()
+    windows.release()
   }
   await ready(page)
   await expectChapter(page, 'meals')
 })
+
+// 2026-12-22：沒帶 #章節 進站、模組載好之前就往下捲的訪客，釘住的高度補上後正在看的章節會被推走 945–1695px。
+// 章節頂端剛過頁首、或還在頁首線下面一點（上一塊只剩一條邊）都要留在原位。
+for (const [id, offset] of [['meals', 40], ['meals', 160], ['care', 160]] as const) {
+  test(`捲動模組晚到，已經捲到 #${id}（離視窗頂端 ${offset}px）的訪客不會被推離`, async ({ page }) => {
+    const windows = await holdWindowsModule(page)
+    const top = () => page.locator(`#${id}`).evaluate(el => Math.round(el.getBoundingClientRect().top))
+    let before = 0
+    try {
+      await page.goto('/environment', { waitUntil: 'domcontentloaded' })
+      await expect.poll(windows.intercepted).toBe(true)
+      await page.evaluate(() => document.fonts.ready)
+      await page.evaluate(([key, y]) => window.scrollTo({ top: document.getElementById(key)!.getBoundingClientRect().top + scrollY - y, behavior: 'instant' }), [id, offset] as const)
+      await expect.poll(top).toBeCloseTo(offset, -1)
+      before = await top()
+    } finally {
+      windows.release()
+    }
+    await ready(page)
+    await expect.poll(async () => Math.abs(await top() - before)).toBeLessThanOrEqual(3)
+  })
+}
 
 test('重新整理時圖片晚到，原生章節定位不會覆蓋離開位置', async ({ page }) => {
   let delayImage = false

@@ -175,6 +175,7 @@ describe('useVisitCase：await 之後不讀當下的案件', () => {
     mockCases(null)
     const post = mockPost()
     const { id, vc } = await mountCase('case-a')
+    await vc().openReschedule()
     vc().rescheduleSlotId = openSlot.id
 
     const rescheduling = vc().reschedule()

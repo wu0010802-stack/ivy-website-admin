@@ -84,7 +84,7 @@ describe('L32：停用 JS 時，預約頁不停在「載入中」、首頁手機
     const block = visit.slice(visit.indexOf('<div class="visit-slots-empty visit-slots-nojs" hidden>'))
     const end = block.indexOf('</div>\n', block.indexOf('visit-contact-actions'))
     const fallback = block.slice(0, end)
-    expect(fallback).toContain('目前無法在這個頁面選擇參觀場次，歡迎直接來電安排。')
+    expect(fallback).toContain('參觀日期與場次可以在這個頁面選擇；如果沒有出現場次，歡迎直接來電安排。')
     expect(fallback).toContain(':href="`tel:${selectedCampus.phone}`"')
     // 載入中那行本身不動：JS 開啟時照舊
     expect(visit).toContain('<p v-if="slotsPending" class="visit-status visit-slots-loading" role="status">正在讀取可預約場次…</p>')

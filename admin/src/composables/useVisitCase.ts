@@ -57,6 +57,9 @@ export function useVisitCase(id: Readonly<Ref<string>>, hooks: VisitCaseHooks = 
   })
   const notes = ref<VisitContactNoteOut[]>([])
   const availableSlots = ref<VisitSlotOut[]>([])
+  // 改期用的場次（2026-12-22 改成展開「改到其他場次」才讀）：原本每次打開已確認的案件都先等這一支（今天起 62 天的場次），
+  // 它失敗時整頁變成「無法讀取案件」，連家長電話都看不到。
+  const slotsState = ref<'idle' | 'loading' | 'ready' | 'failed'>('idle')
   // 已確認案件改期：選新場次、原因選填（記在案件歷程）。
   const rescheduleSlotId = ref('')
   const rescheduleReason = ref('')
@@ -150,16 +153,8 @@ export function useVisitCase(id: Readonly<Ref<string>>, hooks: VisitCaseHooks = 
       notes.value = notesResult.value
       syncFollowUp(loaded, options.quiet ? 'quiet' : 'reset')
       hooks.onLoaded?.(loaded)
-      // 改期（已確認）從同校開放預約期間內的場次挑。
-      let slots: VisitSlotOut[] = []
-      if (loaded.status === 'confirmed') {
-        const range = staffSlotsRange()
-        slots = await api.get<VisitSlotOut[]>(
-          `/admin/slots?campus_key=${loaded.campus_key}&date_from=${range.date_from}&date_to=${range.date_to}`,
-        )
-      }
-      if (gen !== generation) return
-      availableSlots.value = slots
+      // 改期表單開著時跟著重讀：名額或時段可能剛被別人用掉。
+      if (manualRescheduleOpen.value && loaded.status === 'confirmed') await loadRescheduleSlots()
     } catch (err) {
       if (gen !== generation) return
       if (options.quiet) {
@@ -171,6 +166,32 @@ export function useVisitCase(id: Readonly<Ref<string>>, hooks: VisitCaseHooks = 
     } finally {
       if (gen === generation) loading.value = false
     }
+  }
+
+  // 改期（已確認）從同校開放預約期間內的場次挑。失敗只影響改期表單，不動案件畫面。
+  // 已經有清單時重讀不清掉、也不停用選單；重讀失敗就留著舊清單，送出時後端會再把關。
+  async function loadRescheduleSlots() {
+    const current = detail.value
+    if (!current || current.status !== 'confirmed') return
+    const gen = generation
+    if (slotsState.value !== 'ready') slotsState.value = 'loading'
+    const range = staffSlotsRange()
+    try {
+      const slots = await api.get<VisitSlotOut[]>(
+        `/admin/slots?campus_key=${current.campus_key}&date_from=${range.date_from}&date_to=${range.date_to}`,
+      )
+      if (gen !== generation) return
+      availableSlots.value = slots
+      slotsState.value = 'ready'
+    } catch {
+      if (gen !== generation) return
+      if (slotsState.value !== 'ready') slotsState.value = 'failed'
+    }
+  }
+
+  async function openReschedule() {
+    manualRescheduleOpen.value = true
+    await loadRescheduleSlots()
   }
 
   // 動作完成後只更新案件本身（含歷程），不切回骨架畫面：家長連結剛產生的
@@ -668,12 +689,14 @@ export function useVisitCase(id: Readonly<Ref<string>>, hooks: VisitCaseHooks = 
     rescheduleSlotId.value = ''
     rescheduleReason.value = ''
     manualRescheduleOpen.value = false
+    availableSlots.value = []
+    slotsState.value = 'idle'
     detailsOpen.value = false
     void load()
   })
 
   return reactive({
-    detail, notes, availableSlots, loading, error, newNote, followUpAt, rescheduleSlotId, rescheduleReason, manualRescheduleOpen,
+    detail, notes, availableSlots, slotsState, loading, error, newNote, followUpAt, rescheduleSlotId, rescheduleReason, manualRescheduleOpen,
     pendingAction, busy, bookingDataOpen, rebookOpen, detailsOpen, arrivalOpen, arrivalLead, emailEnabled, clockNow,
     canHandle, canManage, canEditDetails, staff, family,
     canReadAdmissions: family.canRead, canCreateAdmissions: family.canWrite, admissionsVisit: family.visit,
@@ -683,7 +706,7 @@ export function useVisitCase(id: Readonly<Ref<string>>, hooks: VisitCaseHooks = 
     familyVisit, familyPending, handled, noteDirty, openSlots, rescheduleSlots, parentMailNote, visitStarted, attendanceDue,
     statusDisplay, confirmedAtShown, followUpTracked, followUpDue, followUpPast, linkApplicable, isWebCase,
     latestFamilyContact, callPhone, bookingDataTitle,
-    load, refreshDetail, refreshIfStale, cancel, markNoShow, markCompleted, markCompletedEarly, openArrivalForm, openAdmissionsForm, opensForm, reschedule,
+    load, refreshDetail, refreshIfStale, cancel, markNoShow, markCompleted, markCompletedEarly, openArrivalForm, openAdmissionsForm, opensForm, reschedule, openReschedule, loadRescheduleSlots,
     addNote, onFamilyChanged, onRebooked, onDetailsSaved, onDetailsConflict, slotLabel, chosenSlotText,
   })
 }

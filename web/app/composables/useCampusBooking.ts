@@ -20,6 +20,11 @@ interface PublicBookingConfigResponse {
 // nuxtApp.payload.data 的同一個 key，選校時不再重抓（2026-10-20）。快取只在讀到後 5 分鐘內有效，
 // 手動 refresh（重試、送出時 BOOKING_CONFIG_CHANGED）一律重抓；版本仍由送出時的 config_version 把關。
 const FRESH_MS = 5 * 60_000
+// 弱訊號時不讓家長一直停在「正在確認參觀方式」（2026-12-22，$fetch 預設沒有逾時）：逾時走既有的錯誤畫面與重新載入鈕。
+const FETCH_TIMEOUT_MS = 8_000
+// 伺服器端渲染最多等這麼久：API 卡住時先把頁面送出去，瀏覽器接手後 VisitForm 會自己重讀。要用 useAsyncData 的 timeout，
+// Nitro 的內部請求不理會 $fetch 的中止訊號。
+const SSR_TIMEOUT_MS = 2_500
 const fetchedAt = new WeakMap<object, number>()
 const inflight = new Map<string, Promise<BookingConfig>>()
 
@@ -45,8 +50,8 @@ export function fetchCampusBooking(campusKey: string): Promise<BookingConfig> {
     // 園方設定的 paused。呼叫端可提供 refresh，也不沿用失效設定送單。
     const response = await $fetch<PublicBookingConfigResponse>(
       `/api/website/v1/public/booking-config/${campusKey}`,
-      // $fetch 對 GET 的 504 預設會自動再試一次，等待就變兩倍（2026-12-22）；畫面上有重新載入的按鈕。
-      { retry: 0 }
+      // 不自動重試：$fetch 對 GET 預設會再試一次，等待就變兩倍；畫面上有重新載入的按鈕。
+      import.meta.server ? { retry: 0 } : { retry: 0, timeout: FETCH_TIMEOUT_MS }
     )
     const config: BookingConfig = {
       mode: response.mode,
@@ -99,6 +104,7 @@ export function useCampusBooking(campusKey: Ref<string | null> | string | null) 
     async () => (key.value ? fetchCampusBooking(key.value) : null),
     {
       watch: [key],
+      ...(import.meta.server ? { timeout: SSR_TIMEOUT_MS } : {}),
       // 選校卡讀過的設定（loadCampusBooking）直接沿用；手動 refresh 一律重抓。
       getCachedData: (cacheKey, nuxtApp, ctx) =>
         ctx.cause === 'refresh:manual' || ctx.cause === 'refresh:hook' ? undefined : cachedCampusBooking(nuxtApp, cacheKey)

@@ -39,5 +39,10 @@ export default defineNitroPlugin((nitroApp) => {
   nitroApp.hooks.hook('render:response', (response, { event }) => {
     if (response.headers) delete response.headers['x-powered-by']
     removeResponseHeader(event, 'x-powered-by')
+    // 沒有另外規定的公開頁每次重新驗證（2026-12-22）：原本只有首頁與預約頁有，其他內頁沒帶 Cache-Control，和 docs/website-admin/seo-performance.md
+    // 寫的不符。內頁同時帶 ivy_src cookie，日後前面加 CDN 快取時，沒有這一行可能把某位訪客的 cookie 發給別人。
+    // 錯誤頁跳過：Nuxt 會把這份標頭照抄到外層回應，蓋掉 /preview、/visit/manage 的 no-store。
+    if (event.path.startsWith('/__nuxt_error') || event.node.res.statusCode >= 400) return
+    if (!getResponseHeader(event, 'cache-control')) setResponseHeader(event, 'Cache-Control', 'no-cache, max-age=0')
   })
 })

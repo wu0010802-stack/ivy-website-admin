@@ -15,6 +15,11 @@ export const PUBLISHED_SITE_TTL_MS = 3000
 // 跟著無限期等下去。
 const FETCH_TIMEOUT_MS = 8000
 
+// 手上有上一份成功內容時，一次重新驗證最多讓訪客等這麼久，超過就先回上一份、更新留在背景跑完
+// （2026-12-22）。API 接了連線卻不回應（資料庫等鎖、連線池滿）時，原本每個請求都要等滿 8 秒才退回。
+// 不改成一律先回上一份：API 正常時約 100ms 內就驗證完，編輯剛發布的內容要立刻看得到。
+export const STALE_AFTER_MS = 800
+
 interface CachedSite {
   base: string
   etag: string | null
@@ -27,7 +32,7 @@ interface CachedSite {
 // 看到的是上一版官網而不是 503。只存在這個程序的記憶體：web 重啟後第一次
 // 請求仍須 API 可用。
 let cached: CachedSite | null = null
-let inflight: { base: string; promise: Promise<PublishedSite> } | null = null
+let inflight: { base: string; promise: Promise<PublishedSite>; startedAt: number } | null = null
 
 /** 測試用：清掉快取與進行中的請求。 */
 export function resetPublishedSiteCache(): void {
@@ -62,10 +67,11 @@ export async function loadPublishedSite(config: { websiteEnv: string; websiteApi
     const promise = fetchPublishedSite(base).finally(() => {
       if (inflight?.promise === promise) inflight = null
     })
-    inflight = { base, promise }
+    inflight = { base, promise, startedAt: Date.now() }
   }
   try {
-    return await inflight.promise
+    if (cached?.base !== base) return await inflight.promise
+    return await staleAfter(inflight.promise, inflight.startedAt + STALE_AFTER_MS - Date.now(), cached.site)
   } catch (error) {
     // 失敗不刷新快取時間：下一個請求照樣向 API 重讀，API 一恢復就換回新內容。
     const lastGood = cached?.base === base ? cached.site : null
@@ -75,6 +81,22 @@ export async function loadPublishedSite(config: { websiteEnv: string; websiteApi
     }
     console.error('[published-site] 內容服務暫時無法使用，也沒有可退回的內容', describe(error))
     throw createError({ statusCode: 503, statusMessage: '網站內容服務暫時無法使用' })
+  }
+}
+
+/** 在 ms 內等到新內容就用新的，等不到先回 stale。新內容照樣在背景讀完、寫進快取；背景失敗由 race 接住，不會變成未處理的例外。 */
+async function staleAfter(fresh: Promise<PublishedSite>, ms: number, stale: PublishedSite): Promise<PublishedSite> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const waited = new Promise<PublishedSite>((resolve) => {
+    timer = setTimeout(() => {
+      console.warn(`[published-site] 內容服務回應太慢，先用上一份成功內容（release ${stale.releaseId}）`)
+      resolve(stale)
+    }, Math.max(0, ms))
+  })
+  try {
+    return await Promise.race([fresh, waited])
+  } finally {
+    clearTimeout(timer)
   }
 }
 

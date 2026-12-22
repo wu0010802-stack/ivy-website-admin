@@ -94,6 +94,8 @@ describe('security-headers 外掛的 render:html／render:response', () => {
     return { hooks, headers }
   }
 
+  const page = (path: string, statusCode = 200) => ({ path, node: { res: { statusCode } } })
+
   it('Nuxt 渲染的頁面：CSP 換成含這一頁 inline script 雜湊的版本', async () => {
     const { hooks, headers } = await loadPlugin({ 'Content-Security-Policy': publicCsp() })
     const html = {
@@ -140,9 +142,22 @@ describe('security-headers 外掛的 render:html／render:response', () => {
   it('不送 x-powered-by（renderer 寫進回應與 render:response 的 headers 兩邊都拿掉）', async () => {
     const { hooks, headers } = await loadPlugin({ 'x-powered-by': 'Nuxt' })
     const response = { body: '<html></html>', headers: { 'content-type': 'text/html', 'x-powered-by': 'Nuxt' } as Record<string, string> }
-    await hooks.callHook('render:response', response as never, { event: {} } as never)
+    await hooks.callHook('render:response', response as never, { event: page('/about') } as never)
     expect(response.headers['x-powered-by']).toBeUndefined()
     expect(response.headers['content-type']).toBe('text/html')
     expect(headers.has('x-powered-by')).toBe(false)
+  })
+
+  // 2026-12-22：原本只有首頁與預約頁有 Cache-Control，其他內頁沒有；內頁同時帶 ivy_src cookie。
+  it('沒有另外規定的公開頁補 no-cache；已有 no-store 的不蓋掉，錯誤頁不補', async () => {
+    const render = async (initial: Record<string, string>, event: object) => {
+      const { hooks, headers } = await loadPlugin(initial)
+      await hooks.callHook('render:response', { body: '', headers: {} } as never, { event } as never)
+      return headers.get('cache-control')
+    }
+    for (const path of ['/about', '/admission', '/curriculum', '/environment', '/privacy']) expect(await render({}, page(path)), path).toBe('no-cache, max-age=0')
+    expect(await render({ 'Cache-Control': 'private, no-store' }, page('/visit/manage'))).toBe('private, no-store')
+    expect(await render({}, page('/__nuxt_error?url=/preview'))).toBeUndefined()
+    expect(await render({}, page('/nope', 404))).toBeUndefined()
   })
 })

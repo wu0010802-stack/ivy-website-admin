@@ -13,14 +13,18 @@ const rescheduleSelect = ref<{ focus: () => void } | null>(null)
 const rescheduleTitle = ref<HTMLElement | null>(null)
 
 // 手動改期表單一律先收成一個連結，要用再展開（2026-10-05 第九輪）：改期不是每筆都要做的事。
-// 展開時，按下的連結會被表單換掉；把焦點移進表單（能選時段就放在時段選單，沒有時段可選就放在標題），
-// 鍵盤與報讀軟體才知道表單出現在哪裡。
-async function openManualReschedule() {
-  vc.manualRescheduleOpen = true
+// 展開時，按下的連結會被表單換掉；把焦點移進表單的標題，鍵盤與報讀軟體才知道表單出現在哪裡。
+// 場次展開才讀（2026-12-22）：讀好、有時段可選，而且焦點還在標題上，就再移到時段選單。
+// 按「重新讀取」時那顆鈕也會消失，走同一段。
+async function focusWhileLoading(loaded: Promise<void>) {
   await nextTick()
-  if (vc.rescheduleSlots.length > 0 && rescheduleSelect.value) rescheduleSelect.value.focus()
-  else rescheduleTitle.value?.focus()
+  rescheduleTitle.value?.focus()
+  await loaded
+  await nextTick()
+  if (vc.rescheduleSlots.length > 0 && document.activeElement === rescheduleTitle.value) rescheduleSelect.value?.focus()
 }
+const openManualReschedule = () => focusWhileLoading(vc.openReschedule())
+const retrySlots = () => focusWhileLoading(vc.loadRescheduleSlots())
 </script>
 
 <template>
@@ -36,7 +40,9 @@ async function openManualReschedule() {
           </el-option-group>
         </el-select>
         <p v-if="vc.chosenSlotText(vc.rescheduleSlots, vc.rescheduleSlotId)" class="hint slot-chosen">已選：{{ vc.chosenSlotText(vc.rescheduleSlots, vc.rescheduleSlotId) }}</p>
-        <p v-if="vc.rescheduleSlots.length === 0" class="hint">
+        <p v-if="vc.slotsState === 'loading'" class="hint" role="status">正在讀取場次…</p>
+        <p v-else-if="vc.slotsState === 'failed'" class="hint" role="status">讀不到場次。<el-button link type="primary" @click="retrySlots">重新讀取</el-button></p>
+        <p v-else-if="vc.slotsState === 'ready' && vc.rescheduleSlots.length === 0" class="hint">
           <template v-if="vc.canManage">開放預約的期間內沒有其他可用場次。先到 <router-link to="/visit-calendar">參觀場次</router-link> 新增。</template>
           <template v-else>開放預約的期間內沒有其他可用場次，請校區管理者到「參觀場次」新增。</template>
         </p>
