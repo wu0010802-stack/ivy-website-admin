@@ -668,6 +668,12 @@ def _error_text(exc: Exception) -> str:
     return f"下載或匯入失敗：{type(exc).__name__}"
 
 
+def _unexpected(exc: BaseException) -> bool:
+    """要不要把堆疊寫進日誌。來源連不上、逾時是對方的事，堆疊四十行都是 httpx 內部、每次部署都一樣（門牌與評鑑
+    的來源擋境外連線）；一行原因就夠。解析、資料庫這類自己的錯誤才需要堆疊（2026-12-22）。"""
+    return not isinstance(exc, httpx.TransportError)
+
+
 async def sync_doorplates(
     session_factory: async_sessionmaker[AsyncSession],
     settings: Settings,
@@ -717,7 +723,7 @@ async def sync_doorplates(
         logger.info("門牌資料已更新：%s，%s 筆，略過 %s 列", label, count, parser.skipped)
         return "updated", parser.skipped
     except Exception as exc:  # noqa: BLE001 - 一種資料失敗不擋其他
-        logger.warning("門牌資料同步失敗：%s", _error_text(exc), exc_info=True)
+        logger.warning("門牌資料同步失敗：%s", _error_text(exc), exc_info=_unexpected(exc))
         await _record(session_factory, "doorplates", now=now, error=_error_text(exc))
         return "failed", 0
 
@@ -772,7 +778,7 @@ async def sync_kindergartens(
         )
         return "updated", report.skipped
     except Exception as exc:  # noqa: BLE001
-        logger.warning("幼兒園資料同步失敗：%s", _error_text(exc), exc_info=True)
+        logger.warning("幼兒園資料同步失敗：%s", _error_text(exc), exc_info=_unexpected(exc))
         await _record(session_factory, "kindergartens", now=now, error=_error_text(exc))
         return "failed", 0
 
@@ -808,7 +814,7 @@ async def sync_babycare(
         )
         return "updated", report.skipped
     except Exception as exc:  # noqa: BLE001
-        logger.warning("托嬰名單同步失敗：%s", _error_text(exc), exc_info=True)
+        logger.warning("托嬰名單同步失敗：%s", _error_text(exc), exc_info=_unexpected(exc))
         await _record(session_factory, "babycare", now=now, error=_error_text(exc))
         return "failed", 0
 
@@ -857,7 +863,7 @@ async def sync_babycare_details(
             after = f"{seconds // 60} 分鐘" if seconds >= 60 else f"{seconds} 秒"
             logger.warning("托嬰明細超過 %s，這一輪先停：已更新 %s 所，其餘下一輪再抓", after, updated)
         else:
-            logger.warning("托嬰明細同步中止：%s", _error_text(exc), exc_info=True)
+            logger.warning("托嬰明細同步中止：%s", _error_text(exc), exc_info=_unexpected(exc))
     logger.info("托嬰明細已更新：%s 所，失敗 %s 所", updated, failed)
     return updated
 
@@ -1003,7 +1009,7 @@ async def sync_kindergarten_fees(
         )
         return "updated", len(fetched)
     except Exception as exc:  # noqa: BLE001
-        logger.warning("幼兒園收費同步失敗：%s", _error_text(exc), exc_info=True)
+        logger.warning("幼兒園收費同步失敗：%s", _error_text(exc), exc_info=_unexpected(exc))
         await _record(session_factory, "kindergarten_fees", now=now, error=_error_text(exc))
         return "failed", 0
 
@@ -1421,7 +1427,7 @@ async def sync_population(
         logger.info("各里人口已更新：%s，%s 個里，略過 %s 列", batch.label, len(batch.rows), batch.skipped)
         return "updated", batch.skipped
     except Exception as exc:  # noqa: BLE001 - 一種資料失敗不擋其他
-        logger.warning("各里人口同步失敗：%s", _error_text(exc), exc_info=True)
+        logger.warning("各里人口同步失敗：%s", _error_text(exc), exc_info=_unexpected(exc))
         await _record(session_factory, "population", now=now, error=_error_text(exc))
         return "failed", 0
 
@@ -1465,7 +1471,7 @@ async def sync_age_history(
             changed = True
         return "updated" if changed else "skipped"
     except Exception as exc:  # noqa: BLE001
-        logger.warning("一年前的各里人口回補失敗：%s", _error_text(exc), exc_info=True)
+        logger.warning("一年前的各里人口回補失敗：%s", _error_text(exc), exc_info=_unexpected(exc))
         await _record(session_factory, "population", now=now, error=f"一年前的人口：{_error_text(exc)}")
         return "failed"
 
@@ -1631,7 +1637,7 @@ async def sync_series(
             logger.info("%s已更新：最新 %s，這一輪寫入 %s 個月份", series.name, latest, written)
         return ("updated" if written else "skipped"), written
     except Exception as exc:  # noqa: BLE001 - 一種資料失敗不擋其他
-        logger.warning("%s同步失敗：%s", series.name, _error_text(exc), exc_info=True)
+        logger.warning("%s同步失敗：%s", series.name, _error_text(exc), exc_info=_unexpected(exc))
         await _record(session_factory, series.dataset, now=now, error=_error_text(exc))
         return "failed", written
 
@@ -1725,7 +1731,7 @@ async def sync_income(
         logger.info("各里所得已更新：%s 年度，%s 個里，略過 %s 列", year, len(batch.rows), batch.skipped)
         return "updated", batch.skipped
     except Exception as exc:  # noqa: BLE001 - 一種資料失敗不擋其他
-        logger.warning("各里所得同步失敗：%s", _error_text(exc), exc_info=True)
+        logger.warning("各里所得同步失敗：%s", _error_text(exc), exc_info=_unexpected(exc))
         await _record(session_factory, "income", now=now, error=_error_text(exc))
         return "failed", 0
 
@@ -1818,7 +1824,7 @@ async def sync_new_homes(
             logger.info("新成屋已更新：最新 %s，這一輪寫入 %s 季", latest, written)
         return ("updated" if written else "skipped"), written
     except Exception as exc:  # noqa: BLE001 - 一種資料失敗不擋其他
-        logger.warning("新成屋同步失敗：%s", _error_text(exc), exc_info=True)
+        logger.warning("新成屋同步失敗：%s", _error_text(exc), exc_info=_unexpected(exc))
         await _record(session_factory, "new_homes", now=now, error=_error_text(exc))
         return "failed", written
 
@@ -1837,7 +1843,7 @@ async def sync_presale_parcels(
         logger.info("地號座標已匯入：%s 列（有座標 %s 列）", len(rows), located)
         return "updated", len(rows)
     except Exception as exc:  # noqa: BLE001 - 一種資料失敗不擋其他
-        logger.warning("地號座標匯入失敗：%s", _error_text(exc), exc_info=True)
+        logger.warning("地號座標匯入失敗：%s", _error_text(exc), exc_info=_unexpected(exc))
         await _record(session_factory, "presale_buildcases", now=now, error=f"地號座標：{_error_text(exc)}")
         return "failed", 0
 
@@ -1878,7 +1884,7 @@ async def sync_presale(
         logger.info("預售建案已更新：%s 案（%s），壞行 %s、非高雄 %s", written, label, batch.failed, batch.skipped)
         return "updated", written
     except Exception as exc:  # noqa: BLE001 - 一種資料失敗不擋其他
-        logger.warning("預售建案同步失敗：%s", _error_text(exc), exc_info=True)
+        logger.warning("預售建案同步失敗：%s", _error_text(exc), exc_info=_unexpected(exc))
         await _record(session_factory, "presale_buildcases", now=now, error=_error_text(exc))
         return "failed", 0
 
@@ -1953,7 +1959,7 @@ async def sync_elementary(
             logger.info("國小一年級人數已更新：這一輪寫入 %s 個學年", written)
         return ("updated" if written else "skipped"), written
     except Exception as exc:  # noqa: BLE001 - 一種資料失敗不擋其他
-        logger.warning("國小一年級人數同步失敗：%s", _error_text(exc), exc_info=True)
+        logger.warning("國小一年級人數同步失敗：%s", _error_text(exc), exc_info=_unexpected(exc))
         await _record(session_factory, "elementary", now=now, error=_error_text(exc))
         return "failed", written
 
@@ -2209,14 +2215,14 @@ async def run_geo_sync(
         try:
             new_homes_rematched = await new_homes_io.rematch(session_factory)
         except Exception as exc:  # noqa: BLE001
-            logger.warning("新成屋重比失敗：%s", _error_text(exc), exc_info=True)
+            logger.warning("新成屋重比失敗：%s", _error_text(exc), exc_info=_unexpected(exc))
             await _record(session_factory, "new_homes", now=now, error=f"重比失敗：{_error_text(exc)}")
             new_homes_rematched = 0
         # 預售建案：門牌換版的案重比；這一輪匯入了地號座標就全部重比（P9）。失敗只記在 presale_buildcases。
         try:
             presale_rematched = await presale_io.rematch(session_factory, everything=presale_parcels == "updated")
         except Exception as exc:  # noqa: BLE001
-            logger.warning("預售建案重比失敗：%s", _error_text(exc), exc_info=True)
+            logger.warning("預售建案重比失敗：%s", _error_text(exc), exc_info=_unexpected(exc))
             await _record(session_factory, "presale_buildcases", now=now, error=f"重比失敗：{_error_text(exc)}")
             presale_rematched = 0
         # 附近園所異動與裁罰通知：仍在 _exclusive 鎖內（兩個同步不會同時檢查）；自己開 session、自己 commit，失敗不擋同步。
