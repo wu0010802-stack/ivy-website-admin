@@ -35,6 +35,14 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
 - 官網 10 個網址在 1440、390 沒有 JS 錯誤與水平溢出，`/news` 轉回首頁、`/anniversary` 是 404（後台關閉中，預期如此），其他都是 200。首頁與環境頁的首屏截圖和部署前逐像素相同。
 - **沒驗證**：iPhone 與 Safari 實機。
 
+## 2026-12-22 更新 glob、minimatch、node-forge（PR #199，main `2e410b66`；已部署）
+
+只動建置與測試用的套件，正式站輸出不含這三個套件；內容見根目錄 README 同日段落。沒有 migration，不需先備份。PR 與 main 的 CI 都是第一次就全綠（[run 51066866606](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/51066866606)），從開始到部署完成約 16 分鐘。
+
+- **更新前後的建置比對**：2,390 個檔案只有 5 個不同。4 個是建置編號、時間或頁面清單的排列順序（同一套套件連建兩次，順序也會變）；另一個是伺服器端 `nitro.mjs`，每次建置都會重寫編號與 2,074 筆檔案時間，更新前那份只留雜湊，沒有逐字比對。
+- **正式站唯讀檢查**（只發 GET，不登入）：`/release.json` 的 base_commit 是 `2e410b6615260c0d692c266313dfb093e097b163`；官網 9 頁在 1440、390 沒有 JS 錯誤、4xx／5xx 或水平溢出；後台登入頁正常，137 個 JS 分塊都能載入；api 啟動紀錄沒有錯誤。
+- GitHub 上這三個套件的警告已關閉；#188、#167 由這個 PR 取代，已自動關閉。
+
 ## 2026-12-22 修掉兩支會偶發失敗的測試（PR #197，main `d6ea3a10`；已部署）
 
 只改測試與文件，內容見根目錄 README 同日段落。沒有 migration，不需先備份。PR 與 main 的 CI 都是第一次就全綠（[run 51027182837](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/51027182837)），從開始到部署完成約 12 分鐘。
