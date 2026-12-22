@@ -38,6 +38,22 @@ const API_FORWARD_REQUEST_PREFIXES = ['x-ivy-', 'x-line-'] as const
 // 回應本文（例如很大的 CSV）也不受限。
 export const DEFAULT_API_PROXY_TIMEOUT_SECONDS = 120
 
+// 家長預約用的幾支不等 120 秒（2026-12-22）：API 沒報錯、只是不回應時，/visit/<校> 整頁出不來、場次一直「正在讀取」、
+// 送出後一直「正在預約…」。讀取和官網內容同樣最多 8 秒，送出 30 秒；畫面本來就有致電與重試。
+// 送出逾時後再按一次用的是同一把 Idempotency-Key，伺服器其實建好了也只會拿回同一張收據。
+const BOOKING_READ_PATH = /^\/public\/(?:booking-config\/[^/]+|slots)\/?$/
+const BOOKING_SUBMIT_PATH = /^\/public\/visit-requests\/?$/
+export const BOOKING_READ_TIMEOUT_SECONDS = 8
+export const BOOKING_SUBMIT_TIMEOUT_SECONDS = 30
+
+/** 這個請求最多等幾秒；設定值比較短就用設定值。 */
+export function apiTimeoutSeconds(method: string, apiPath: string, configured: number): number {
+  const base = Number.isFinite(configured) && configured > 0 ? configured : DEFAULT_API_PROXY_TIMEOUT_SECONDS
+  if (method === 'GET' && BOOKING_READ_PATH.test(apiPath)) return Math.min(base, BOOKING_READ_TIMEOUT_SECONDS)
+  if (method === 'POST' && BOOKING_SUBMIT_PATH.test(apiPath)) return Math.min(base, BOOKING_SUBMIT_TIMEOUT_SECONDS)
+  return base
+}
+
 /** 轉給 API 的請求標頭：只留白名單，再套上 overrides（例如代理自己算的訪客 IP）。 */
 export function apiForwardHeaders(event: H3Event, overrides: Record<string, string>): Record<string, string> {
   const headers: Record<string, string> = {}

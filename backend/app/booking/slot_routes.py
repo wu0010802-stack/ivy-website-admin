@@ -177,6 +177,14 @@ async def update_admin_slot(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ) -> VisitSlotOut:
+    if payload.closed is False:
+        # 恢復開放要查同一時間有沒有別場開著：先鎖預約設定列（和加開、設休假同一把、同樣先於場次列），
+        # 兩場同時恢復時後面那個才看得到前一個（2026-12-22）。
+        campus_key = await slot_service.slot_campus(db, slot_id)
+        if campus_key is None:
+            raise ScopeDenied()
+        require_scope(current_user, "booking.manage", campus_keys=[campus_key])
+        await service.get_or_create_config(db, campus_key, for_update=True)
     slot = await slot_service.get_slot_for_update(db, slot_id)
     if slot is None:
         raise ScopeDenied()
@@ -201,6 +209,12 @@ async def update_admin_slot(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={"code": "SLOT_DAY_OFF", "message": "這天設了整天休假；要恢復開放請先取消休假"},
+        ) from exc
+    except slot_service.SlotDuplicate as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "SLOT_DUPLICATE", "message": "同一個開始時間已經有一場開放中，請先停止那一場再恢復"},
         ) from exc
     except slot_service.SlotCapacityBelowBooked as exc:
         await db.rollback()

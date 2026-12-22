@@ -11,10 +11,11 @@ assertPublishedSite(error)
 const hidden = !newsEnabled(data.value?.content.siteMeta)
 
 const article = computed(() => data.value && !hidden ? findArticle(data.value.content.news.articles, String(route.params.id)) : undefined)
+// 404 的 fatal 只在瀏覽器端帶，理由同 anniversary.vue：不然按上一頁回到這裡是整頁空白。
 if (hidden) {
   await navigateTo('/', { redirectCode: 302, replace: true })
 } else if (!article.value) {
-  throw createError({ statusCode: 404, statusMessage: 'Not Found', message: '找不到這則消息' })
+  throw createError({ statusCode: 404, statusMessage: 'Not Found', message: '找不到這則消息', fatal: import.meta.client })
 }
 
 usePageSeo(computed(() => data.value?.content), 'news', article)

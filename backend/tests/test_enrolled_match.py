@@ -219,3 +219,21 @@ async def test_cli_needs_a_roster_date(db_session, cli_db, tmp_path, capsys):
         await enrolled_match_command(roster=roster, campus_key="yihua", out=tmp_path / "o.json", roster_date=None, allow_low_hit=True)
     assert caught.value.code == 1
     assert "--roster-date" in capsys.readouterr().err
+
+
+async def test_village_lookup_scans_the_doorplates_once_for_the_whole_roster(db_session, monkeypatch):
+    # 門牌表 77 萬列、里名沒有索引：每位學生各查一次時，一所學校近兩百位要等十秒上下（2026-12-22）。
+    from app.admissions.enrolled import locate as locate_module
+
+    await _ready(db_session)
+    per_student: list[str] = []
+    real = locate_module._districts_with
+
+    async def spy(db, version, column, value):
+        per_student.append(column.key)
+        return await real(db, version, column, value)
+
+    monkeypatch.setattr(locate_module, "_districts_with", spy)
+    roster = parse_roster(roster_html(ROWS))
+    outcome = await match_roster(db_session, roster, campus_key="yihua", roster_date=date(2026, 10, 15))
+    assert outcome.placed_ratio > 0 and "village" not in per_student

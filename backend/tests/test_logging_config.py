@@ -1,7 +1,13 @@
 """uvicorn 存取紀錄不能把查詢字串（後台搜尋的家長電話、姓名）寫進平台日誌。"""
 from __future__ import annotations
 
+import configparser
 import logging
+import subprocess
+import sys
+from pathlib import Path
+
+import httpx
 
 from app.logging_config import StripQueryString
 
@@ -58,3 +64,34 @@ async def test_api_docs_are_off_in_production():
         await production.state.engine.dispose()
         await production.state.rate_limit_engine.dispose()
     assert app_for("test").openapi_url == "/openapi.json"
+
+
+def test_uvicorn_startup_lines_go_to_stdout_and_problems_stay_on_stderr():
+    """平台日誌把 stderr 都當成錯誤：啟動、關閉訊息不該在裡面（2026-12-22）。用真的 uvicorn 設定跑一個子程序。"""
+    code = (
+        "import logging, uvicorn\n"
+        "uvicorn.Config('app.main:app')\n"
+        "from app.logging_config import configure_logging\n"
+        "configure_logging(); configure_logging()\n"
+        "log = logging.getLogger('uvicorn.error')\n"
+        "log.info('started-line'); log.warning('warning-line')\n"
+        "logging.getLogger('app.x').info('app-line')\n"
+    )
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, cwd=Path(__file__).parents[1])
+    # 重複呼叫也只印一次。
+    assert result.stdout.count("started-line") == 1 and "app-line" in result.stdout
+    assert "warning-line" not in result.stdout
+    assert result.stderr.count("warning-line") == 1 and "started-line" not in result.stderr
+
+
+def test_migration_log_goes_to_stdout():
+    ini = configparser.RawConfigParser()
+    ini.read(Path(__file__).parents[1] / "alembic.ini")
+    assert ini["handler_console"]["args"] == "(sys.stdout,)"
+
+
+def test_unreachable_sources_log_one_line_but_our_own_bugs_keep_the_traceback():
+    from app.admissions.geo.sync import _unexpected
+
+    assert not _unexpected(httpx.ConnectTimeout("x")) and not _unexpected(httpx.ConnectError("x"))
+    assert _unexpected(ValueError("解析錯誤")) and _unexpected(KeyError("x"))

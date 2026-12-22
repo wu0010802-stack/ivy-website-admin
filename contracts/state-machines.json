@@ -74,6 +74,10 @@
         [
           "pending",
           "leased"
+        ],
+        [
+          "pending",
+          "skipped"
         ]
       ]
     },

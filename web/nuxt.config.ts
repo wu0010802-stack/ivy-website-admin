@@ -89,6 +89,9 @@ export default defineNuxtConfig({
     // 新增沒有雜湊的檔案到這些目錄時，要在這裡補一條例外。
     '/assets/anniversary/**': { headers: { 'cache-control': 'public, max-age=31536000, immutable' } },
     '/assets/fonts/subsets/**': { headers: { 'cache-control': 'public, max-age=31536000, immutable' } },
+    // 後台的 JS、CSS、圖片（vite build）檔名都帶內容雜湊（2026-12-22）：原本沒有這個標頭，每次重新打開後台都要把
+    // 三十到六十幾個檔案逐一問過伺服器。後台的 HTML 不在這個路徑底下，照舊不快取。
+    '/admin/assets/**': { headers: { 'cache-control': 'public, max-age=31536000, immutable' } },
     '/favicon.ico': { headers: { 'cache-control': 'public, max-age=86400, stale-while-revalidate=604800' } }
   },
 

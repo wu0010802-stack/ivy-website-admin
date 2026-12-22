@@ -112,30 +112,51 @@ async function load(options: { announce?: boolean } = {}) {
 
 // 兩校幾乎同時改群組：各自的 PUT 回應都是整份設定，先送出、較晚回來的那份可能不含
 // 另一校剛生效的修改，直接套用會讓畫面顯示舊的群組。同時只有一個在處理才直接用回應；
-// 有重疊（或失敗）就等全部回來後重讀一次。
-let assignsInFlight = 0
-let reloadAfterAssigns = false
+// 有重疊（或失敗）就等全部回來後重讀一次。群組開關、家長通知帳號的回應同樣是整份設定，走同一套
+// （2026-12-22）：原本只有選群組有擋，連點兩個開關時，先送出、較晚回來的那份會把第二個開關畫回去。
+// 有重疊時每一列都要等到重讀完才解鎖：群組開關送的是整組設定，照還沒更新的畫面再按一次，會把剛存好的另一個開關改回去。
+let writesInFlight = 0
+let reloadAfterWrites = false
+let reloading = false
+let settled: Promise<void> = Promise.resolve()
+let markSettled = () => {}
+
+async function saveSettings(send: () => Promise<LineSettingsOut>, success: string, options: { reloadOnError?: boolean } = {}) {
+  if (writesInFlight === 0 && !reloading) settled = new Promise((resolve) => { markSettled = resolve })
+  writesInFlight += 1
+  if (writesInFlight > 1 || reloading) reloadAfterWrites = true
+  try {
+    const result = await send()
+    if (!reloadAfterWrites) data.value = result
+    ElMessage.success(success)
+  } catch (err) {
+    notifyError(errorMessage(err, '更新失敗'))
+    if (options.reloadOnError) reloadAfterWrites = true
+  } finally {
+    writesInFlight -= 1
+    // 重讀途中又有人存，就再讀一次；都存完、畫面也是最新的才放行。
+    if (writesInFlight === 0 && !reloading) {
+      while (reloadAfterWrites && writesInFlight === 0) {
+        reloadAfterWrites = false
+        reloading = true
+        await load()
+        reloading = false
+      }
+      if (writesInFlight === 0) markSettled()
+    }
+    await settled
+  }
+}
 
 async function assign(campusKey: string, campusName: string, targetId: string | null) {
   if (saving.value[campusKey]) return
   saving.value = { ...saving.value, [campusKey]: true }
-  assignsInFlight += 1
-  if (assignsInFlight > 1) reloadAfterAssigns = true
-  try {
-    const result = await api.put<LineSettingsOut>(`/admin/line/campus-targets/${campusKey}`, { target_id: targetId })
-    if (!reloadAfterAssigns) data.value = result
-    ElMessage.success(targetId ? `已設定${campusName}的通知群組，請按「送測試訊息」確認群組收得到` : `${campusName}已停止 LINE 通知`)
-  } catch (err) {
-    notifyError(errorMessage(err, '更新失敗'))
-    reloadAfterAssigns = true
-  } finally {
-    assignsInFlight -= 1
-    if (assignsInFlight === 0 && reloadAfterAssigns) {
-      reloadAfterAssigns = false
-      await load()
-    }
-    saving.value = { ...saving.value, [campusKey]: false }
-  }
+  await saveSettings(
+    () => api.put<LineSettingsOut>(`/admin/line/campus-targets/${campusKey}`, { target_id: targetId }),
+    targetId ? `已設定${campusName}的通知群組，請按「送測試訊息」確認群組收得到` : `${campusName}已停止 LINE 通知`,
+    { reloadOnError: true },
+  )
+  saving.value = { ...saving.value, [campusKey]: false }
 }
 
 // --- 每個群組的通知開關（2026-11-17）-------------------------------------------------------
@@ -158,14 +179,11 @@ async function saveGroupSettings(group: LineGroupOut, patch: Partial<GroupSettin
     ...patch,
   }
   groupSaving.value = { ...groupSaving.value, [group.target_id]: true }
-  try {
-    data.value = await api.put<LineSettingsOut>(`/admin/line/groups/${encodeURIComponent(group.target_id)}`, body)
-    ElMessage.success('已更新群組的通知設定')
-  } catch (err) {
-    notifyError(errorMessage(err, '更新失敗'))
-  } finally {
-    groupSaving.value = { ...groupSaving.value, [group.target_id]: false }
-  }
+  await saveSettings(
+    () => api.put<LineSettingsOut>(`/admin/line/groups/${encodeURIComponent(group.target_id)}`, body),
+    '已更新群組的通知設定',
+  )
+  groupSaving.value = { ...groupSaving.value, [group.target_id]: false }
 }
 
 // 官網統計異常（2026-11-20，backend/app/operations/stats_health.py）：只有總部群組有這個開關，預設不開。
@@ -264,17 +282,11 @@ function pnpAvailable(row: ParentCampus): boolean {
 async function saveParent(row: ParentCampus, accountKey: string | null, pnpEnabled: boolean, success: string) {
   if (parentSaving.value[row.campus_key]) return
   parentSaving.value = { ...parentSaving.value, [row.campus_key]: true }
-  try {
-    data.value = await api.put<LineSettingsOut>(`/admin/line/parent-accounts/${row.campus_key}`, {
-      account_key: accountKey,
-      pnp_enabled: pnpEnabled,
-    })
-    ElMessage.success(success)
-  } catch (err) {
-    notifyError(errorMessage(err, '更新失敗'))
-  } finally {
-    parentSaving.value = { ...parentSaving.value, [row.campus_key]: false }
-  }
+  await saveSettings(
+    () => api.put<LineSettingsOut>(`/admin/line/parent-accounts/${row.campus_key}`, { account_key: accountKey, pnp_enabled: pnpEnabled }),
+    success,
+  )
+  parentSaving.value = { ...parentSaving.value, [row.campus_key]: false }
 }
 
 function assignParent(row: ParentCampus, accountKey: string | null) {
@@ -288,9 +300,10 @@ function togglePnp(row: ParentCampus, on: boolean) {
 }
 
 // --- 圖文選單、檢查連線、群組成員（2026-11-28）------------------------------------------------
-// 圖文選單改完回的是整份設定，直接取代頁面資料（和群組開關一樣）。
+// 圖文選單改完回的是整份設定，直接取代頁面資料；這時還有別的開關在存，就等它們存完一起重讀。
 function replaceSettings(next: LineSettingsOut) {
-  data.value = next
+  if (writesInFlight) reloadAfterWrites = true
+  else data.value = next
 }
 
 const membersGroup = ref<LineGroupOut | null>(null)

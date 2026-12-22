@@ -74,6 +74,7 @@ stateDiagram-v2
 stateDiagram-v2
     [*] --> pending
     pending --> leased
+    pending --> skipped
     leased --> sent
     leased --> pending
     leased --> failed
@@ -90,11 +91,12 @@ stateDiagram-v2
 | （建立） | `pending` | `backend/app/booking/outbox.py` 的 `enqueue_day_closed_email` | 休假日通知，同一天同一案只排一次 | — |
 | （建立） | `pending` | `backend/app/notifications/reminders.py` 的 `_enqueue` | 定期工作排的提醒 | — |
 | `pending` | `leased` | `backend/app/workers/lease_service.py` 的 `claim_next` | next_attempt_at 已到；租約過期的 leased 也會被重新認領 | — |
+| `pending` | `skipped` | `backend/app/booking/outbox.py` 的 `_supersede` | 給家長的變更信試寄失敗、還在等重試時又有新的變更：作廢，另排一封馬上寄 | — |
 | `leased` | `sent` | `backend/app/workers/lease_service.py` 的 `ack` | — | — |
-| `leased` | `pending` | `backend/app/workers/lease_service.py` 的 `fail` | 未達重試上限：退避 10/30/60/300/900 秒 | — |
-| `leased` | `failed` | `backend/app/workers/lease_service.py` 的 `fail` | 重試滿 MAX_ATTEMPTS 次 | — |
+| `leased` | `pending` | `backend/app/workers/lease_service.py` 的 `fail` | 未達重試上限：間隔從 10 秒逐次拉長到 30 分鐘 | — |
+| `leased` | `failed` | `backend/app/workers/lease_service.py` 的 `fail` | 拒收、金鑰失效重試滿 5 次（約 8 分鐘）；服務掛掉、連不上、當日額度用完滿 25 次（約 10 小時） | — |
 | `leased` | `skipped` | `backend/app/workers/lease_service.py` 的 `skip` | 寄送當下已不適用（改期、取消、已處理） | — |
-| `failed` | `pending` | `backend/app/workers/lease_service.py` 的 `requeue` | 後台手動重新排入；呼叫端先確認是 failed | 重試次數歸零；已送達的管道記在 notification_deliveries，重送時略過 |
+| `failed` | `pending` | `backend/app/workers/lease_service.py` 的 `requeue` | 後台手動重新排入；呼叫端先確認是 failed，或試過 5 次還在自動重試的 pending | 重試次數歸零；已送達的管道記在 notification_deliveries，重送時略過 |
 
 status 欄位沒有資料庫 CHECK，值域只靠 OutboxStatus。案件結案後排隊中的通知不會被取消，而是寄送時由 app/notifications/service.py 依案件狀態決定寄或略過。
 

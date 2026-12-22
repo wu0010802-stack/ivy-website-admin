@@ -63,7 +63,13 @@ MAX_ALT_TEXT = 1500
 
 
 class LinePushError(Exception):
-    """推播失敗。訊息只帶狀態碼，不帶回應內容（可能含群組資訊）。"""
+    """推播失敗。訊息只帶狀態碼，不帶回應內容（可能含群組資訊）。
+    status_code：LINE 回的 HTTP 狀態；unreachable：根本沒連上。兩者決定要不要多重試（delivery_errors.py）。"""
+
+    def __init__(self, message: str, *, status_code: int | None = None, unreachable: bool = False) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.unreachable = unreachable
 
 
 # --- 通知型訊息（用電話號碼送，2026-11-25，docs/specs/2026-11-25-line-notification-messages-research.md） ---
@@ -274,7 +280,7 @@ class LineMessagingClient:
         if response.status_code == 409 and response.headers.get("x-line-accepted-request-id"):
             return
         if response.status_code >= 400:
-            raise LinePushError(f"LINE_HTTP_{response.status_code}")
+            raise LinePushError(f"LINE_HTTP_{response.status_code}", status_code=response.status_code)
 
     async def pnp_templated_push(
         self, phone_hash: str, template_key: str, body: dict, *, delivery_tag: str
@@ -291,14 +297,14 @@ class LineMessagingClient:
                 headers={"X-Line-Delivery-Tag": delivery_tag},
             )
         except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as exc:
-            raise PnpNotSent("LINE_UNREACHABLE") from exc
+            raise PnpNotSent("LINE_UNREACHABLE", unreachable=True) from exc
         except httpx.HTTPError as exc:
             raise PnpUncertain(f"LINE_{type(exc).__name__}") from exc
         if response.status_code in (200, 202):
             return
         if response.status_code == 422:
             raise PnpRejected("LINE_HTTP_422")
-        raise PnpNotSent(f"LINE_HTTP_{response.status_code}")
+        raise PnpNotSent(f"LINE_HTTP_{response.status_code}", status_code=response.status_code)
 
     async def reply(self, reply_token: str, messages: list[dict]) -> None:
         """回覆使用者剛傳來的訊息（不計每月則數）。reply token 只能用一次、要在收到後很快用掉。"""
@@ -306,7 +312,7 @@ class LineMessagingClient:
             "/v2/bot/message/reply", json={"replyToken": reply_token, "messages": messages}
         )
         if response.status_code >= 400:
-            raise LinePushError(f"LINE_HTTP_{response.status_code}")
+            raise LinePushError(f"LINE_HTTP_{response.status_code}", status_code=response.status_code)
 
     async def _get_json(self, path: str, params: dict | None = None) -> dict:
         try:

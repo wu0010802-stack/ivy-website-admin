@@ -81,6 +81,19 @@ async def _districts_with(db: AsyncSession, version: str, column: InstrumentedAt
     return sorted(rows.scalars().all())
 
 
+async def village_districts(db: AsyncSession, version: str) -> dict[str, list[str]]:
+    """門牌表裡每個里名在哪些區。門牌表 77 萬列、里名沒有索引，逐位學生查要各掃一遍全表（實測每位約 45 ms）；
+    整份清冊比對前掃一次就夠（2026-12-22）。"""
+    found: dict[str, list[str]] = {}
+    rows = await db.execute(
+        select(GeoDoorplate.village, GeoDoorplate.district).where(GeoDoorplate.dataset_version == version).distinct()
+    )
+    for village, district in rows.all():
+        if village is not None and district is not None:
+            found.setdefault(village, []).append(district)
+    return {village: sorted(districts) for village, districts in found.items()}
+
+
 async def _try_districts(db: AsyncSession, districts: list[str], text: str, version: str) -> list[tuple[str, GeoMatch]]:
     results: list[tuple[str, GeoMatch]] = []
     for district in districts:
@@ -91,7 +104,10 @@ async def _try_districts(db: AsyncSession, districts: list[str], text: str, vers
     return results
 
 
-async def locate_roster_address(db: AsyncSession, raw: str, *, version: str, campus: CampusPoint) -> RosterMatch:
+async def locate_roster_address(
+    db: AsyncSession, raw: str, *, version: str, campus: CampusPoint, villages: dict[str, list[str]] | None = None
+) -> RosterMatch:
+    """villages：village_districts 先查好的對照表（整份清冊共用）；沒給就查這一筆。"""
     raw = canonical(raw)
     parsed = parse_address(raw)
     if parsed is None:
@@ -105,7 +121,7 @@ async def locate_roster_address(db: AsyncSession, raw: str, *, version: str, cam
     village = leading_village(text)
     if village is not None:
         name, rest = village
-        districts = await _districts_with(db, version, GeoDoorplate.village, name)
+        districts = villages.get(name, []) if villages is not None else await _districts_with(db, version, GeoDoorplate.village, name)
         results = await _try_districts(db, districts, text, version)
         if results:
             consistent = [item for item in results if item[1].village == name]
