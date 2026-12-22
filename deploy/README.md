@@ -14,6 +14,27 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
 - 後台：<https://www.ivykidschool.com/admin/>
 - Railway 網址：<https://web-production-04caa.up.railway.app/>（部署 smoke 與過渡期使用，robots 全擋；轉址與收尾見 `docs/website-admin/migration-checklist.md`「切換後待辦」）
 
+## 2026-12-22 iPhone 與 Safari 不再白抓標題字型分片（PR #198，main `d36ae97a`；已部署）
+
+內容見根目錄 README 同日段落。只重組字型 CSS，字型檔沒有變；沒有 migration，不需先備份。
+
+使用者同意後以 merge commit 合併。PR 與 main 的 CI 全綠（端到端 319 項通過、48 項略過）；main 的 CI 與部署（[run 51071072718](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/51071072718)）從開始到部署完成約 13 分鐘。
+
+- **正式站前後對照**：同一支腳本部署前後各跑一次，WebKitGTK 2.52.6、390 寬。只發 GET，統計與第三方請求都擋掉。
+
+| 頁面 | LINE Seed 下載量 | 掛上第二包後移動的文字框 |
+|---|---|---|
+| 首頁 | 160.3 → 52.1 KB | 19 → 0 |
+| 環境 | 152.5 → 77.2 KB | 71 → 0 |
+| 關於 | 147.9 → 72.6 KB | 120 → 0 |
+| 特色教學 | 143.9 → 68.7 KB | 48 → 0 |
+| 入學 | 148.0 → 72.7 KB | 88 → 0 |
+
+- Chromium 的首頁與環境頁部署前後相同（52.1、77.2 KB），沒有重複下載。
+- `/release.json` 的 base_commit 是 `d36ae97a0749562c2be5bdf6eb96c9c93f22ffc4`；`/api/website/v1/health` 與後台登入頁回 200；新的第二包 `lineseed-extended-f1f34ea85df0.css` 回 200。
+- 官網 10 個網址在 1440、390 沒有 JS 錯誤與水平溢出，`/news` 轉回首頁、`/anniversary` 是 404（後台關閉中，預期如此），其他都是 200。首頁與環境頁的首屏截圖和部署前逐像素相同。
+- **沒驗證**：iPhone 與 Safari 實機。
+
 ## 2026-12-22 修掉兩支會偶發失敗的測試（PR #197，main `d6ea3a10`；已部署）
 
 只改測試與文件，內容見根目錄 README 同日段落。沒有 migration，不需先備份。PR 與 main 的 CI 都是第一次就全綠（[run 51027182837](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/51027182837)），從開始到部署完成約 12 分鐘。
