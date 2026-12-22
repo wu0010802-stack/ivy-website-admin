@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="zh-Hant-TW"><meta charset="utf-8">
+<style>
+@font-face{font-family:L;font-weight:100;src:url(../../../output/anniversary-film/v2/fonts/LINESeedTW_OTF_Th.woff2)}
+@font-face{font-family:L;font-weight:400;src:url(../../../output/anniversary-film/v2/fonts/LINESeedTW_OTF_Rg.woff2)}
+@font-face{font-family:L;font-weight:700;src:url(../../../output/anniversary-film/v2/fonts/LINESeedTW_OTF_Bd.woff2)}
+@font-face{font-family:BTC;font-weight:600;src:url(../../../output/anniversary-film/v2/fonts/noto-sans-tc-600-brand.woff2)}
+@font-face{font-family:BEN;font-weight:400;src:url(../../../output/anniversary-film/v2/fonts/source-sans-3-400-brand.woff2)}
+html,body{margin:0;background:transparent;font-family:L;overflow:hidden}
+.t{position:absolute;white-space:nowrap;line-height:1}
+.t>span{display:inline-block;white-space:pre}
+</style>
+<div id="s"></div>
+<script>
+/* 全片的字。每一項：t 文字（字串陣列＝一個一個進場）、size／w／ls／c、位置（x,y 左上；cx 置中；跟著星走用 pos＋off）、
+   in 進場格、st 每個字隔幾格、dur 亮起來幾格、out 開始熄的格、od 熄幾格。window.seek(f) 畫出第 f 格。 */
+const V = new URLSearchParams(location.search).get('v') === '1', W = V ? 1080 : 1920, H = V ? 1920 : 1080, POS = window.POS || {};
+document.body.style.width = W + 'px'; document.body.style.height = H + 'px';
+const clamp = (x, a = 0, b = 1) => x < a ? a : x > b ? b : x, prog = (f, a, b) => clamp((f - a) / (b - a)), oq = t => 1 - Math.pow(1 - t, 4);
+const S = document.getElementById('s'), items = [];
+const CREAM = '#FFF6E2', GOLD = '#F0DDA8', MIST = '#D9E9DF', PALE = '#F4EBD3';
+const DARK = '0 0 14px rgba(4,16,12,.9)', SOFT = '0 0 14px rgba(4,16,12,.7)', EDGE = '0 0 26px rgba(5,12,9,1),0 0 18px rgba(5,12,9,1),0 0 9px rgba(5,12,9,1),0 0 4px rgba(5,12,9,1),0 1px 2px rgba(5,12,9,.95)';
+const PHOTO = '0 0 34px rgba(10,16,12,.55),0 0 14px rgba(10,16,12,.55),0 2px 5px rgba(10,16,12,.45)';
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+function T(o) {
+  o = Object.assign({ st: 1.2, dur: 24, od: 14, rise: 10, bl: 8, w: 400, ls: .06, c: CREAM, sh: SOFT, glow: .5 }, o);
+  const d = document.createElement('div'); d.className = 't';
+  Object.assign(d.style, { fontSize: o.size + 'px', fontWeight: o.w, letterSpacing: o.ls + 'em', color: o.c, fontFamily: o.ff || 'L' });
+  if (o.cx != null) Object.assign(d.style, { left: (o.cx - W) + 'px', width: 2 * W + 'px', textAlign: 'center', textIndent: o.ls + 'em' });
+  else if (o.right != null) d.style.right = o.right + 'px'; else if (o.x != null) d.style.left = o.x + 'px';
+  if (o.y != null) d.style.top = o.y + 'px';
+  const ch = [];
+  for (const p of (typeof o.t === 'string' ? [...o.t] : o.t)) {
+    const c = document.createElement('span'); c.textContent = typeof p === 'string' ? p : p.t; if (p.s) Object.assign(c.style, p.s); d.appendChild(c); ch.push({ c, fl: rnd() });
+  }
+  S.appendChild(d); items.push({ ...o, d, ch });
+}
+const lines = (a, o) => a.forEach((l, i) => T({ ...o, t: l, y: o.y + i * o.lh, in: Array.isArray(o.in) ? o.in[i] : o.in + i * (o.gap || 20) }));
+
+/* ── 開場 ── */
+{
+  const cx = V ? 540 : 960, y = V ? 742 : 470, k = V ? 1.12 : 1;
+  T({ t: '常春藤', size: 42 * k, w: 700, ls: .62, cx, y: y - 176 * k, in: 16, st: 3, dur: 34, out: 134 });
+  T({ t: ['3', '0', { t: '週年', s: { fontWeight: 700, fontSize: 50 * k + 'px', letterSpacing: '.16em', marginLeft: 18 * k + 'px', color: CREAM } }], size: 238 * k, w: 100, ls: .02, c: PALE, cx: cx + 6, y: y - 112 * k, in: 26, st: 6, dur: 40, out: 136, glow: 1 });
+  T({ t: '1997 — 2027', size: 30 * k, w: 400, ls: .34, c: GOLD, cx, y: y + 136 * k, in: 48, st: 1.6, dur: 30, out: 132 });
+  lines(['天還沒亮，', '燈，先亮了。'], { size: V ? 66 : 62, w: 700, ls: .08, x: V ? 86 : 120, y: V ? 452 : 400, lh: V ? 96 : 90, in: [186, 232], st: 2, dur: 26, out: 302, od: 12, glow: .8 });
+}
+/* ── 五所校園 ── */
+const CAMP = [
+  { h: 320, n: 1, y: '1997', s: '義華校', l: ['三民區義華路上，', '第一間常春藤開了門。', '故事，從這裡開始。'], li: [42, 60, 84], out: 548 },
+  { h: 640, n: 5, y: '2001', s: '明華校', l: ['四年後，走進左營，', '多了一群孩子喊老師早。'], li: [14, 26], out: 737 },
+  { h: 800, n: 9, y: '2005', s: '崇德校', l: ['再四年，左營的第二所，', '更多孩子在家附近上學。'], li: [14, 26], out: 900 },
+  { h: 1120, n: 24, y: '2020', s: '國際校', l: ['十五年後，到了鳥松，', '當年的孩子，都長大了。'], li: [14, 26], out: 1220 },
+  { h: 1280, n: 25, y: '2021', s: '仁武校', l: ['隔年，第五所在仁武，', '想做的事，一直沒變。'], li: [16, 32], out: 1388 }];
+for (const c of CAMP) {
+  const L = V ? { x: 86, tag: [300, 40], yr: [346, 226, 78], nm: [600, 70], tx: [708, 50, 74] } : { x: 122, tag: [150, 34], yr: [206, 236, 110], nm: [486, 62], tx: [586, 43, 68] };
+  const q = c.h === 320 ? { tag: 10, nm: 22, st: 1.1, dur: 20 } : { tag: 4, nm: 9, st: .9, dur: 18 };   // 後面四所停留比較短，字早一點到齊
+  T({ t: `第 ${c.n} 年`, size: L.tag[1], w: 700, ls: .2, c: GOLD, x: L.x, y: L.tag[0], in: c.h + q.tag, st: 0, dur: 24, out: c.out });
+  T({ t: c.y, size: L.yr[1], w: 100, ls: .05, c: PALE, x: L.yr[2], y: L.yr[0], in: c.h + 2, st: 2.5, dur: 26, out: c.out, rise: 14, bl: 14, glow: 1 });
+  T({ t: c.s, size: L.nm[1], w: 700, ls: .08, x: L.x - 4, y: L.nm[0], in: c.h + q.nm, st: 2, dur: 22, out: c.out, rise: 14, bl: 12 });
+  lines(c.l, { size: L.tx[1], w: 400, ls: .06, c: MIST, x: L.x - 2, y: L.tx[0], lh: L.tx[2], in: c.li.map(n => c.h + n), st: q.st, dur: q.dur, out: c.out, sh: DARK, glow: .35 });
+}
+/* 經過的年份：跟著那顆星 */
+for (const [y, f] of [['1998', 590], ['1999', 603], ['2000', 616], ['2002', 764], ['2003', 775], ['2004', 786], ['2022', 1416], ['2023', 1421], ['2024', 1426], ['2025', 1431], ['2026', 1436]])
+  T({ t: [y], size: f > 1400 ? 34 : 46, w: 400, ls: .08, c: GOLD, pos: y, off: f > 1400 ? ['C', 0, 30] : ['C', 0, 44], in: f - 3, st: 0, dur: 6, out: f + (f > 1400 ? 9 : 12), od: 9, rise: 0, bl: 4 });
+/* ── 2006–2019 ── */
+for (let i = 0; i < 14; i++) T({ t: [String(2006 + i)], size: V ? 188 : 176, w: 100, ls: .03, c: PALE, pos: 'ring', off: ['C', 4, V ? -166 : -150], in: 958 + 10 * i, st: 0, dur: i ? 3 : 14, out: i < 13 ? 968 + 10 * i : 1084, od: i < 13 ? .01 : 12, rise: 0, bl: i ? 0 : 10, glow: 1.2, cut: i > 0 });
+T({ t: '一年，又一年。', size: V ? 50 : 42, w: 700, ls: .1, pos: 'ring', off: ['C', 0, V ? 62 : 46], in: 966, st: 1.6, dur: 20, out: 1084, od: 12 });
+T({ t: '孩子換了一屆又一屆。', size: V ? 42 : 34, w: 400, ls: .08, c: MIST, pos: 'ring', off: ['C', 0, V ? 142 : 114], in: 1004, st: 1.3, dur: 20, out: 1084, od: 12, sh: DARK });
+/* ── 高雄 ── */
+{
+  const dot = { t: '', s: { width: '7px', height: '7px', borderRadius: '50%', background: '#EFBC4B', verticalAlign: 'middle', margin: '0 26px 0 12px', position: 'relative', top: '-3px' } };
+  T({ t: ['3', '0', { t: '週年', s: { fontWeight: 700, fontSize: (V ? 66 : 62) + 'px', letterSpacing: '.14em', marginLeft: '26px', color: CREAM } }], size: V ? 226 : 286, w: 100, ls: .03, c: PALE, x: V ? 78 : 104, y: V ? 288 : 196, in: 1441, st: 5, dur: 28, out: 1540, rise: 16, bl: 16, glow: 1 });
+  T({ t: [{ t: '高雄', s: { letterSpacing: '.3em' } }, dot, { t: '1997 — 2027', s: { fontWeight: 400, color: GOLD, letterSpacing: '.18em' } }], size: V ? 42 : 44, w: 700, ls: .2, x: V ? 90 : 118, y: V ? 530 : 512, in: V ? 1462 : 1452, st: 3, dur: 26, out: 1540 });
+  if (V) T({ t: '從一間幼兒園，長成五所校園。', size: 52, w: 700, ls: .05, x: 88, y: 602, in: 1472, st: .9, dur: 20, out: 1541 });
+  else lines(['從一間幼兒園，', '長成五所校園。'], { size: 62, w: 700, ls: .08, x: 118, y: 612, lh: 87, in: [1454, 1463], st: 1.1, dur: 22, out: 1541 });
+  const off = V ? { 義華: ['L', -20, 26], 明華: ['L', -16, 16], 崇德: ['L', -14, -50], 國際: ['R', 16, -44], 仁武: ['R', 18, -40] } : { 義華: ['L', -26, 30], 明華: ['L', -22, -14], 崇德: ['R', 18, -54], 國際: ['R', 20, -46], 仁武: ['R', 22, -40] };
+  const yr = { 義華: 1997, 明華: 2001, 崇德: 2005, 國際: 2020, 仁武: 2021 };
+  Object.keys(off).forEach((k, i) => T({ t: [k, { t: String(yr[k]), s: { fontWeight: 400, marginLeft: '9px', letterSpacing: '.06em', color: GOLD } }], size: V ? 30 : 29, w: 700, ls: .1, in: 1454 + i * 6, dur: 22, st: 0, out: 1548, od: 10, rise: 6, bl: 6, sh: EDGE, pos: k, off: off[k] }));
+  const geo = { 左營區: V ? [-120, -34] : [-170, -30], 仁武區: V ? [-20, 6] : [10, 4], 鳥松區: V ? [-34, 40] : [6, 46], 三民區: [0, 0], 愛河: [0, 0], 澄清湖: V ? [4, 26] : [26, 30] };
+  Object.keys(geo).forEach((k, i) => T({ t: [k], size: k.length === 3 && k !== '澄清湖' ? 23 : 20, w: 400, ls: .32, c: k === '愛河' || k === '澄清湖' ? '#BDEBDC' : 'rgba(222,238,226,.9)', in: 1478 + i * 3, dur: 26, st: 0, out: 1546, od: 10, rise: 0, bl: 4, sh: EDGE, pos: k, off: ['C', geo[k][0], -10 + geo[k][1]] }));
+}
+/* ── 每一天、發光：實拍上的字 ── */
+{
+  const P = V ? { size: 78, lh: 112, x: 86, y: 1016, ls: .05 } : { size: 76, lh: 112, x: 122, y: 770, ls: .06 };
+  const cap = (a, i, out, q = {}) => lines(a, { ...P, w: 700, c: '#FFFAEE', in: i, st: 2, dur: 20, out, od: 14, sh: PHOTO, glow: .9, rise: 8, bl: 6, ...q });
+  cap(['孩子的第一所學校，', '也是第二個家。'], [1612, 1644], 1744);
+  cap(['在遊戲裡，', '慢慢長大。'], [2172, 2200], 2300, V ? {} : { x: 1412 });
+  cap(['每一天，', '都有新發現。'], [2574, 2604], 2694);
+  cap(['把每個孩子，', '放在心上。'], [2742, 2776], 2862);
+  const c = V ? { size: 84, lh: 122, y: 372 } : { size: 70, lh: 100, y: 84 };
+  lines(['陪伴每一個孩子，', '長成自己喜歡的樣子。'], { ...c, w: 700, ls: .08, cx: V ? 540 : 960, in: [3372, 3408], st: 2.2, dur: 24, out: 3522, od: 26, sh: PHOTO, glow: 1, c: '#FFFAEE' });
+}
+/* ── 片尾 ── */
+{
+  const off = V ? { 義華: ['C', 0, -92], 明華: ['R', 30, -56], 崇德: ['R', 28, 2], 國際: ['L', -28, 10], 仁武: ['L', -34, -66] } : { 義華: ['R', 28, -24], 明華: ['R', 26, -34], 崇德: ['R', 30, -16], 國際: ['L', -30, -6], 仁武: ['L', -28, -46] };
+  const yr = { 義華: 1997, 明華: 2001, 崇德: 2005, 國際: 2020, 仁武: 2021 };
+  Object.keys(off).forEach((k, i) => T({ t: [k, { t: String(yr[k]), s: V && k !== '義華' ? { display: 'block', fontWeight: 400, fontSize: '24px', letterSpacing: '.08em', color: GOLD, marginTop: '8px' } : { fontWeight: 400, marginLeft: '12px', fontSize: V ? '26px' : '27px', letterSpacing: '.08em', color: GOLD } }], size: V ? 38 : 38, w: 700, ls: .1, in: 3601 + 20 * i, st: 0, dur: 18, out: 3786, od: 18, rise: 0, bl: 8, sh: EDGE, glow: 1.2, pos: k, off: off[k] }));
+  const y = V ? 1150 : 770, cx = V ? 540 : 960;
+  T({ t: '常春藤 30 週年', size: V ? 88 : 72, w: 700, ls: .12, cx, y, in: 3784, st: 2.2, dur: 26, out: 3888, od: 14, glow: .9 });
+  T({ t: '1997 — 2027', size: V ? 36 : 30, w: 400, ls: .34, c: GOLD, cx, y: y + (V ? 128 : 106), in: 3806, st: 1.4, dur: 24, out: 3888, od: 14 });
+  T({ t: '故事，還在繼續。', size: V ? 76 : 66, w: 700, ls: .12, cx, y: y + (V ? 34 : 32), in: 3906, st: 2.4, dur: 26, out: 3984, od: 14, glow: .9 });
+  const e = V ? 96 : 74, by = V ? 1146 : 756;                        // 機構字標：英文和中文同寬（官網頁首的比例）
+  T({ t: ['常', '春', '藤', '教', '育', '機', '構'], ff: 'BTC', size: e, w: 600, ls: 0, c: '#FFFFFF', cx, y: by, in: 4000, st: 1.4, dur: 26, sh: 'none', glow: 0, id: 'tc' });
+  T({ t: ['Ivy', 'Educational', 'Institution'], ff: 'BEN', size: e * .6, w: 400, ls: .02, c: '#FFFFFF', y: by + e * 1.2, in: 4014, st: 4, dur: 26, sh: 'none', glow: 0, just: [cx, e * 7] });
+  T({ t: 'www.ivykidschool.com', size: V ? 32 : 26, w: 400, ls: .16, c: GOLD, cx, y: by + e * (V ? 2.35 : 2.12), in: 4050, st: .6, dur: 24, sh: DARK, glow: .2 });
+  const cr = ['街道資料 © OpenStreetMap 貢獻者　　地圖：內政部國土測繪中心', '鋼琴取樣 Salamander Grand Piano（Alexander Holm，CC BY 3.0）'];
+  if (V) cr.forEach((t, i) => T({ t: [t], size: 19, w: 400, ls: .04, c: 'rgba(255,246,226,.72)', cx, y: 1826 + i * 32, in: 4076, st: 0, dur: 24, rise: 0, bl: 0, sh: DARK, glow: 0 }));
+  else T({ t: [cr.join('　　')], size: 17, w: 400, ls: .04, c: 'rgba(255,246,226,.72)', cx, y: 1042, in: 4076, st: 0, dur: 24, rise: 0, bl: 0, sh: DARK, glow: 0 });
+}
+
+for (const o of items) if (o.just) {                                  // 英文字標：三個字分散對齊到中文的寬度
+  Object.assign(o.d.style, { left: o.just[0] - o.just[1] / 2 + 'px', width: o.just[1] + 'px', display: 'flex', justifyContent: 'space-between' });
+  o.ch.forEach(q => q.c.style.marginRight = '-.02em');
+}
+/* 一盞燈亮起來：先閃一下（少數幾個字）、亮過頭、再沉到常亮 */
+function lamp(e, dur, fl) {
+  if (e <= 0) return [0, 0];
+  let p = oq(clamp(e / dur)), g = Math.exp(-e / (dur * .55));
+  if (fl < .24 && e >= 3 && e < 5.5) { p *= .35; g *= .3; }
+  return [p, g];
+}
+window.active = f => items.some(o => f >= o.in && (o.out == null || f < o.out + o.od + 1));
+window.seek = f => {
+  const fade = 1 - (t => t * t * (3 - 2 * t))(prog(f, 4246, 4306));
+  for (const o of items) {
+    const n = o.ch.length, end = o.out == null ? 1e9 : o.out;
+    const on = f >= o.in - .5 && f < end + o.od;
+    o.d.style.display = on ? (o.just ? 'flex' : 'block') : 'none';
+    if (!on) continue;
+    const x = f < end ? 1 : 1 - (t => t * t * (3 - 2 * t))(prog(f, end, end + o.od));
+    o.ch.forEach((q, i) => {
+      const [p, g] = o.cut ? [1, Math.exp(-(f - o.in) / 5)] : lamp(f - (o.in + i * o.st) + .5, o.dur, q.fl), c = q.c;
+      c.style.opacity = (p * x * fade).toFixed(3);
+      c.style.transform = `translateY(${((1 - p) * o.rise).toFixed(2)}px)`;
+      const b = (1 - p) * o.bl + (1 - x) * 3; c.style.filter = b > .06 ? `blur(${b.toFixed(2)}px)` : 'none';
+      const gl = o.glow * (.30 + 1.1 * g);
+      c.style.textShadow = o.glow > 0 ? `0 0 ${(14 + 16 * g).toFixed(1)}px rgba(239,188,75,${(gl * .75).toFixed(3)}),0 0 2px rgba(255,240,210,${(gl * .5).toFixed(3)})${o.sh === 'none' ? '' : ',' + o.sh}` : o.sh;
+    });
+    if (o.pos) {
+      const q = (POS[f] || {})[o.pos];
+      if (!q) { o.d.style.display = 'none'; continue; }
+      const w = o.d.offsetWidth, [a, dx, dy] = o.off;
+      o.d.style.left = (a === 'L' ? q[0] + dx - w : a === 'C' ? q[0] + dx - w / 2 : q[0] + dx) + 'px'; o.d.style.top = (q[1] + dy) + 'px';
+      if (V && a === 'L') o.d.style.textAlign = 'right';
+    }
+  }
+};
+</script></html>

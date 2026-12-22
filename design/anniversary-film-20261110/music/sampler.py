@@ -115,6 +115,12 @@ def render(notes: list[PianoNote], pedal: list[tuple[float, float]], total: floa
     for i in sorted(range(len(notes)), key=lambda i: notes[i].t, reverse=True):
         next_same[i] = nxt.get(notes[i].pitch, 1e9)
         nxt[notes[i].pitch] = notes[i].t
+    # 踏板一放，好幾個音的制音器同時落下：每個音都疊一份錄音會變成「啪」一聲（片尾 2:18.4，2026-12-22）。
+    # 同一瞬間放開的音越多，每一份越小聲，而且錯開幾毫秒
+    offs = [round(effective_release(n.t + n.dur, pedal), 2) for n in notes]
+    many: dict[float, int] = {}
+    for o in offs:
+        many[o] = many.get(o, 0) + 1
     for idx, n in enumerate(notes):
         src = nearest_sample(n.pitch)
         layer, gain_db = pick_layer(n.vel)
@@ -129,10 +135,15 @@ def render(notes: list[PianoNote], pedal: list[tuple[float, float]], total: floa
         if cut < ring:
             ring, tau = cut, 0.035
         n_len = int((ring + tau * 7) * SR)
-        y = resample(x, ratio, n_len)
+        y = resample(x, ratio, n_len).copy()  # 不複製的話，音高剛好等於取樣時會改到快取裡的錄音，後面同一個音就會多出斷點（2026-12-22 找到的「啪」聲）
         n_len = len(y)
         if n_len == 0:
             continue
+        end = min(n_len, int((len(x) - 4) / ratio))
+        if end < int((ring + tau * 7) * SR) - 8:  # 錄音比踏板延續的時間短：結尾淡掉，不然會有「啪」一聲（2026-12-22，片尾 2:18.4）
+            k = min(end, int(0.6 * SR))
+            y[end - k:end] *= (0.5 + 0.5 * np.cos(np.linspace(0, np.pi, k, dtype=np.float32)))[:, None]
+            y[end:] = 0
         k_off = int(ring * SR)
         if k_off < n_len:
             tt = np.arange(n_len - k_off, dtype=np.float32) / SR
@@ -145,7 +156,10 @@ def render(notes: list[PianoNote], pedal: list[tuple[float, float]], total: floa
         if n.pitch < 89 and k_off < len(y) and tau != 0.035:
             r = load_release(n.pitch - 20)
             rg = 10 ** ((release_gain_db + (n.vel - 64) * 0.12) / 20)
-            rs = int(round(off * SR))
+            k = many.get(offs[idx], 1)
+            rg = rg / k ** 0.95
+            rs = int(round((off + (0.0 if k == 1 else 0.004 * (idx % 5))) * SR))
+            r = r * np.minimum(1.0, np.arange(len(r), dtype=np.float32) / (0.003 * SR))[:, None]
             re = min(len(out), rs + len(r))
             if rs < len(out):
                 out[rs:re] += r[: re - rs] * np.float32(rg)

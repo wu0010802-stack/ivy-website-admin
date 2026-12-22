@@ -1,3 +1,12 @@
+## 2026-12-22 30 週年紀念影片第二版（`claude/determined-brown-8ob4jc`，只有程式與文件；頁面還沒換）
+
+使用者看過三張定格與 10 秒試片後：「好 幫我整隻都重做」。新的一版在 `design/anniversary-film-20261222/`（README 是做法與重算指令、TREATMENT 是構想與分鏡、DELIVERY 是檔案規格與發布前要確認的事），第一版資料夾保留。
+
+- 構想換成「天還沒亮，燈先亮」：五校一扇窗一扇窗亮起來、真實的高雄街道從五校往外亮開、舞台的光圈升成星環與滿月。長度 2:24、五校故事文字、配樂旋律不變。設計規則寫在 DESIGN.md「30 週年紀念影片第二版」。
+- 直式改用完整的 4K 直幅：燒入字幕用「怎麼疊上去就怎麼除回來」反算掉，不再為了避開字幕放大裁切。
+- 修好第一版就有的聲音斷點：`design/anniversary-film-20261110/music/sampler.py` 會改到自己快取的錄音，整支片有八處小斷點（最明顯在 2:18.4），改成複製再處理。
+- **沒有動 `web/`**；成品、影格都在 `output/`，沒有 commit（repo 是公開的，畫面有孩子，等使用者決定放哪裡）。
+
 ## 2026-11-17 環境頁接手修正與驗收（`feature/env-windows-20261117`，實作完成，部署狀態見 `deploy/README.md`）
 
 接續 Claude 用量中斷的工作，沿用原工作樹 `/Users/yilunwu/Repositories/ivy-website-wt/env-windows-20261117`。開工前快照在 `versions/before-env-windows-fixes-20261117-154219/`，保留原有 B「拱窗打開」設計及所有未提交變更。
