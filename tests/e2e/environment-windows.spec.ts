@@ -20,19 +20,6 @@ async function manifestReady(page: Page) {
     .some(entry => /\/_nuxt\/builds\/meta\/[^/]+\.json(?:\?|$)/.test(entry.name)))
 }
 
-/** 第二包標題字型在 hydration 後才掛上（plugins/title-font-slices.client.ts），WebKit 掛上後還會再抓一個字型檔；
- *  抓完那一刻標題與按鈕的文字框上緣會移 3–4px，捲動錨定拿它當基準，捲動位置就跟著被調走（CI 實際 703 → 699）。
- *  fonts.ready 常在這個檔開始下載前就完成，所以要看到樣式表已掛上、字型狀態連續 12 幀都載完才算數。 */
-async function titleFontsSettled(page: Page) {
-  await page.waitForFunction(() => [...document.styleSheets].some(sheet => sheet.href?.includes('/lineseed-extended-')))
-  await page.evaluate(async () => {
-    for (let still = 0; still < 12;) {
-      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
-      still = document.fonts.status === 'loaded' ? still + 1 : 0
-    }
-  })
-}
-
 async function expectChapter(page: Page, id: string) {
   await expect.poll(() => page.locator(`#${id}`).evaluate(async el => {
     // 落點必須連續幾次繪製都正確，不能剛好在原生 hash 與 Router 還原中間通過。
@@ -257,9 +244,15 @@ for (const [id, offset] of [['meals', 40], ['meals', 160], ['care', 160]] as con
     try {
       await page.goto('/environment', { waitUntil: 'domcontentloaded' })
       await expect.poll(windows.intercepted).toBe(true)
-      await titleFontsSettled(page)
-      await page.evaluate(([key, y]) => window.scrollTo({ top: document.getElementById(key)!.getBoundingClientRect().top + scrollY - y, behavior: 'instant' }), [id, offset] as const)
-      await expect.poll(top).toBeCloseTo(offset, -1)
+      // 捲動後頁首收成膠囊，才開始載膠囊的字型；字型換上時 Safari 會自己把捲動位置挪幾 px（本機 2px，CI 曾差 5px）。
+      // 只捲一次就會一直停在挪過的位置，所以捲完等字型到齊，位置不對就再捲一次，穩定後才開始量。
+      // 查 status 而不等 fonts.ready：模組還扣著時，Safari 的 ready 可能一直不回應。
+      await expect(async () => {
+        await page.evaluate(([key, y]) => window.scrollTo({ top: document.getElementById(key)!.getBoundingClientRect().top + scrollY - y, behavior: 'instant' }), [id, offset] as const)
+        await page.waitForTimeout(300)
+        expect(await page.evaluate(() => document.fonts.status)).toBe('loaded')
+        expect(Math.abs(await top() - offset)).toBeLessThanOrEqual(2)
+      }).toPass({ timeout: 10_000 })
       before = await top()
     } finally {
       windows.release()

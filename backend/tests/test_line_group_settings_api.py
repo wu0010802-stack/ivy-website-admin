@@ -65,7 +65,11 @@ async def test_update_group_settings_persists_and_audits(app, fake_line, admin_c
     rows = (await db_session.execute(select(LineGroupSetting).where(LineGroupSetting.target_id == GROUP))).scalars().all()
     assert len(rows) == 1
     entries = (
-        await db_session.execute(select(AuditLogEntry).where(AuditLogEntry.action == "line.group.settings.update"))
+        await db_session.execute(
+            select(AuditLogEntry)
+            .where(AuditLogEntry.action == "line.group.settings.update")
+            .order_by(AuditLogEntry.created_at)
+        )
     ).scalars().all()
     assert len(entries) == 2
     assert entries[0].metadata_json == {
