@@ -281,6 +281,11 @@ async function restoreDraftSlot(campusKey: string) {
 }
 onMounted(restoreDraft)
 
+// $fetch 預設沒有逾時：訊號很弱（電梯、地下室）時畫面會一直停在「正在讀取…」「正在預約…」（2026-12-22）。逾時走既有的
+// 失敗畫面，場次有「重新載入」；$fetch 對 GET 預設會自動再試一次，等待就變兩倍，所以關掉。送單的 key 不變，再按一次若前一次其實成功，伺服器回同一筆，不會約兩次。
+const SLOTS_TIMEOUT_MS = 8_000
+const SUBMIT_TIMEOUT_MS = 30_000
+
 async function loadSlots() {
   const request = ++slotRequest
   const campusKey = form.campus
@@ -295,7 +300,9 @@ async function loadSlots() {
   today.value = taipeiDate()
   try {
     const slots = await $fetch<PublicVisitSlot[]>('/api/website/v1/public/slots', {
-      query: newBookingSlotsQuery(campusKey, today.value)
+      query: newBookingSlotsQuery(campusKey, today.value),
+      retry: 0,
+      timeout: SLOTS_TIMEOUT_MS
     })
     if (request !== slotRequest) return
     availableSlots.value = slots.filter(slot => slot.remaining > 0).sort((a, b) => `${a.slot_date} ${a.start_time}`.localeCompare(`${b.slot_date} ${b.start_time}`))
@@ -466,7 +473,25 @@ async function focusStage() {
   target?.scrollIntoView({ block: 'start', behavior: 'instant' })
 }
 
+// 伺服器渲染時剛好讀不到這一校的設定（API 部署或重啟的幾十秒）：Nuxt 接手時已有錯誤就不會重抓，畫面會一直停在
+// 「暫時無法載入」。隔幾秒自己重讀，最多兩次；家長已按重新載入、換校或離開就不再試（2026-12-22）。
+const BOOKING_RETRY_DELAYS = [2_000, 6_000]
+let bookingRetryTimer: ReturnType<typeof setTimeout> | undefined
+function scheduleBookingRetry(attempt = 0) {
+  const delay = BOOKING_RETRY_DELAYS[attempt]
+  if (!bookingError.value || delay === undefined) return
+  const campusKey = form.campus
+  bookingRetryTimer = setTimeout(async () => {
+    if (!bookingError.value || bookingPending.value || form.campus !== campusKey) return
+    await refreshBookingConfig()
+    scheduleBookingRetry(attempt + 1)
+  }, delay)
+}
+onMounted(() => scheduleBookingRetry())
+onBeforeUnmount(() => clearTimeout(bookingRetryTimer))
+
 async function retryBookingConfig() {
+  clearTimeout(bookingRetryTimer)
   await refreshBookingConfig()
   await loadSlots()
   await focusStage()
@@ -526,6 +551,20 @@ async function bookAgain() {
   await loadSlots()
   await focusStage()
 }
+
+// 從結果畫面按「修改或取消預約」到管理頁，改好再按上一頁：瀏覽器原樣還原離開前的畫面（bfcache），場次與「加入行事曆」
+// 都還是改之前的（2026-12-22）。收起結果，上方「您已預約…」（VisitRememberedNotice）會讀到最新的場次。
+// 只管從那顆按鈕離開的：從 LINE、行事曆回來的家長還要看結果、複製連結。
+let leftForManage = false
+function markLeftForManage() {
+  leftForManage = true
+}
+function onPageShow(event: PageTransitionEvent) {
+  if (event.persisted && leftForManage && submitted.value) void bookAgain()
+  leftForManage = false
+}
+onMounted(() => window.addEventListener('pageshow', onPageShow))
+onBeforeUnmount(() => window.removeEventListener('pageshow', onPageShow))
 
 // 手機直拿時月曆在上、場次在下：點了月曆下半的日子，場次常在畫面外（390×844 點第一列就在約 1028px）。
 // 選好日子後把第一個場次捲進畫面；已經看得到就不動（桌機兩欄並排，場次本來就在旁邊）。
@@ -631,6 +670,7 @@ async function onSubmit() {
     const lineIdToken = await liffTokenForSubmit()
     const created = await $fetch<{ receipt_id: string; status: string; manage_path: string | null; line_notify?: LineNotifyInit | null }>('/api/website/v1/public/visit-requests', {
       method: 'POST',
+      timeout: SUBMIT_TIMEOUT_MS,
       headers: { 'Idempotency-Key': idempotencyKey.value },
       body: {
         campus_key: form.campus,
@@ -854,9 +894,10 @@ async function onSubmit() {
                   <legend class="sr-only">寶貝與家長資料</legend>
                   <section v-if="bookingConfig?.mode === 'slots'" class="visit-form-section visit-schedule-section" aria-labelledby="visit-schedule-title">
                     <h3 id="visit-schedule-title">參觀安排</h3>
-                    <!-- 停用 JS 時才顯示（visit-booking.css 的 @media (scripting: none)）：沒有 JS 就讀不到場次，請家長直接來電。 -->
+                    <!-- 停用 JS 時才顯示（visit-booking.css 的 @media (scripting: none)）：沒有 JS 就讀不到場次，請家長直接來電。
+                         不執行 JS 的 AI 爬蟲讀到的也是這一段，所以不寫「無法選擇」（和 llms.txt 矛盾，2026-12-22）。 -->
                     <div class="visit-slots-empty visit-slots-nojs" hidden>
-                      <p>目前無法在這個頁面選擇參觀場次，歡迎直接來電安排。</p>
+                      <p>參觀日期與場次可以在這個頁面選擇；如果沒有出現場次，歡迎直接來電安排。</p>
                       <div v-if="selectedCampus.phone" class="visit-contact-actions"><a class="button primary" :href="`tel:${selectedCampus.phone}`"><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg>致電{{ selectedCampus.name }}<span class="visit-call-number">{{ selectedCampus.phone }}</span></a></div>
                     </div>
                     <p v-if="slotsPending" class="visit-status visit-slots-loading" role="status">正在讀取可預約場次…</p>
@@ -928,7 +969,7 @@ async function onSubmit() {
               <p>用這個連結就能改場次、修改資料或取消預約，請收藏起來，不要轉給其他人。</p>
               <div class="visit-contact-actions">
                 <!-- 整頁導覽：client 端導覽會把含 token 的網址存進 router 的 history.state。 -->
-                <a class="button primary" :href="managePath">修改或取消預約</a>
+                <a class="button primary" :href="managePath" @click="markLeftForManage">修改或取消預約</a>
                 <button type="button" class="button outline" @click="copyManageLink">{{ linkCopied ? '已複製連結' : '複製連結' }}</button>
               </div>
               <p class="visit-copy-feedback" role="status">{{ linkCopyFailed ? '沒有複製成功，請長按下面的網址複製。' : '' }}</p>
