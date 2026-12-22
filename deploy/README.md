@@ -975,7 +975,7 @@ migration `c4e7b2a91f63` 只新增六張表（商家檔案每日指標、每月�
 
 ## 外部存活監測：UptimeRobot（2026-11-12 規格第 5 節，不寫程式，帳號與通知收件人由使用者決定）
 
-正式站已有 GitHub Actions 的 `.github/workflows/uptime.yml`（每 10 分鐘，見下方「前端錯誤回報與外部存活監測」）。UptimeRobot 免費方案是**另一條獨立的外部監測**，補它三個不足：5 分鐘一次、通知收件人不用綁在「最後改排程的人」、不依賴 GitHub 的排程（GitHub 負載高時會略過）。兩個可以並存。**這個帳號不能由 agent 代辦**——需要本人註冊並決定誰收通知。
+正式站已有 GitHub Actions 的 `.github/workflows/uptime.yml`（排程寫每 10 分鐘，**實際平均一天約 3 次、最長隔 26 小時**：2026-11-06 到 12-21 只執行了應有次數的 2.2%，11-13 停機 20 分鐘那次完全沒抓到；見下方「前端錯誤回報與外部存活監測」）。UptimeRobot 免費方案是**另一條獨立的外部監測**，補它三個不足：5 分鐘一次、通知收件人不用綁在「最後改排程的人」、不依賴 GitHub 的排程（GitHub 負載高時會略過）。兩個可以並存。**這個帳號不能由 agent 代辦**——需要本人註冊並決定誰收通知。
 
 1. 到 <https://uptimerobot.com/> 註冊免費帳號（免費方案：50 個監測、5 分鐘一次、email 通知）。**註冊前請本人看一眼 <https://uptimerobot.com/terms>**：免費方案 2024 年曾限非商業用途，2026-11-12 查到的官方條款已改成任何用途（含商業）都可用，但說明中心與定價頁仍有舊說法；若條款又改回去，改用同類服務（例如 Better Stack 的免費方案），下面三個監測的設定通用。
 2. 建三個監測（Add New Monitor，間隔 5 分鐘）：
@@ -4210,10 +4210,10 @@ api 改成優先採信 `WEBSITE_TRUSTED_CLIENT_IP_HEADER` 指定的 header，
 - **開關**：`NUXT_ERROR_REPORTS_ENABLED`（web，選填）。production 預設開；設 `false` 後伺服器直接回 204（執行期改變數即可，不用重建映像）。
 - **回退**：舊版程式不認識 `error_groups`，表留著不影響；要停用只關開關即可。
 
-**外部存活監測**：`.github/workflows/uptime.yml` 每 10 分鐘執行 `deploy/uptime_check.py`，從 GitHub 的機器打正式站，檢查首頁、`/api/website/v1/health`（status ok、environment production）、`/api/public-site`（有已發布內容，會讀資料庫）、`/admin/`；每項最多 3 次、間隔 20 秒（撐過部署重啟）、逾時 15 秒，失敗就用 `::error::` 註記並讓 workflow 失敗。User-Agent 固定 `ivy-website-uptime/1.0`，不帶帳號或 email。
+**外部存活監測**：`.github/workflows/uptime.yml` 排程每 10 分鐘（GitHub 實際平均一天只跑約 3 次，2026-12-22 統計；要及時知道停機得靠 UptimeRobot）執行 `deploy/uptime_check.py`，從 GitHub 的機器打正式站，檢查首頁、`/api/website/v1/health`（status ok、environment production）、`/api/public-site`（有已發布內容，會讀資料庫）、`/admin/`；每項最多 3 次、間隔 20 秒（撐過部署重啟）、逾時 15 秒，失敗就用 `::error::` 註記並讓 workflow 失敗。User-Agent 固定 `ivy-website-uptime/1.0`，不帶帳號或 email。
 
 - **通知**：workflow 失敗時 GitHub 寄失敗通知信給**最後修改排程（cron 那一行）的人**；對方的 GitHub 帳號通知設定要開 Actions 失敗通知（Settings → Notifications → Actions）。要換人，由新的人修改一次 `uptime.yml` 的 cron 並提交。
-- **限制**：排程只在預設分支（main）執行，GitHub 負載高時可能延遲數分鐘甚至略過一次；公開 repo 連續 60 天沒有任何活動，GitHub 會自動停用排程（到 Actions 頁手動重新啟用）。這是外部的粗略監測，不取代 Railway 自己的 healthcheck。
+- **限制**：排程只在預設分支（main）執行，GitHub 負載高時會略過，實測大多數都被略過；公開 repo 連續 60 天沒有任何活動，GitHub 會自動停用排程（到 Actions 頁手動重新啟用）。這是外部的粗略監測，不取代 Railway 自己的 healthcheck。
 - **改網址**：預設打正式站網址；要改打別的網址，在 repo 的 Settings → Secrets and variables → Actions → Variables 設 `UPTIME_BASE_URL`。也可以在 Actions 頁手動 Run workflow 立刻跑一次。
 - **本機試跑**：`python3 deploy/uptime_check.py [網址]`（結束碼 0 全部正常、1 有項目失敗）。macOS 的 python.org 版 Python 沒裝憑證時四項都會報 `SSLCertVerificationError`（不是網站壞了），前面加 `SSL_CERT_FILE=/etc/ssl/cert.pem`；GitHub 的機器不受影響。
 

@@ -9,15 +9,15 @@
     "/assets/fonts/subsets/lineseed-eb-critical-f527370fe2d8.woff2"
   ],
   "stylesheet": {
-    "src": "/assets/fonts/subsets/lineseed-extended-67657b2dce7c.css",
-    "bytes": 194631
+    "src": "/assets/fonts/subsets/lineseed-extended-c7f33a384d91.css",
+    "bytes": 193767
   },
   "weights": {
     "700": {
       "characters": 13915,
-      "slices": 111,
-      "bytes": 3824148,
-      "largest": 45288,
+      "slices": 108,
+      "bytes": 3823420,
+      "largest": 50056,
       "critical": {
         "src": "/assets/fonts/subsets/lineseed-bd-critical-a28861d5c159.woff2",
         "bytes": 12164,
@@ -26,9 +26,9 @@
     },
     "800": {
       "characters": 13915,
-      "slices": 111,
-      "bytes": 3751660,
-      "largest": 44864,
+      "slices": 108,
+      "bytes": 3750940,
+      "largest": 50340,
       "critical": {
         "src": "/assets/fonts/subsets/lineseed-eb-critical-f527370fe2d8.woff2",
         "bytes": 11924,

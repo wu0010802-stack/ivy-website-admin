@@ -151,11 +151,17 @@ jobs:
       # 執行期相依套件的已知漏洞（PyPI／OSV 公告，稽核 pillow-outdated-native-decoder-memcorrupt
       # 的後續）：Pillow 這類原生解碼器一有新公告就在這裡擋下部署。確定不影響、又還沒有
       # 修正版時，才加 --ignore-vuln <ID> 並在這裡註明原因。開發用套件（pytest 等）不檢查。
+      # 放行比照 npm 的清單（deploy/npm-audit-allowlist.json）：最多 90 天，到期就會失敗，重新評估或升級後再改。
+      # - CVE-2026-137940（GHSA-rr9w-vmjp-9cg9，Pillow 13.0.0，12-22 時沒有修正版）：ImageMath 對 32 位元整數影像
+      #   除以或取餘 -1 會當掉。後端沒有用 ImageMath（載入全部模組後 PIL.ImageMath 沒被載入），解碼也只開
+      #   JPEG、PNG、WebP，讀不進觸發用的 TIFF。之後若要用 ImageMath，先拿掉這一條。
       - name: Audit runtime Python dependencies
         if: matrix.group == 1
         run: |
           uv export --frozen --no-dev --no-emit-project --format requirements-txt -o "$RUNNER_TEMP/requirements.txt"
-          uvx pip-audit@2.10.1 --disable-pip -r "$RUNNER_TEMP/requirements.txt"
+          ignore=()
+          if [[ "$(date -u +%F)" < "2027-03-22" ]]; then ignore+=(--ignore-vuln CVE-2026-137940); fi
+          uvx pip-audit@2.10.1 --disable-pip -r "$RUNNER_TEMP/requirements.txt" "${ignore[@]}"
         working-directory: backend
       - name: Migrate disposable CI database
         run: uv run --frozen alembic upgrade head

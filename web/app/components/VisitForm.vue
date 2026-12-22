@@ -17,7 +17,7 @@ import { BOOKED_ACTION, FORM_ACTIONS, trackEngagementAction } from '~/utils/enga
 import { newIdempotencyKey, restoredIdempotencyKey } from '~/utils/idempotency-key'
 import { formPrivacyEntry } from '~/utils/privacy-policy'
 import { getLiffIdToken, liffAlignedPath, loadLiff, type LineNotifyInit } from '~/utils/line-liff'
-import { loadTurnstile, serverMessage, type TurnstileApi } from '~/utils/turnstile'
+import { loadTurnstile, resetTurnstileLoader, serverMessage, TURNSTILE_SLOW_MS, type TurnstileApi } from '~/utils/turnstile'
 
 // 預約頁首圖已經自己包了 <picture>（橫拿手機換成 1×1 透明圖），所以不用 <ResponsivePicture>：
 // AVIF 的 <source> 排在橫拿手機那個 media source 之後、<img> 之前，橫拿手機仍先命中透明圖。avifSrcset 不是 <img> 的屬性，要先拆出來。
@@ -84,12 +84,18 @@ const privacyEntry = computed(() => formPrivacyEntry(Boolean(props.policyPath), 
 const turnstileSiteKey = computed(() => bookingConfig.value?.turnstile_site_key ?? null)
 const turnstileRef = ref<HTMLElement | null>(null)
 const turnstileToken = ref('')
-const turnstileLoadError = ref('')
+// 驗證元件目前的狀態：載入中（或已顯示、等家長通過）、腳本載入失敗（或太久沒回應）、元件回報驗證失敗。
+const turnstileState = ref<'waiting' | 'load-failed' | 'check-failed'>('waiting')
+// 按了送出卻被機器人驗證擋下時的說明；下次按送出、換校區就清掉。
+const turnstileBlocked = ref('')
+// 每被擋一次加一，當說明那一段的 key：文字相同時也換成新的一段，讀屏才會再念一次。
+const turnstileBlocks = ref(0)
+const turnstileBoxRef = ref<HTMLElement | null>(null)
 let turnstileApi: TurnstileApi | null = null
 let turnstileWidgetId: string | null = null
 let turnstileHost: HTMLElement | null = null
-// 正在載入腳本、準備渲染的容器：onMounted 與 watch 可能同時觸發，不能渲染兩次。
-let turnstileMounting: HTMLElement | null = null
+// 這一次載入與渲染：onMounted 與 watch 可能同時觸發、按「重新載入驗證」時上一次可能還沒結束，都只能渲染一次。
+let turnstileMounting: { host: HTMLElement } | null = null
 let turnstileActive = false
 
 function removeTurnstile() {
@@ -104,36 +110,63 @@ async function mountTurnstile() {
   const host = turnstileRef.value
   const sitekey = turnstileSiteKey.value
   if (!turnstileActive || !host || !sitekey) { removeTurnstile(); return }
-  if (turnstileHost === host || turnstileMounting === host) return
+  if (turnstileHost === host || turnstileMounting?.host === host) return
   removeTurnstile()
-  turnstileMounting = host
-  turnstileLoadError.value = ''
+  const mounting = turnstileMounting = { host }
+  turnstileState.value = 'waiting'
+  const slow = setTimeout(() => { if (turnstileMounting === mounting) turnstileState.value = 'load-failed' }, TURNSTILE_SLOW_MS)
   try {
     const api = await loadTurnstile()
     // 載入期間可能已換校、表單被收起或元件卸載。
-    if (turnstileMounting !== host || !turnstileActive || turnstileRef.value !== host || turnstileSiteKey.value !== sitekey) return
+    if (turnstileMounting !== mounting || !turnstileActive || turnstileRef.value !== host || turnstileSiteKey.value !== sitekey) return
+    turnstileState.value = 'waiting'
     turnstileApi = api
     turnstileWidgetId = api.render(host, {
       sitekey,
       language: 'zh-tw',
       theme: 'light',
       size: 'flexible',
-      callback: (token) => { turnstileToken.value = token },
+      callback: (token) => { turnstileToken.value = token; turnstileState.value = 'waiting' },
       'expired-callback': () => { turnstileToken.value = '' },
       'timeout-callback': () => { turnstileToken.value = '' },
-      'error-callback': () => { turnstileToken.value = '' }
+      'error-callback': () => { turnstileToken.value = ''; turnstileState.value = 'check-failed' }
     }) ?? null
     turnstileHost = host
   } catch {
-    if (turnstileMounting === host) turnstileLoadError.value = '機器人驗證載入失敗，請重新整理頁面後再送出，或直接聯絡園所。'
+    if (turnstileMounting === mounting) turnstileState.value = 'load-failed'
   } finally {
-    if (turnstileMounting === host) turnstileMounting = null
+    clearTimeout(slow)
+    if (turnstileMounting === mounting) turnstileMounting = null
   }
 }
 
 function resetTurnstile() {
   turnstileToken.value = ''
   if (turnstileApi && turnstileWidgetId) turnstileApi.reset(turnstileWidgetId)
+}
+
+// 驗證框下面那一行（2026-12-22）。原本寫在表單最上方、畫面跟著跳上去，驗證框卻在兩千多 px 以下（390 寬實測）；
+// 改成寫在驗證框與送出鈕之間、畫面不動。載入失敗馬上說；元件回報失敗時 Turnstile 會自己重試，等家長按送出才說。
+const turnstileNotice = computed(() => {
+  if (turnstileState.value === 'load-failed') return `機器人驗證載入失敗，請按「重新載入驗證」再試一次。${callFallback.value}`
+  if (!turnstileBlocked.value) return ''
+  if (turnstileToken.value) return '機器人驗證完成了，請再按一次「確認預約」。'
+  if (turnstileState.value === 'check-failed') return `機器人驗證沒有成功，請按「重新載入驗證」再試一次。${callFallback.value}`
+  return `${turnstileBlocked.value}${callFallback.value}`
+})
+const turnstileReloadable = computed(() => Boolean(turnstileNotice.value) && turnstileState.value !== 'waiting')
+function reloadTurnstile() {
+  removeTurnstile()
+  resetTurnstileLoader()
+  void mountTurnstile()
+  // 按鈕按下就消失：焦點留在驗證區（沒有場次時送出鈕是停用的，接不住焦點）。
+  turnstileBoxRef.value?.focus({ preventScroll: true })
+}
+async function blockOnTurnstile(message: string) {
+  turnstileBlocked.value = message
+  turnstileBlocks.value++
+  await nextTick()
+  submitButtonRef.value?.focus()
 }
 
 // 在 LINE 裡預約（2026-11-28，docs/specs/2026-11-28-line-apis-design.md §7.2）：掛載時在背景啟動 LIFF，不阻塞畫面。
@@ -555,6 +588,7 @@ async function focusError() {
 
 watch(() => form.campus, () => {
   submitError.value = null
+  turnstileBlocked.value = ''
   selectedSlotId.value = ''
   selectedVisitDate.value = ''
   fieldErrors.value = {}
@@ -566,6 +600,7 @@ async function onSubmit() {
   trackEngagementAction(FORM_ACTIONS.submit)
   submitError.value = null
   submitRetryHint.value = false
+  turnstileBlocked.value = ''
   form.parentName = form.parentName.trim()
   form.childName = form.childName.trim()
   form.email = form.email.trim()
@@ -580,8 +615,8 @@ async function onSubmit() {
     return
   }
   if (turnstileSiteKey.value && !turnstileToken.value) {
-    submitError.value = turnstileLoadError.value || '請先完成下方的機器人驗證，再確認預約。'
-    await focusError()
+    // Managed 模式多半自動通過；Cloudflare 有疑慮時會出現方框，要家長自己勾。
+    await blockOnTurnstile('機器人驗證還沒完成。上面有方框時請先勾選，打勾後再按一次「確認預約」。')
     return
   }
 
@@ -590,6 +625,7 @@ async function onSubmit() {
   saveDraft()
   // 伺服器 422 指出欄位時，等送出中的 fieldset 解除 disabled 再把焦點交給第一個出錯的欄位（比照上面的前端驗證）。
   let focusInvalidField = false
+  let botCheckRejected = false
   try {
     // 送單當下才取 LIFF 的 ID token；只跟著這次送單送到自己的 API，不存、不進統計。
     const lineIdToken = await liffTokenForSubmit()
@@ -662,7 +698,12 @@ async function onSubmit() {
           ? '這支電話已經預約過這個場次了，不用再送一次。要改期或取消，請用確認信裡的連結。'
           : '這支電話已經預約過這個場次了，不用再送一次。要改期或取消，請直接聯絡園所。') + callFallback.value
     } else if (code === 'BOT_CHECK_FAILED') {
-      submitError.value = serverMessage(detail, '請完成機器人驗證後再送出。')
+      if (turnstileSiteKey.value) botCheckRejected = true
+      else {
+        // 這一頁讀到的設定還沒有驗證（金鑰剛設好）：重讀設定讓驗證框出現，說明寫在上方，驗證框旁還沒有地方可寫。
+        submitError.value = serverMessage(detail, '請完成機器人驗證後再送出。')
+        await refreshBookingConfig()
+      }
     } else if (code === 'BOOKING_LIMIT') {
       // 每個網路的時段占位上限或每校每小時上限；伺服器的訊息會說是哪一種。
       submitError.value = serverMessage(detail, '目前線上預約人數較多，請稍後再試，或直接來電洽詢園所。')
@@ -705,6 +746,8 @@ async function onSubmit() {
     await nextTick()
     submitButtonRef.value?.focus()
   }
+  // 伺服器說驗證沒過也一樣：說明在驗證框旁邊，畫面不跳走。
+  if (botCheckRejected) await blockOnTurnstile('機器人驗證沒有通過。上面有方框時請先勾選，重新打勾後再按一次「確認預約」。')
 }
 
 </script>
@@ -859,9 +902,10 @@ async function onSubmit() {
                   <a v-else-if="privacyEntry === 'policy-link'" class="visit-privacy-link" href="/privacy" target="_blank" rel="noopener noreferrer">隱私權政策<span class="sr-only">（另開新視窗）</span></a>
                 </fieldset>
                 <p v-if="Object.keys(fieldErrors).length" class="sr-only" role="alert">請確認標示的欄位：{{ Object.values(fieldErrors).join(' ') }}</p>
-                <div v-if="turnstileSiteKey" class="visit-turnstile">
+                <div v-if="turnstileSiteKey" ref="turnstileBoxRef" class="visit-turnstile" tabindex="-1">
                   <div ref="turnstileRef" class="visit-turnstile-widget" />
-                  <p v-if="turnstileLoadError" class="visit-field-error" role="alert">{{ turnstileLoadError }}</p>
+                  <p v-if="turnstileNotice" :key="turnstileBlocks" :class="turnstileToken ? 'visit-field-hint' : 'visit-field-error'" role="alert">{{ turnstileNotice }}</p>
+                  <button v-if="turnstileReloadable" type="button" class="visit-inline-link" @click="reloadTurnstile">重新載入驗證</button>
                 </div>
                 <div class="visit-submit-row"><div class="visit-submit-summary"><template v-if="bookingSummary.length"><p class="visit-summary-what"><strong>{{ selectedCampus.name }}</strong><span v-for="(part, index) in bookingSummary" :key="index" class="visit-nowrap">{{ part }}{{ index < bookingSummary.length - 1 ? '・' : '' }}</span></p><p>按下就完成預約，之後可以用修改連結改時間或取消。</p></template><p v-else>還沒選參觀日期與場次。</p></div><p v-if="submitRetryHint && submitError" class="visit-submit-retry" aria-hidden="true">{{ turnstileSiteKey ? '送出沒有成功，機器人驗證重新完成後再按一次。' : '送出沒有成功，可以直接再按一次。' }}{{ callFallback }}</p><button ref="submitButtonRef" type="submit" class="button primary" :disabled="submitting || slotsPending || (bookingConfig?.mode === 'slots' && (!availableSlots.length || Boolean(slotsError)))">{{ submitting ? '正在預約…' : '確認預約' }}<span v-if="!submitting" aria-hidden="true">→</span></button></div>
               </form>

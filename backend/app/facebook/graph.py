@@ -587,11 +587,16 @@ def _lead_actions(raw: object) -> int:
     return next((values[kind] for kind in _LEAD_ACTION_TYPES if kind in values), 0)
 
 
-async def token_info(client: httpx.AsyncClient, settings: Settings, token: str) -> GraphTokenInfo:
-    """這把權杖的類型、到期時間與權限（debug_token；用權杖自己查自己）。input_token 就是權杖，不能放網址。"""
+async def token_info(
+    client: httpx.AsyncClient, settings: Settings, token: str, *, caller: str | None = None
+) -> GraphTokenInfo:
+    """這把權杖的類型、到期時間與權限（debug_token）。input_token 就是權杖，不能放網址。
+    caller：用哪一把去查，沒給就用權杖自己查自己。Meta 文件只接受 App 權杖或同一個 App 開發者的用戶權杖當 caller，
+    沒有提到粉專權杖，所以查粉專權杖時要盡量給一把用戶權杖（facebook/sync.py access_expiries）。"""
+    asker = caller or token
     data = await _post_form_json(
         client, "檢查權杖", _graph_url(settings, "debug_token"),
-        {"input_token": token, **_proof_params(settings, token)}, token,
+        {"input_token": token, **_proof_params(settings, asker)}, asker,
     )
     info = data.get("data")
     if not isinstance(info, dict):

@@ -123,6 +123,42 @@ async def _sync_instagram(
         logger.warning("Instagram 同步 %s 失敗：%s", campus_key, error)
 
 
+async def access_expiries(
+    settings: Settings, *, transport: httpx.AsyncBaseTransport | None = None
+) -> dict[str, datetime | None]:
+    """各校粉專授權的到期時間（校區 → 權杖到期、資料存取到期裡早的那個；None＝不會到期），給系統狀態頁提前提醒（2026-12-22）。
+    貼文與廣告名單用同一把授權，所以兩邊設定的校區都查；同一把只查一次。
+    延長過的權杖本身不會到期，但產生它的帳號 90 天沒重新授權，資料存取就到期，到時貼文與名單一樣讀不到。
+
+    先用讀廣告花費的用戶權杖去查（和粉專權杖同一個 App「常春藤義華校」）；沒設、或那把自己失效了，再用權杖自己查自己。
+    都查不到只記警告、不回那一校（狀態頁會寫查不到）：這只是提醒，不能擋住同步；真的到期後，同步失敗也會讓狀態頁亮起來。"""
+    if not settings.facebook_enabled:
+        return {}
+    campuses: dict[str, list[str]] = {}
+    for key in dict.fromkeys([*settings.facebook_page_ids, *(settings.meta_leads_page_ids if settings.meta_leads_sync_enabled else ())]):
+        token = settings.facebook_token_for(key)
+        if token:
+            campuses.setdefault(token, []).append(key)
+    expiries: dict[str, datetime | None] = {}
+    async with graph.new_client(transport) as client:
+        for token, shared in campuses.items():
+            info: graph.GraphTokenInfo | None = None
+            for caller in dict.fromkeys([settings.meta_ads_access_token or token, token]):
+                try:
+                    info = await graph.token_info(client, settings, token, caller=caller)
+                    break
+                except graph.GraphError as exc:
+                    logger.warning(
+                        "Facebook 授權：%s查不到 %s 的到期時間：%s",
+                        "權杖自己" if caller == token else "用廣告花費的權杖", "、".join(shared), exc,
+                    )
+            if info is None:
+                continue
+            soonest = min((value for value in (info.expires_at, info.data_access_expires_at) if value is not None), default=None)
+            expiries |= {key: soonest for key in shared}
+    return expiries
+
+
 async def sync_pages(
     session_factory: async_sessionmaker[AsyncSession],
     settings: Settings,

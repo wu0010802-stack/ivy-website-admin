@@ -1,3 +1,10 @@
+## 送出被擋下時說明放在按鈕旁邊；首屏照片的高密度手機規則（2026-12-22，`claude/happy-albattani-ttboc0`）
+
+- **原地再做一次就好的失敗，畫面留在家長按下去的地方**：目前是機器人驗證沒過、連線或伺服器失敗這兩類。說明寫在送出鈕上方、附該校電話，焦點留在送出鈕，不要寫到表單最上方再把人捲上去。能重試的給按鈕（「重新載入驗證」），不要叫家長重新整理頁面。其他失敗照舊：欄位要改的帶到那一格；名額剛滿、已預約過、送出太多次寫在表單上方。
+- **說明不能只叫家長「等」**：Turnstile 有疑慮時會出現要自己勾的方框，寫「有方框時請先勾選」；打勾後改寫「驗證完成了，請再按一次」。再按一次還是沒過時換成新的一段（`:key`），讀屏才會再念。
+- **驗證元件自己會重試**：Turnstile 回報失敗時先不出聲，家長按了送出才說明；只有腳本載不到、或 20 秒沒回應才馬上說。
+- **關於頁、入學頁的首屏照片也估七成**：DPR 2.5 以上的手機，規則同 11-12「第三方腳本等整頁載完才載」一節。照片在框裡要維持 2 倍以上密度（`page-hero.spec.ts` 逐寬度檢查）。首頁「孩子的一天」拍立得照片是 3D 紙張的貼圖，不能套這條。
+
 ## 成效統計與參觀預約：口徑要寫在數字旁邊（2026-12-16，`fix/analytics-labels-20261216`）
 
 補在前幾節之上；表、欄位順序與後端口徑不變。之後加表或改表照這幾條：
@@ -838,7 +845,7 @@
 - **不存個資**：不存 IP、cookie、帳號、網址的 query 與 hash（後台 query 常有家長姓名、電話的搜尋字）；訊息與堆疊遮蔽 email、7 位以上數字、身分證、長 token；API 堆疊沿用 `RedactDatabaseErrorDetail` 的遮蔽。保存 90 天。不因 DNT／GPC 停用（不含識別資訊，屬營運必要）。
 - **分組指紋不含行號與打包雜湊**：Python 行號、JS 行:列、`/_nuxt/<雜湊>.js`、`/admin/assets/<名>-<雜湊>.js` 都在算指紋前拿掉，否則每次部署同一個錯誤都開新的一組、再推播一次。存進 DB 的位置照舊有行號。
 - **不回報的**：瀏覽器擴充套件、ResizeObserver、沒有堆疊的 Script error、AbortError、部署換檔名的 chunk 載入失敗、連不上伺服器（`Failed to fetch`／`Load failed`／`NetworkError…`）、後台的 `ApiError`（API 自己記）。每頁最多 5 筆、同一錯誤一頁只送一次。
-- **外部存活監測**：`.github/workflows/uptime.yml` 每 10 分鐘打正式站的首頁、`/api/website/v1/health`、`/api/public-site`（會打到 DB；health 不查 DB）、`/admin/`，失敗就讓 workflow 失敗、由 GitHub 寄信。User-Agent 只寫 `ivy-website-uptime/1.0`。
+- **外部存活監測**：`.github/workflows/uptime.yml` 排程每 10 分鐘（GitHub 實際平均一天只跑約 3 次，2026-12-22 統計）打正式站的首頁、`/api/website/v1/health`、`/api/public-site`（會打到 DB；health 不查 DB）、`/admin/`，失敗就讓 workflow 失敗、由 GitHub 寄信。User-Agent 只寫 `ivy-website-uptime/1.0`。
 
 ## 後台手機通知：PWA＋Web Push（2026-11-05，`feature/monitor-push-avif-20261105`）
 
