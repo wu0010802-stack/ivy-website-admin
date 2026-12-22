@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, ArrowRight } from '@element-plus/icons-vue'
 import { api, ApiError } from '../api/client'
@@ -7,6 +7,7 @@ import { useAuthStore } from '../stores/auth'
 import { usePermissions } from '../composables/usePermissions'
 import { useCampusScope } from '../composables/useCampusScope'
 import { useRequestSequence } from '../composables/useRequestSequence'
+import { notifyWarning } from '../composables/notify'
 import { taipeiToday } from '../admissions/academic'
 import PageHeader from '../components/PageHeader.vue'
 import CampusSelect from '../components/CampusSelect.vue'
@@ -84,9 +85,9 @@ function addDays(value: string, days: number): string {
   return iso(d)
 }
 
-const today = taipeiToday()
-const month = ref(today.slice(0, 7)) // YYYY-MM
-const selectedDay = ref(today)
+const today = ref(taipeiToday())
+const month = ref(today.value.slice(0, 7)) // YYYY-MM
+const selectedDay = ref(today.value)
 
 const monthLabel = computed(() => {
   const [y, m] = month.value.split('-')
@@ -121,11 +122,17 @@ async function loadHolidays(campus: string): Promise<Holidays> {
 }
 
 // 只有接待月曆頁籤才讀月曆與休假；使用情況頁籤背景不讀。在使用情況頁籤換校區、月份時先不讀，切回月曆時（下方 watch(tab)）一次讀最新的。
-async function load() {
+// quiet：切回分頁時的重讀。不蓋讀取遮罩；失敗時保留原畫面並提醒，不能收掉當天面板（正在填的「加開一場」會不見）。
+let loadedAt = 0
+// 切回分頁時 visibilitychange 與 focus 會連著來，靜默重讀進行中就不再發第二次。
+let refreshing = false
+async function load(options: { quiet?: boolean } = {}) {
   if (tab.value !== 'calendar') return
   const request = requests.begin()
-  loading.value = true
-  error.value = null
+  if (!options.quiet) {
+    loading.value = true
+    error.value = null
+  }
   try {
     const days = gridDays.value
     const params = new URLSearchParams({ date_from: days[0]!, date_to: days[days.length - 1]! })
@@ -134,9 +141,12 @@ async function load() {
     if (requests.isCurrent(request)) {
       slots.value = result
       holidays.value = loadedHolidays
+      loadedAt = Date.now()
     }
   } catch (err) {
-    if (requests.isCurrent(request)) {
+    if (requests.isCurrent(request) && options.quiet) {
+      notifyWarning('無法更新接待月曆，畫面可能不是最新。')
+    } else if (requests.isCurrent(request)) {
       slots.value = []
       holidays.value = new Map()
       error.value = err instanceof ApiError && err.status === 404 ? '你沒有這個校區的權限。' : '無法讀取接待月曆，請重新載入。'
@@ -146,7 +156,7 @@ async function load() {
   }
 }
 
-watch([month, campusFilter], load)
+watch([month, campusFilter], () => { void load() })
 watch(tab, value => {
   if (value === 'calendar') void load()
 })
@@ -181,8 +191,34 @@ async function switchCampus(campus: string) {
   if ((await sessionsCard.value?.confirmLeave()) === false) return
   campusFilter.value = campus
 }
+
+// 櫃台常整天開著月曆（2026-12-22）：切回這個分頁或視窗時，距上次讀取超過 60 秒就靜靜重讀一次，新的預約、取消、改期才看得到
+// （同參觀案件列表，不做定時輪詢）。過了午夜「今天」一起換，還停在舊的今天的人跟著換到新的今天；選了別天的不動。
+const STALE_MS = 60_000
+function refreshIfStale() {
+  if (document.visibilityState === 'hidden') return
+  const before = today.value
+  today.value = taipeiToday()
+  if (today.value !== before && selectedDay.value === before) {
+    selectedDay.value = today.value
+    // 換月由 watch(month) 重讀。
+    if (month.value === before.slice(0, 7) && month.value !== today.value.slice(0, 7)) {
+      month.value = today.value.slice(0, 7)
+      return
+    }
+  }
+  if (tab.value !== 'calendar' || refreshing || loading.value || error.value || Date.now() - loadedAt < STALE_MS) return
+  refreshing = true
+  void load({ quiet: true }).finally(() => { refreshing = false })
+}
 onMounted(() => {
-  load()
+  void load()
+  document.addEventListener('visibilitychange', refreshIfStale)
+  window.addEventListener('focus', refreshIfStale)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', refreshIfStale)
+  window.removeEventListener('focus', refreshIfStale)
 })
 
 const slotsByDay = computed(() => {
@@ -203,8 +239,9 @@ function shiftMonth(delta: number) {
 }
 
 function goToday() {
-  month.value = today.slice(0, 7)
-  selectedDay.value = today
+  today.value = taipeiToday()
+  month.value = today.value.slice(0, 7)
+  selectedDay.value = today.value
 }
 
 // 當天名單在月曆下方，桌機 1440×900 也在首屏以下：點了日期若名單不在畫面裡，
@@ -265,7 +302,7 @@ function openDayNotice() {
               </div>
             </div>
 
-            <WeeklySessionsCard v-if="campusFilter" ref="sessionsCard" :campus-key="campusFilter" :can-manage="canManage" :can-configure-booking="canConfigureBooking" @saved="load" />
+            <WeeklySessionsCard v-if="campusFilter" ref="sessionsCard" :campus-key="campusFilter" :can-manage="canManage" :can-configure-booking="canConfigureBooking" @saved="load()" />
 
             <!-- 格子的顏色與手機的數字點各代表什麼；色塊與格內共用同一組樣式。 -->
             <ul class="calendar__legend" aria-label="圖例">
@@ -278,7 +315,7 @@ function openDayNotice() {
             </ul>
 
             <el-alert v-if="error" type="error" :closable="false" show-icon :title="error" style="margin-bottom: 16px">
-              <el-button size="small" @click="load">重新載入</el-button>
+              <el-button size="small" @click="load()">重新載入</el-button>
             </el-alert>
 
             <div class="panel calendar" :aria-busy="loading" v-loading="loading">
@@ -315,9 +352,9 @@ function openDayNotice() {
             </div>
 
             <!-- 讀取失敗時不給當天面板：場次與休假都不知道，停止、恢復、加開、設休假都可能做錯（2026-12-16）。 -->
-            <DayPanel v-if="campusFilter && !error" ref="dayPanel" class="calendar__detail" :day="selectedDay" :campus-key="campusFilter" :slots="selectedSlots" :holiday="holidays.get(selectedDay) ?? null" :can-manage="canManage" @changed="load" @notify="openDayNotice" />
-            <ClosureDialog v-if="canManage" v-model="closureOpen" :campus-keys="visibleCampusKeys" :default-campus="campusFilter" :fixed="closureFixed" @done="load" />
-            <HolidayImportDialog v-if="canManage" v-model="holidayOpen" :campus-keys="visibleCampusKeys" :default-campus="campusFilter" @done="load" />
+            <DayPanel v-if="campusFilter && !error" ref="dayPanel" class="calendar__detail" :day="selectedDay" :campus-key="campusFilter" :slots="selectedSlots" :holiday="holidays.get(selectedDay) ?? null" :can-manage="canManage" @changed="load()" @notify="openDayNotice" />
+            <ClosureDialog v-if="canManage" v-model="closureOpen" :campus-keys="visibleCampusKeys" :default-campus="campusFilter" :fixed="closureFixed" @done="load()" />
+            <HolidayImportDialog v-if="canManage" v-model="holidayOpen" :campus-keys="visibleCampusKeys" :default-campus="campusFilter" @done="load()" />
           </template>
         </el-tab-pane>
         <el-tab-pane label="場次使用情況" name="usage" lazy>
