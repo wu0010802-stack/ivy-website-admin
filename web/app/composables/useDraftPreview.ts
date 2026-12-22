@@ -117,34 +117,30 @@ export async function useDraftPreview(): Promise<DraftPreviewResult> {
     return { authorized: false, campusKeys: [], render: null }
   }
 
-  // fixture 端點也要後台 session（含未發布校區），確認登入後才讀。
-  const content = await $fetch<SiteContent>('/api/site-fixture')
-
-  const overlay: ContentOverlay = {}
-
-  const sharedItems = await Promise.all(
+  // 互不相干的先一起發（2026-12-22）：原本內建內容、共用內容、三種各校內容、素材一段等一段，打開編輯頁要排隊
+  // 六七輪預覽才出現。這兩份自己接住失敗，先發出去不會留下沒人處理的錯誤。
+  const sharedRequests = Promise.all(
     SHARED_KINDS.map((kind) =>
       $fetch<ContentItemOut>(`/api/website/v1/admin/content-items/${kind}`).catch(() => null)
     )
   )
-  for (const item of sharedItems) {
-    const draft = item?.latest_revision?.payload
-    if (!draft || !item) continue
-    overlay[item.kind as SharedKind] = draft as never
-  }
+  const mediaRequest = loadAllMedia().catch(() => [] as AdminMediaAsset[])
+  // fixture 端點也要後台 session（含未發布校區），確認登入後才讀。
+  const content = await $fetch<SiteContent>('/api/site-fixture')
 
+  const overlay: ContentOverlay = {}
   const campusKeys = content.campuses.map((c) => c.key)
   const ownCampuses = me.user.role === 'super_admin' ? null : new Set(me.user.campus_keys ?? [])
   const readable = (kind: CampusKind, campusKey: string) => !ownCampuses || !OWN_CAMPUS_KINDS.includes(kind) || ownCampuses.has(campusKey)
   // 有讀不到的校區才去拿官網已發布的那一份（走公開 API，後台主機上也開著）；拿不到就照舊用內建內容。
-  const published = ownCampuses && campusKeys.some((key) => !ownCampuses.has(key))
-    ? await $fetch<LivePublicSite>('/api/website/v1/public/site').catch(() => null)
-    : null
-  for (const kind of CAMPUS_KINDS) {
+  const publishedRequest = ownCampuses && campusKeys.some((key) => !ownCampuses.has(key))
+    ? $fetch<LivePublicSite>('/api/website/v1/public/site').catch(() => null)
+    : Promise.resolve(null)
+  const campusRequests = CAMPUS_KINDS.map(async (kind) => {
     const perCampus = await Promise.all(
       campusKeys.map(async (campusKey) => {
         if (!readable(kind, campusKey)) {
-          const live = (published?.content?.[kind] as Record<string, unknown> | undefined)?.[campusKey]
+          const live = ((await publishedRequest)?.content?.[kind] as Record<string, unknown> | undefined)?.[campusKey]
           return [campusKey, live ?? null] as const
         }
         const campusItem = await $fetch<ContentItemOut>(
@@ -157,14 +153,22 @@ export async function useDraftPreview(): Promise<DraftPreviewResult> {
     for (const [campusKey, payload] of perCampus) {
       if (payload) map[campusKey] = payload
     }
-    if (Object.keys(map).length > 0) {
-      overlay[kind] = map as never
-    }
+    return [kind, map] as const
+  })
+
+  for (const item of await sharedRequests) {
+    const draft = item?.latest_revision?.payload
+    if (!draft || !item) continue
+    overlay[item.kind as SharedKind] = draft as never
   }
+  for (const [kind, map] of await Promise.all(campusRequests)) {
+    if (Object.keys(map).length > 0) overlay[kind] = map as never
+  }
+  const published = await publishedRequest
 
   // 素材的尺寸、衍生檔與預設焦點（讀不到就只用原檔，畫面照樣出得來）。
   // 別校已發布內容引用的素材不在這個帳號的素材清單裡，尺寸與衍生檔用公開 API 給的。
-  const media = { ...(published?.media ?? {}), ...previewMedia(await loadAllMedia().catch(() => [] as AdminMediaAsset[])) }
+  const media = { ...(published?.media ?? {}), ...previewMedia(await mediaRequest) }
 
   return {
     authorized: true,

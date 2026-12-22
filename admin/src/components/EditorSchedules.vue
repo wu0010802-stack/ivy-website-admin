@@ -39,11 +39,12 @@ async function acknowledge(jobId: string) {
     acknowledging.value = false
   }
 }
-// 排程清單跟著內容一起換：切校區、重新載入、存檔後都重讀一次。
+// 排程清單跟著內容一起換：切校區、重新載入、存檔後都重讀一次。內容第一次讀回來之前不讀（2026-12-22）：
+// 這個元件比頁面的載入早一步掛上，原本每次打開編輯頁都多問一次。
 watch(
   () => [apiPath.value, props.editor.loading.value] as const,
   ([path, isLoading]) => {
-    if (path && !isLoading && !props.editor.loadError.value) void props.editor.loadSchedules?.()
+    if (path && !isLoading && !props.editor.loadError.value && props.editor.hasLoaded?.value !== false) void props.editor.loadSchedules?.()
   },
   { immediate: true },
 )

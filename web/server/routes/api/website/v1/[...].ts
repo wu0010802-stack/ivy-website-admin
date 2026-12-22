@@ -12,7 +12,7 @@
 // trustedClientIp 從 X-Forwarded-For 右邊取，不採信訪客可自填的最左段。
 import { apiProxyTarget, escapesApiPrefix, isMediaUploadPath, proxyBodyLimit } from '../../../../../shared/request-guard'
 import { boundariesGzip, isBoundariesRequest, jsonGzip } from '../../../../utils/gzip-boundaries'
-import { assertApiProxyMethod, proxyApiRequest } from '../../../../utils/api-proxy'
+import { apiTimeoutSeconds, assertApiProxyMethod, proxyApiRequest } from '../../../../utils/api-proxy'
 import { streamProxy } from '../../../../utils/stream-proxy'
 
 const CLIENT_IP_HEADER = 'x-website-client-ip'
@@ -75,7 +75,7 @@ export default defineEventHandler(async (event) => {
   return proxyApiRequest(event, target.url.href, {
     streamRequest,
     overrides: clientIpHeader,
-    timeoutSeconds: Number(config.apiProxyTimeoutSeconds),
+    timeoutSeconds: apiTimeoutSeconds(event.method, target.apiPath, Number(config.apiProxyTimeoutSeconds)),
     // h3 代理不轉 accept-encoding，上游壓不了，由這一層對收 gzip 的客戶端壓縮（見 utils/gzip-boundaries.ts）：
     // 後台區域分析的里界 GeoJSON（約 600 KB）依 ETag 快取壓好的結果；其他 JSON 回應每次壓（1 KB 以下不壓）。
     onResponse: isBoundariesRequest(event.method, target.apiPath) ? boundariesGzip : jsonGzip

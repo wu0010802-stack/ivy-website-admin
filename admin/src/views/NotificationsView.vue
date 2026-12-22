@@ -487,7 +487,7 @@ async function retryAll() {
           <h2 id="failed-outbox-title">寄送失敗（{{ failedTotal }}）</h2>
           <el-button v-if="canHandle" type="primary" plain :loading="retryAllBusy" :disabled="operationBusy" @click="retryAll">全部重新寄送</el-button>
         </div>
-        <p class="section-lead">系統自動重試 5 次仍沒送出。先確認寄信或 LINE 設定已修好再重新寄送，已送到的管道不會重複送。</p>
+        <p class="section-lead">系統自動重試 5 次仍沒送出。標「還在自動重試」的是寄信或 LINE 服務暫時有問題，系統每半小時會再試，最長約 10 小時；急的話可以先打電話，或服務恢復後按重新寄送。其他的先確認寄信或 LINE 設定已修好再重新寄送。已送到的管道不會重複送。</p>
         <el-alert v-if="failedHidden > 0" :title="`這裡只列出最新的 ${failedOutbox.length} 則，另有 ${failedHidden} 則沒有列出。「全部重新寄送」一次處理列出的這些，完成後會補上其餘的，請再按一次。`" type="warning" show-icon :closable="false" class="inline-error" />
         <el-table :data="failedOutbox" class="data-table">
           <el-table-column label="通知" min-width="200">
@@ -503,7 +503,7 @@ async function retryAll() {
             <template #default="{ row }: { row: NotificationOutboxOut }">
               {{ outboxErrorLabel(row.error_code) }}
               <!-- 英文錯誤碼只給技術人員對 log，放在滑鼠提示裡。 -->
-              <span class="slot-note" :title="row.error_code ?? undefined">已試 {{ row.attempts }} 次</span>
+              <span class="slot-note" :title="row.error_code ?? undefined">已試 {{ row.attempts }} 次{{ row.status === 'pending' ? '，還在自動重試' : '' }}</span>
             </template>
           </el-table-column>
           <el-table-column label="已送到" min-width="140">
@@ -524,7 +524,7 @@ async function retryAll() {
             <dl class="record-meta">
               <template v-if="row.parent_name"><dt>家長</dt><dd>{{ row.parent_name }}</dd></template>
               <template v-if="multiCampus"><dt>校區</dt><dd>{{ campusLabel(row.campus_key) }}</dd></template>
-              <dt>失敗原因</dt><dd>{{ outboxErrorLabel(row.error_code) }}（已試 {{ row.attempts }} 次）</dd>
+              <dt>失敗原因</dt><dd>{{ outboxErrorLabel(row.error_code) }}（已試 {{ row.attempts }} 次{{ row.status === 'pending' ? '，還在自動重試' : '' }}）</dd>
               <dt>已送到</dt><dd>{{ deliveredText(row) }}</dd>
               <dt>通知時間</dt><dd>{{ formatShortDateTime(row.created_at) }}</dd>
             </dl>

@@ -36,7 +36,7 @@ def whole(amount: Decimal | int | None) -> int:
 
 
 def _ratio(spend: int, denominator: int) -> int | None:
-    return round(spend / denominator) if denominator > 0 else None
+    return whole(Decimal(spend) / denominator) if denominator > 0 else None
 
 
 def _local_day(value: datetime | None) -> date | None:

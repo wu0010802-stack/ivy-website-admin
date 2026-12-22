@@ -118,12 +118,12 @@ test.describe(`${CAMPUS_NAME}：不走線上表單的預約方式`, () => {
     const contact = await openContactStep(page)
     // 園方填的說明取代預設句。
     await expect(contact.getByRole('status')).toHaveText('歡迎來電，我們會幫你安排參觀時間（e2e 測試說明）。')
-    const call = contact.getByRole('link', { name: '致電洽詢', exact: true })
+    // 主鈕寫出校名與號碼（2026-12-22），同選校卡。
+    const call = contact.getByRole('link', { name: new RegExp(`^致電${CAMPUS_NAME}\\s*${phone}$`) })
     await expect(call).toBeVisible()
     await expect(call).toHaveAttribute('href', `tel:${phone}`)
     await expect(call).not.toHaveAttribute('target', '_blank')
-    // 主鈕已經是電話，不再補校區電話鈕。
-    await expect(contact.getByRole('link', { name: new RegExp(`致電${CAMPUS_NAME}`) })).toHaveCount(0)
+    // 主鈕已經是電話，不再補校區電話鈕（下面整區只有一個連結）。
     await expect(contact.getByRole('link')).toHaveCount(1)
     await expectNoBookingForm(page)
 

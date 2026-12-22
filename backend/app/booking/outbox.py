@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime, timezone
 
-from sqlalchemy import exists, select
+from sqlalchemy import exists, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -79,7 +79,7 @@ async def enqueue_parent_email(db: AsyncSession, visit_request, kind: str, *, by
     if kind == PARENT_VISIT_CHANGED:
         queued = (
             await db.scalars(
-                select(OutboxMessage.payload).where(
+                select(OutboxMessage).where(
                     OutboxMessage.visit_request_id == visit_request.id,
                     OutboxMessage.kind == kind,
                     OutboxMessage.status == OutboxStatus.PENDING.value,
@@ -88,12 +88,28 @@ async def enqueue_parent_email(db: AsyncSession, visit_request, kind: str, *, by
                 )
             )
         ).all()
-        if any(is_by_parent(payload) == by_parent for payload in queued):
+        same_source = [message for message in queued if is_by_parent(message.payload) == by_parent]
+        if any(message.attempts == 0 and message.requeued_at is None for message in same_source):
             return
+        # 剩下的試寄過、正在等下一次重試（最長半小時，2026-12-22）：作廢、另排一封馬上寄。不能併進去——園方剛按
+        # 「重新產生連結」時舊連結已經失效，家長不能乾等；而且試寄過的那封可能其實已被收下（只是沒收到回應），
+        # 同一把防重複鍵換了內容再寄，Resend 與 LINE 都不會真的再送一次。
+        for message in same_source:
+            await _supersede(db, message.id)
     payload = {"campus_key": visit_request.campus_key, "receipt_id": str(visit_request.id)}
     if by_parent:
         payload["by_parent"] = True
     enqueue_outbox(db, visit_request.id, kind, payload)
+
+
+async def _supersede(db: AsyncSession, message_id: uuid.UUID) -> None:
+    """等重試的變更信被新的一封取代。條件再查一次 pending：剛好被 worker 認領走的就讓它寄完。"""
+    await db.execute(
+        update(OutboxMessage)
+        .where(OutboxMessage.id == message_id, OutboxMessage.status == OutboxStatus.PENDING.value)
+        .values(status=OutboxStatus.SKIPPED.value, error_code=None)
+        .execution_options(synchronize_session=False)
+    )
 
 
 def is_by_parent(payload: object) -> bool:

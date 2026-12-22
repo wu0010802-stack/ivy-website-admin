@@ -2712,7 +2712,7 @@ export interface paths {
         };
         /**
          * List Failed Notifications
-         * @description 寄送失敗（已達自動重試上限）的通知，最新的在前，最多 200 則；total 是
+         * @description 寄送失敗（自動重試 5 次仍沒送出；status 是 pending 的還會自動再試）的通知，最新的在前，最多 200 則；total 是
          *     全部的則數，超過 200 則時後台提示重新寄送後再按一次。沒指定校區時列出你
          *     負責的所有校區。
          */
