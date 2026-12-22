@@ -85,14 +85,18 @@ describe('常春藤環境頁沿用的裁定', () => {
     expect(component).toContain('data-cta-entry="environment"')
   })
 
-  it('首屏內建照片兩張：901 以上用橫幅母檔、900 以下用從它裁出的直幅（手機不必為了拱窗下載整張橫幅）', () => {
+  it('首屏內建照片兩張：901 以上用橫幅母檔、900 以下用另外裁的直幅（手機不必為了拱窗下載整張橫幅）', () => {
     const info = manifest as Record<string, { width: number; height: number }>
     const arch = info[ENVIRONMENT_HERO_ARCH_IMAGE]!
     const wide = info[ENVIRONMENT_HERO_IMAGE]!
-    // 直幅是從橫幅裁出來的：高度相同，寬＝高 × 0.8，左緣＝(橫幅寬 − 寬) × 0.7（同首屏的 object-position 70%）
-    expect(arch.height).toBe(wide.height)
-    expect(arch.width).toBe(Math.round(wide.height * 0.8))
-    expect(component).toContain("pagePhotoStyle('70% 38%', page.heroPhoto)")
+    // 直幅（2026-12-22 起從同一張原檔另外裁）：0.8:1，寬 720 以上手機 DPR2 才不糊、800 以下才不拖慢手機的首屏照片
+    expect(arch.width / arch.height).toBeCloseTo(0.8, 2)
+    expect(arch.width).toBeGreaterThanOrEqual(720)
+    expect(arch.width).toBeLessThanOrEqual(800)
+    // 橫幅：桌機 Retina 要 1176 × 2＝2352px
+    expect(wide.width).toBeGreaterThanOrEqual(2352)
+    // 兩種框共用一個位置：直幅的主角在正中；矮視窗上下被裁時往上靠，頭頂不會切掉
+    expect(component).toContain("pagePhotoStyle('50% 22%', page.heroPhoto)")
     // 兩種框的 sizes：大畫面＝版心扣掉兩邊各 12px 的框（1348 以上固定 1176px），橫幅 2.1:1 比框（最瘦 2.15:1）瘦，倍率 1；
     // 拱窗最瘦約 0.7:1，直幅 0.8:1 照窗高畫滿，倍率 1.14
     expect([ENVIRONMENT_HERO_WIDE_MEDIA, ENVIRONMENT_HERO_ARCH_MEDIA]).toEqual(['(min-width: 901px)', '(max-width: 900px)'])

@@ -85,7 +85,7 @@ onMounted(editor.load)
         v-model:photo="form.hero_photo"
         v-model:alt="form.hero_photo_alt"
         label="首屏照片"
-        builtin="官網內建的兩個孩子擁抱的照片"
+        builtin="官網內建的孩子在戶外廣場奔跑的照片"
         :builtin-src="builtinPhotoSrc(ENVIRONMENT_BUILTIN_PHOTOS.hero)"
         :previews="ENVIRONMENT_PHOTO_PREVIEWS.hero"
         help="桌機一開始是拱窗，往下捲會打開成橫的大畫面（約 2.2:1）；手機只有拱窗（約 3:4，左右會被裁掉）。請用寬 2000 以上的橫式照片，重點放在中間偏右，或在下面點選焦點。"

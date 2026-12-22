@@ -932,33 +932,33 @@
     ]
   },
   "env-hero-hug": {
-    "width": 1960,
-    "height": 934,
+    "width": 2400,
+    "height": 1143,
     "candidates": [
       {
-        "src": "/assets/responsive/env-hero-hug-f35fd2f1855d-480.webp",
+        "src": "/assets/responsive/env-hero-hug-896aa63d3c2a-480.webp",
         "width": 480,
-        "avif": "/assets/responsive/env-hero-hug-bf0da78eeca3-480.avif"
+        "avif": "/assets/responsive/env-hero-hug-8ae92b611aeb-480.avif"
       },
       {
-        "src": "/assets/responsive/env-hero-hug-f35fd2f1855d-800.webp",
+        "src": "/assets/responsive/env-hero-hug-896aa63d3c2a-800.webp",
         "width": 800,
-        "avif": "/assets/responsive/env-hero-hug-bf0da78eeca3-800.avif"
+        "avif": "/assets/responsive/env-hero-hug-8ae92b611aeb-800.avif"
       },
       {
-        "src": "/assets/responsive/env-hero-hug-f35fd2f1855d-1200.webp",
+        "src": "/assets/responsive/env-hero-hug-896aa63d3c2a-1200.webp",
         "width": 1200,
-        "avif": "/assets/responsive/env-hero-hug-bf0da78eeca3-1200.avif"
+        "avif": "/assets/responsive/env-hero-hug-8ae92b611aeb-1200.avif"
       },
       {
-        "src": "/assets/responsive/env-hero-hug-f35fd2f1855d-1600.webp",
+        "src": "/assets/responsive/env-hero-hug-896aa63d3c2a-1600.webp",
         "width": 1600,
-        "avif": "/assets/responsive/env-hero-hug-bf0da78eeca3-1600.avif"
+        "avif": "/assets/responsive/env-hero-hug-8ae92b611aeb-1600.avif"
       },
       {
-        "src": "/assets/responsive/env-hero-hug-f35fd2f1855d-1960.webp",
-        "width": 1960,
-        "avif": "/assets/responsive/env-hero-hug-bf0da78eeca3-1960.avif"
+        "src": "/assets/responsive/env-hero-hug-896aa63d3c2a-2400.webp",
+        "width": 2400,
+        "avif": "/assets/responsive/env-hero-hug-8ae92b611aeb-2400.avif"
       }
     ]
   },
@@ -967,45 +967,50 @@
     "height": 803,
     "candidates": [
       {
-        "src": "/assets/responsive/env-care-teacher-b3f0f42d0c84-480.webp",
+        "src": "/assets/responsive/env-care-teacher-2f7f0db2b995-480.webp",
         "width": 480,
-        "avif": "/assets/responsive/env-care-teacher-e24ac437f913-480.avif"
+        "avif": "/assets/responsive/env-care-teacher-4ffabaa4f871-480.avif"
       },
       {
-        "src": "/assets/responsive/env-care-teacher-b3f0f42d0c84-800.webp",
+        "src": "/assets/responsive/env-care-teacher-2f7f0db2b995-800.webp",
         "width": 800,
-        "avif": "/assets/responsive/env-care-teacher-e24ac437f913-800.avif"
+        "avif": "/assets/responsive/env-care-teacher-4ffabaa4f871-800.avif"
       },
       {
-        "src": "/assets/responsive/env-care-teacher-b3f0f42d0c84-1200.webp",
+        "src": "/assets/responsive/env-care-teacher-2f7f0db2b995-1200.webp",
         "width": 1200,
-        "avif": "/assets/responsive/env-care-teacher-e24ac437f913-1200.avif"
+        "avif": "/assets/responsive/env-care-teacher-4ffabaa4f871-1200.avif"
       },
       {
-        "src": "/assets/responsive/env-care-teacher-b3f0f42d0c84-1600.webp",
+        "src": "/assets/responsive/env-care-teacher-2f7f0db2b995-1600.webp",
         "width": 1600,
-        "avif": "/assets/responsive/env-care-teacher-e24ac437f913-1600.avif"
+        "avif": "/assets/responsive/env-care-teacher-4ffabaa4f871-1600.avif"
       },
       {
-        "src": "/assets/responsive/env-care-teacher-b3f0f42d0c84-1880.webp",
+        "src": "/assets/responsive/env-care-teacher-2f7f0db2b995-1880.webp",
         "width": 1880,
-        "avif": "/assets/responsive/env-care-teacher-e24ac437f913-1880.avif"
+        "avif": "/assets/responsive/env-care-teacher-4ffabaa4f871-1880.avif"
       }
     ]
   },
   "env-care-health": {
-    "width": 747,
-    "height": 934,
+    "width": 1200,
+    "height": 1500,
     "candidates": [
       {
-        "src": "/assets/responsive/env-care-health-5d63565fc75a-480.webp",
+        "src": "/assets/responsive/env-care-health-fa469753ad34-480.webp",
         "width": 480,
-        "avif": "/assets/responsive/env-care-health-39777e4514f2-480.avif"
+        "avif": "/assets/responsive/env-care-health-6650563e13f7-480.avif"
       },
       {
-        "src": "/assets/responsive/env-care-health-5d63565fc75a-747.webp",
-        "width": 747,
-        "avif": "/assets/responsive/env-care-health-39777e4514f2-747.avif"
+        "src": "/assets/responsive/env-care-health-fa469753ad34-800.webp",
+        "width": 800,
+        "avif": "/assets/responsive/env-care-health-6650563e13f7-800.avif"
+      },
+      {
+        "src": "/assets/responsive/env-care-health-fa469753ad34-1200.webp",
+        "width": 1200,
+        "avif": "/assets/responsive/env-care-health-6650563e13f7-1200.avif"
       }
     ]
   },
@@ -1014,24 +1019,24 @@
     "height": 1200,
     "candidates": [
       {
-        "src": "/assets/responsive/env-care-meal-57c69dedfd63-480.webp",
+        "src": "/assets/responsive/env-care-meal-a8f68bc05634-480.webp",
         "width": 480,
-        "avif": "/assets/responsive/env-care-meal-8a53a27c85b8-480.avif"
+        "avif": "/assets/responsive/env-care-meal-01380a404b8d-480.avif"
       },
       {
-        "src": "/assets/responsive/env-care-meal-57c69dedfd63-800.webp",
+        "src": "/assets/responsive/env-care-meal-a8f68bc05634-800.webp",
         "width": 800,
-        "avif": "/assets/responsive/env-care-meal-8a53a27c85b8-800.avif"
+        "avif": "/assets/responsive/env-care-meal-01380a404b8d-800.avif"
       },
       {
-        "src": "/assets/responsive/env-care-meal-57c69dedfd63-1200.webp",
+        "src": "/assets/responsive/env-care-meal-a8f68bc05634-1200.webp",
         "width": 1200,
-        "avif": "/assets/responsive/env-care-meal-8a53a27c85b8-1200.avif"
+        "avif": "/assets/responsive/env-care-meal-01380a404b8d-1200.avif"
       },
       {
-        "src": "/assets/responsive/env-care-meal-57c69dedfd63-1600.webp",
+        "src": "/assets/responsive/env-care-meal-a8f68bc05634-1600.webp",
         "width": 1600,
-        "avif": "/assets/responsive/env-care-meal-8a53a27c85b8-1600.avif"
+        "avif": "/assets/responsive/env-care-meal-01380a404b8d-1600.avif"
       }
     ]
   },
@@ -1040,24 +1045,24 @@
     "height": 1200,
     "candidates": [
       {
-        "src": "/assets/responsive/env-care-clothes-8fd828c60fdf-480.webp",
+        "src": "/assets/responsive/env-care-clothes-76a55493b46a-480.webp",
         "width": 480,
-        "avif": "/assets/responsive/env-care-clothes-3bdc7a1952f3-480.avif"
+        "avif": "/assets/responsive/env-care-clothes-bf82e934b5b9-480.avif"
       },
       {
-        "src": "/assets/responsive/env-care-clothes-8fd828c60fdf-800.webp",
+        "src": "/assets/responsive/env-care-clothes-76a55493b46a-800.webp",
         "width": 800,
-        "avif": "/assets/responsive/env-care-clothes-3bdc7a1952f3-800.avif"
+        "avif": "/assets/responsive/env-care-clothes-bf82e934b5b9-800.avif"
       },
       {
-        "src": "/assets/responsive/env-care-clothes-8fd828c60fdf-1200.webp",
+        "src": "/assets/responsive/env-care-clothes-76a55493b46a-1200.webp",
         "width": 1200,
-        "avif": "/assets/responsive/env-care-clothes-3bdc7a1952f3-1200.avif"
+        "avif": "/assets/responsive/env-care-clothes-bf82e934b5b9-1200.avif"
       },
       {
-        "src": "/assets/responsive/env-care-clothes-8fd828c60fdf-1600.webp",
+        "src": "/assets/responsive/env-care-clothes-76a55493b46a-1600.webp",
         "width": 1600,
-        "avif": "/assets/responsive/env-care-clothes-3bdc7a1952f3-1600.avif"
+        "avif": "/assets/responsive/env-care-clothes-bf82e934b5b9-1600.avif"
       }
     ]
   },
@@ -1066,24 +1071,24 @@
     "height": 1200,
     "candidates": [
       {
-        "src": "/assets/responsive/env-care-comfort-6af7f61ad3e8-480.webp",
+        "src": "/assets/responsive/env-care-comfort-95fe4fada496-480.webp",
         "width": 480,
-        "avif": "/assets/responsive/env-care-comfort-ad4a5b2e3dd0-480.avif"
+        "avif": "/assets/responsive/env-care-comfort-78ca62436694-480.avif"
       },
       {
-        "src": "/assets/responsive/env-care-comfort-6af7f61ad3e8-800.webp",
+        "src": "/assets/responsive/env-care-comfort-95fe4fada496-800.webp",
         "width": 800,
-        "avif": "/assets/responsive/env-care-comfort-ad4a5b2e3dd0-800.avif"
+        "avif": "/assets/responsive/env-care-comfort-78ca62436694-800.avif"
       },
       {
-        "src": "/assets/responsive/env-care-comfort-6af7f61ad3e8-1200.webp",
+        "src": "/assets/responsive/env-care-comfort-95fe4fada496-1200.webp",
         "width": 1200,
-        "avif": "/assets/responsive/env-care-comfort-ad4a5b2e3dd0-1200.avif"
+        "avif": "/assets/responsive/env-care-comfort-78ca62436694-1200.avif"
       },
       {
-        "src": "/assets/responsive/env-care-comfort-6af7f61ad3e8-1600.webp",
+        "src": "/assets/responsive/env-care-comfort-95fe4fada496-1600.webp",
         "width": 1600,
-        "avif": "/assets/responsive/env-care-comfort-ad4a5b2e3dd0-1600.avif"
+        "avif": "/assets/responsive/env-care-comfort-78ca62436694-1600.avif"
       }
     ]
   },
@@ -1092,24 +1097,24 @@
     "height": 738,
     "candidates": [
       {
-        "src": "/assets/responsive/env-care-clean-9bd83911d844-480.webp",
+        "src": "/assets/responsive/env-care-clean-0ec78c63ad9d-480.webp",
         "width": 480,
-        "avif": "/assets/responsive/env-care-clean-af2716a5a715-480.avif"
+        "avif": "/assets/responsive/env-care-clean-5c79bacc8ed6-480.avif"
       },
       {
-        "src": "/assets/responsive/env-care-clean-9bd83911d844-800.webp",
+        "src": "/assets/responsive/env-care-clean-0ec78c63ad9d-800.webp",
         "width": 800,
-        "avif": "/assets/responsive/env-care-clean-af2716a5a715-800.avif"
+        "avif": "/assets/responsive/env-care-clean-5c79bacc8ed6-800.avif"
       },
       {
-        "src": "/assets/responsive/env-care-clean-9bd83911d844-1200.webp",
+        "src": "/assets/responsive/env-care-clean-0ec78c63ad9d-1200.webp",
         "width": 1200,
-        "avif": "/assets/responsive/env-care-clean-af2716a5a715-1200.avif"
+        "avif": "/assets/responsive/env-care-clean-5c79bacc8ed6-1200.avif"
       },
       {
-        "src": "/assets/responsive/env-care-clean-9bd83911d844-1477.webp",
+        "src": "/assets/responsive/env-care-clean-0ec78c63ad9d-1477.webp",
         "width": 1477,
-        "avif": "/assets/responsive/env-care-clean-af2716a5a715-1477.avif"
+        "avif": "/assets/responsive/env-care-clean-5c79bacc8ed6-1477.avif"
       }
     ]
   },
@@ -1118,50 +1123,48 @@
     "height": 1067,
     "candidates": [
       {
-        "src": "/assets/responsive/env-space-playground-b2f7a461cc7f-480.webp",
+        "src": "/assets/responsive/env-space-playground-003252b04686-480.webp",
         "width": 480,
-        "avif": "/assets/responsive/env-space-playground-7f9eb4d74f60-480.avif"
+        "avif": "/assets/responsive/env-space-playground-fcb36bd19f85-480.avif"
       },
       {
-        "src": "/assets/responsive/env-space-playground-b2f7a461cc7f-800.webp",
+        "src": "/assets/responsive/env-space-playground-003252b04686-800.webp",
         "width": 800,
-        "avif": "/assets/responsive/env-space-playground-7f9eb4d74f60-800.avif"
+        "avif": "/assets/responsive/env-space-playground-fcb36bd19f85-800.avif"
       },
       {
-        "src": "/assets/responsive/env-space-playground-b2f7a461cc7f-1200.webp",
-        "width": 1200,
-        "avif": "/assets/responsive/env-space-playground-7f9eb4d74f60-1200.avif"
+        "src": "/assets/responsive/env-space-playground-003252b04686-1200.webp",
+        "width": 1200
       },
       {
-        "src": "/assets/responsive/env-space-playground-b2f7a461cc7f-1600.webp",
-        "width": 1600,
-        "avif": "/assets/responsive/env-space-playground-7f9eb4d74f60-1600.avif"
+        "src": "/assets/responsive/env-space-playground-003252b04686-1600.webp",
+        "width": 1600
       }
     ]
   },
   "env-space-classroom": {
-    "width": 1213,
-    "height": 908,
+    "width": 1560,
+    "height": 1170,
     "candidates": [
       {
-        "src": "/assets/responsive/env-space-classroom-596dc41065a7-480.webp",
+        "src": "/assets/responsive/env-space-classroom-8592f4929d1b-480.webp",
         "width": 480,
-        "avif": "/assets/responsive/env-space-classroom-7e9bd4a0d20b-480.avif"
+        "avif": "/assets/responsive/env-space-classroom-4ba9a3756e22-480.avif"
       },
       {
-        "src": "/assets/responsive/env-space-classroom-596dc41065a7-800.webp",
+        "src": "/assets/responsive/env-space-classroom-8592f4929d1b-800.webp",
         "width": 800,
-        "avif": "/assets/responsive/env-space-classroom-7e9bd4a0d20b-800.avif"
+        "avif": "/assets/responsive/env-space-classroom-4ba9a3756e22-800.avif"
       },
       {
-        "src": "/assets/responsive/env-space-classroom-596dc41065a7-1200.webp",
+        "src": "/assets/responsive/env-space-classroom-8592f4929d1b-1200.webp",
         "width": 1200,
-        "avif": "/assets/responsive/env-space-classroom-7e9bd4a0d20b-1200.avif"
+        "avif": "/assets/responsive/env-space-classroom-4ba9a3756e22-1200.avif"
       },
       {
-        "src": "/assets/responsive/env-space-classroom-596dc41065a7-1213.webp",
-        "width": 1213,
-        "avif": "/assets/responsive/env-space-classroom-7e9bd4a0d20b-1213.avif"
+        "src": "/assets/responsive/env-space-classroom-8592f4929d1b-1560.webp",
+        "width": 1560,
+        "avif": "/assets/responsive/env-space-classroom-4ba9a3756e22-1560.avif"
       }
     ]
   },
@@ -1170,50 +1173,50 @@
     "height": 1067,
     "candidates": [
       {
-        "src": "/assets/responsive/env-space-materials-3c141de42bd9-480.webp",
+        "src": "/assets/responsive/env-space-materials-a116fd48d131-480.webp",
         "width": 480,
-        "avif": "/assets/responsive/env-space-materials-a711c1cf14af-480.avif"
+        "avif": "/assets/responsive/env-space-materials-10d4441e0d46-480.avif"
       },
       {
-        "src": "/assets/responsive/env-space-materials-3c141de42bd9-800.webp",
+        "src": "/assets/responsive/env-space-materials-a116fd48d131-800.webp",
         "width": 800,
-        "avif": "/assets/responsive/env-space-materials-a711c1cf14af-800.avif"
+        "avif": "/assets/responsive/env-space-materials-10d4441e0d46-800.avif"
       },
       {
-        "src": "/assets/responsive/env-space-materials-3c141de42bd9-1200.webp",
+        "src": "/assets/responsive/env-space-materials-a116fd48d131-1200.webp",
         "width": 1200,
-        "avif": "/assets/responsive/env-space-materials-a711c1cf14af-1200.avif"
+        "avif": "/assets/responsive/env-space-materials-10d4441e0d46-1200.avif"
       },
       {
-        "src": "/assets/responsive/env-space-materials-3c141de42bd9-1600.webp",
+        "src": "/assets/responsive/env-space-materials-a116fd48d131-1600.webp",
         "width": 1600,
-        "avif": "/assets/responsive/env-space-materials-a711c1cf14af-1600.avif"
+        "avif": "/assets/responsive/env-space-materials-10d4441e0d46-1600.avif"
       }
     ]
   },
   "env-space-plaza": {
     "width": 1600,
-    "height": 1067,
+    "height": 1200,
     "candidates": [
       {
-        "src": "/assets/responsive/env-space-plaza-94c1e997533f-480.webp",
+        "src": "/assets/responsive/env-space-plaza-e2e7a11d2af2-480.webp",
         "width": 480,
-        "avif": "/assets/responsive/env-space-plaza-340e46fe13b8-480.avif"
+        "avif": "/assets/responsive/env-space-plaza-47c3113dba44-480.avif"
       },
       {
-        "src": "/assets/responsive/env-space-plaza-94c1e997533f-800.webp",
+        "src": "/assets/responsive/env-space-plaza-e2e7a11d2af2-800.webp",
         "width": 800,
-        "avif": "/assets/responsive/env-space-plaza-340e46fe13b8-800.avif"
+        "avif": "/assets/responsive/env-space-plaza-47c3113dba44-800.avif"
       },
       {
-        "src": "/assets/responsive/env-space-plaza-94c1e997533f-1200.webp",
+        "src": "/assets/responsive/env-space-plaza-e2e7a11d2af2-1200.webp",
         "width": 1200,
-        "avif": "/assets/responsive/env-space-plaza-340e46fe13b8-1200.avif"
+        "avif": "/assets/responsive/env-space-plaza-47c3113dba44-1200.avif"
       },
       {
-        "src": "/assets/responsive/env-space-plaza-94c1e997533f-1600.webp",
+        "src": "/assets/responsive/env-space-plaza-e2e7a11d2af2-1600.webp",
         "width": 1600,
-        "avif": "/assets/responsive/env-space-plaza-340e46fe13b8-1600.avif"
+        "avif": "/assets/responsive/env-space-plaza-47c3113dba44-1600.avif"
       }
     ]
   },
@@ -1222,24 +1225,24 @@
     "height": 1108,
     "candidates": [
       {
-        "src": "/assets/responsive/env-space-corner-3d9278140e2f-480.webp",
+        "src": "/assets/responsive/env-space-corner-bfc072b381a2-480.webp",
         "width": 480,
-        "avif": "/assets/responsive/env-space-corner-4e00c10b7ed1-480.avif"
+        "avif": "/assets/responsive/env-space-corner-b49c8079983b-480.avif"
       },
       {
-        "src": "/assets/responsive/env-space-corner-3d9278140e2f-800.webp",
+        "src": "/assets/responsive/env-space-corner-bfc072b381a2-800.webp",
         "width": 800,
-        "avif": "/assets/responsive/env-space-corner-4e00c10b7ed1-800.avif"
+        "avif": "/assets/responsive/env-space-corner-b49c8079983b-800.avif"
       },
       {
-        "src": "/assets/responsive/env-space-corner-3d9278140e2f-1200.webp",
+        "src": "/assets/responsive/env-space-corner-bfc072b381a2-1200.webp",
         "width": 1200,
-        "avif": "/assets/responsive/env-space-corner-4e00c10b7ed1-1200.avif"
+        "avif": "/assets/responsive/env-space-corner-b49c8079983b-1200.avif"
       },
       {
-        "src": "/assets/env-space-corner.webp",
+        "src": "/assets/responsive/env-space-corner-bfc072b381a2-1477.webp",
         "width": 1477,
-        "avif": "/assets/responsive/env-space-corner-4e00c10b7ed1-1477.avif"
+        "avif": "/assets/responsive/env-space-corner-b49c8079983b-1477.avif"
       }
     ]
   },
@@ -1248,24 +1251,24 @@
     "height": 1067,
     "candidates": [
       {
-        "src": "/assets/responsive/env-space-restroom-62c539d1b4fa-480.webp",
+        "src": "/assets/responsive/env-space-restroom-a3bf57891f61-480.webp",
         "width": 480,
-        "avif": "/assets/responsive/env-space-restroom-953143c82f33-480.avif"
+        "avif": "/assets/responsive/env-space-restroom-a63a2ad2e867-480.avif"
       },
       {
-        "src": "/assets/responsive/env-space-restroom-62c539d1b4fa-800.webp",
+        "src": "/assets/responsive/env-space-restroom-a3bf57891f61-800.webp",
         "width": 800,
-        "avif": "/assets/responsive/env-space-restroom-953143c82f33-800.avif"
+        "avif": "/assets/responsive/env-space-restroom-a63a2ad2e867-800.avif"
       },
       {
-        "src": "/assets/responsive/env-space-restroom-62c539d1b4fa-1200.webp",
+        "src": "/assets/responsive/env-space-restroom-a3bf57891f61-1200.webp",
         "width": 1200,
-        "avif": "/assets/responsive/env-space-restroom-953143c82f33-1200.avif"
+        "avif": "/assets/responsive/env-space-restroom-a63a2ad2e867-1200.avif"
       },
       {
-        "src": "/assets/responsive/env-space-restroom-62c539d1b4fa-1600.webp",
+        "src": "/assets/responsive/env-space-restroom-a3bf57891f61-1600.webp",
         "width": 1600,
-        "avif": "/assets/responsive/env-space-restroom-953143c82f33-1600.avif"
+        "avif": "/assets/responsive/env-space-restroom-a63a2ad2e867-1600.avif"
       }
     ]
   },
@@ -1274,24 +1277,24 @@
     "height": 1067,
     "candidates": [
       {
-        "src": "/assets/responsive/env-space-animals-e45f948da07f-480.webp",
+        "src": "/assets/responsive/env-space-animals-291cd5597c36-480.webp",
         "width": 480,
-        "avif": "/assets/responsive/env-space-animals-4021e6a79c8e-480.avif"
+        "avif": "/assets/responsive/env-space-animals-809593770f81-480.avif"
       },
       {
-        "src": "/assets/responsive/env-space-animals-e45f948da07f-800.webp",
+        "src": "/assets/responsive/env-space-animals-291cd5597c36-800.webp",
         "width": 800,
-        "avif": "/assets/responsive/env-space-animals-4021e6a79c8e-800.avif"
+        "avif": "/assets/responsive/env-space-animals-809593770f81-800.avif"
       },
       {
-        "src": "/assets/responsive/env-space-animals-e45f948da07f-1200.webp",
+        "src": "/assets/responsive/env-space-animals-291cd5597c36-1200.webp",
         "width": 1200,
-        "avif": "/assets/responsive/env-space-animals-4021e6a79c8e-1200.avif"
+        "avif": "/assets/responsive/env-space-animals-809593770f81-1200.avif"
       },
       {
-        "src": "/assets/responsive/env-space-animals-e45f948da07f-1600.webp",
+        "src": "/assets/responsive/env-space-animals-291cd5597c36-1600.webp",
         "width": 1600,
-        "avif": "/assets/responsive/env-space-animals-4021e6a79c8e-1600.avif"
+        "avif": "/assets/responsive/env-space-animals-809593770f81-1600.avif"
       }
     ]
   },
@@ -3067,28 +3070,28 @@
     ]
   },
   "env-hero-hug-arch": {
-    "width": 747,
-    "height": 934,
+    "width": 800,
+    "height": 1000,
     "candidates": [
       {
-        "src": "/assets/responsive/env-hero-hug-arch-35a2b846dba9-360.webp",
+        "src": "/assets/responsive/env-hero-hug-arch-7c652ca6652c-360.webp",
         "width": 360,
-        "avif": "/assets/responsive/env-hero-hug-arch-72a01b031527-360.avif"
+        "avif": "/assets/responsive/env-hero-hug-arch-ad88f94030ff-360.avif"
       },
       {
-        "src": "/assets/responsive/env-hero-hug-arch-35a2b846dba9-480.webp",
+        "src": "/assets/responsive/env-hero-hug-arch-7c652ca6652c-480.webp",
         "width": 480,
-        "avif": "/assets/responsive/env-hero-hug-arch-72a01b031527-480.avif"
+        "avif": "/assets/responsive/env-hero-hug-arch-ad88f94030ff-480.avif"
       },
       {
-        "src": "/assets/responsive/env-hero-hug-arch-35a2b846dba9-600.webp",
+        "src": "/assets/responsive/env-hero-hug-arch-7c652ca6652c-600.webp",
         "width": 600,
-        "avif": "/assets/responsive/env-hero-hug-arch-72a01b031527-600.avif"
+        "avif": "/assets/responsive/env-hero-hug-arch-ad88f94030ff-600.avif"
       },
       {
-        "src": "/assets/responsive/env-hero-hug-arch-35a2b846dba9-747.webp",
-        "width": 747,
-        "avif": "/assets/responsive/env-hero-hug-arch-72a01b031527-747.avif"
+        "src": "/assets/responsive/env-hero-hug-arch-7c652ca6652c-800.webp",
+        "width": 800,
+        "avif": "/assets/responsive/env-hero-hug-arch-ad88f94030ff-800.avif"
       }
     ]
   }

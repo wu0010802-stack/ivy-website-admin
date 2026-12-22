@@ -84,7 +84,7 @@ describe('伺服器輸出完整內容（沒有 JS 也讀得到）', () => {
     expect(images.every((img) => / src="\/[^"]+"/.test(img))).toBe(true)
     // 首屏照片不延遲載入，其餘都是 lazy
     expect(images.filter((img) => /loading="eager"/.test(img))).toHaveLength(1)
-    expect(images[0]).toMatch(/alt="兩個孩子在教室裡緊緊抱在一起" loading="eager" fetchpriority="high"/)
+    expect(images[0]).toMatch(/alt="孩子在戶外廣場笑著往前跑，頭髮被風吹了起來" loading="eager" fetchpriority="high"/)
     // 完成的畫面不帶「還沒打開」的狀態：沒有 is-shut、is-armed，也沒有寫死的進度變數
     expect(html).not.toMatch(/is-shut|is-armed|--q:|--qt:|--fp:|--dp:|--on:/)
   })
