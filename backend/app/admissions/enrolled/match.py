@@ -14,7 +14,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.admissions import academic
-from app.admissions.enrolled.locate import PROBE_DISTRICT, canonical, locate_roster_address, rest_text
+from app.admissions.enrolled.locate import PROBE_DISTRICT, canonical, locate_roster_address, rest_text, village_districts
 from app.admissions.enrolled.models import ENROLLED_GRADES, ENROLLED_LEVELS, POINT_LEVELS
 from app.admissions.enrolled.roster import Roster, roster_grade
 from app.admissions.geo import matcher
@@ -121,6 +121,7 @@ async def match_students(
         raise MatchError(f"本校沒有座標（{campus.locate_error}），無法比對")
     school_year = academic.current_term(roster_date)[0]
 
+    villages = await village_districts(db, version)
     points: list[dict[str, Any]] = []
     levels: Counter = Counter()
     methods: Counter = Counter()
@@ -130,7 +131,7 @@ async def match_students(
         if grade not in ENROLLED_GRADES:
             raise MatchError(f"第 {index} 位的班別不對")
         try:
-            result = await locate_roster_address(db, address, version=version, campus=campus)
+            result = await locate_roster_address(db, address, version=version, campus=campus, villages=villages)
         except Exception as error:
             # 原錯誤的訊息可能帶著 SQL 參數（含地址），所以只留位置與例外種類，也不串接原例外。
             raise MatchError(f"第 {index} 位比對失敗（{type(error).__name__}）") from None
