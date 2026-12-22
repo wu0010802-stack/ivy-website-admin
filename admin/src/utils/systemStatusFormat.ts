@@ -256,7 +256,11 @@ export function describeItem(item: SystemStatusItem, section: StatusSection): st
     case 'error_reports':
       return count(d.open_last_24h) ? `過去 24 小時有 ${count(d.open_last_24h)} 種錯誤` : '過去 24 小時沒有未處理的錯誤'
     case 'failed_outbox':
-      return count(d.count) ? `${count(d.count)} 則通知自動重試後仍沒有送出` : '沒有寄送失敗的通知'
+      // retrying（2026-12-22）：寄信或 LINE 服務暫時有問題，試過 5 次以上、還會再自動試（最長約 10 小時）。
+      return [
+        count(d.count) ? `${count(d.count)} 則通知自動重試後仍沒有送出` : '',
+        count(d.retrying) ? `${count(d.retrying)} 則寄信或 LINE 服務暫時有問題，還在自動重試` : '',
+      ].filter(Boolean).join('；') || '沒有寄送失敗的通知'
     case 'failed_publish_jobs':
       return count(d.count) ? `${count(d.count)} 項排程發布時間到了沒有執行` : '沒有沒執行的排程發布'
     default:
@@ -283,7 +287,7 @@ export function itemLink(item: SystemStatusItem, section: StatusSection): { to: 
     case 'error_reports':
       return count(d.open_last_24h) ? { to: '/system-status#errors', label: '看錯誤' } : null
     case 'failed_outbox':
-      return count(d.count) ? { to: '/notifications', label: '重新寄送' } : null
+      return count(d.count) || count(d.retrying) ? { to: '/notifications', label: '重新寄送' } : null
     case 'failed_publish_jobs':
       return count(d.count) ? { to: '/releases?tab=schedules', label: '查看排程' } : null
     default:

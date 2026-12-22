@@ -1,7 +1,8 @@
 """寄送失敗通知的查詢與重新排入（規格 L271、L331）。
 
-worker 對同一筆通知重試 `lease_service.MAX_ATTEMPTS` 次仍失敗就標成 failed、
-不再自動處理。這裡讓後台（API）與維運（CLI）看得到是哪幾則、卡在哪裡、哪些
+worker 對同一筆通知重試到上限（`lease_service`：一般 5 次、暫時性的 25 次）仍失敗就標成 failed、
+不再自動處理。試過 5 次、還在自動重試的也列進來（2026-12-22）：服務中斷時同仁一樣早早看得到，
+服務一恢復就能自己按重新寄送，不必等下一次自動重試。這裡讓後台（API）與維運（CLI）看得到是哪幾則、卡在哪裡、哪些
 管道已經送到，並把它們重新排入；重送只補還沒送到的管道與收件人（見
 lease_service.requeue）。"""
 
@@ -13,7 +14,7 @@ from datetime import datetime
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.booking.models import OutboxMessage, OutboxStatus, VisitRequest
+from app.booking.models import OutboxMessage, VisitRequest
 from app.common.timezones import now_utc
 from app.notifications.models import NotificationDelivery
 from app.operations import audit_service
@@ -32,7 +33,7 @@ def _failed_stmt(campus_keys: set[str] | None):
     stmt = (
         select(OutboxMessage, VisitRequest.campus_key, VisitRequest.parent_name, VisitRequest.anonymized_at)
         .join(VisitRequest, OutboxMessage.visit_request_id == VisitRequest.id)
-        .where(OutboxMessage.status == OutboxStatus.FAILED.value)
+        .where(lease_service.undelivered_condition())
     )
     if campus_keys is not None:
         stmt = stmt.where(VisitRequest.campus_key.in_(campus_keys))
@@ -93,6 +94,15 @@ async def count_failed(db: AsyncSession, campus_keys: set[str] | None) -> int:
     """範圍內寄送失敗的總則數，不受列表上限影響（和總覽的失敗數同一個數字）。"""
     stmt = select(func.count()).select_from(_failed_stmt(campus_keys).subquery())
     return (await db.execute(stmt)).scalar_one()
+
+
+async def count_retrying(db: AsyncSession) -> int:
+    """寄送失敗的則數裡，還會自動再試的有幾則（2026-12-22）。"""
+    return (
+        await db.execute(
+            select(func.count()).select_from(OutboxMessage).where(lease_service.still_retrying_condition())
+        )
+    ).scalar_one()
 
 
 async def describe(db: AsyncSession, message: OutboxMessage, campus_key: str) -> dict:

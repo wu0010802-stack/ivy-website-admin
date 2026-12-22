@@ -357,10 +357,11 @@ async def test_dataset_list_follows_backend_datasets(db_session):
 
 async def test_failed_outbox_messages_are_counted_but_not_attention(db_session):
     receipt = await legacy_request(db_session, status="confirmed")
-    db_session.add_all([_outbox(receipt, OutboxStatus.FAILED), _outbox(receipt, OutboxStatus.SENT)])
+    # _outbox 一律 attempts=5：還在排隊的代表對方服務中斷、超過一般次數仍在自動重試（2026-12-22）。
+    db_session.add_all([_outbox(receipt, OutboxStatus.FAILED), _outbox(receipt, OutboxStatus.SENT), _outbox(receipt, OutboxStatus.PENDING)])
     await db_session.commit()
     row = _by_key(await system_status.notification_items(db_session))["failed_outbox"]
-    assert (row.level, row.detail) == ("info", {"count": 1})
+    assert (row.level, row.detail) == ("info", {"count": 1, "retrying": 1})
 
 
 async def test_failed_publish_jobs_count_only_the_unresolved_ones(db_session):
@@ -374,7 +375,7 @@ async def test_failed_publish_jobs_count_only_the_unresolved_ones(db_session):
 async def test_no_failures_means_notification_rows_are_ok(db_session):
     items = await system_status.notification_items(db_session)
     assert [(item.key, item.level, item.detail) for item in items] == [
-        ("failed_outbox", "ok", {"count": 0}),
+        ("failed_outbox", "ok", {"count": 0, "retrying": 0}),
         ("failed_publish_jobs", "ok", {"count": 0}),
     ]
 

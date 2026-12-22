@@ -6,6 +6,7 @@ import time
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
 from app.notifications import service as notification_service
+from app.notifications.delivery_errors import is_transient
 from app.notifications.email_adapter import EmailAdapter
 from app.notifications.line import LineMessagingClient
 from app.notifications.line_parent import LineClients
@@ -76,6 +77,7 @@ async def _process_outbox_batch(
                 # 人工重新排入的訊息從重新排入的時間算新舊，否則超過 24 小時
                 # 的失敗通知重寄時會被「太舊不再推播寄信」擋掉。
                 created_at=max(message.created_at, message.requeued_at or message.created_at),
+                queued_at=message.created_at,
                 line=line,
                 admin_origin=admin_origin,
                 access_secret=access_secret,
@@ -98,7 +100,7 @@ async def _process_outbox_batch(
             # rollback 會把 message 實例 expire 掉，async 下直接碰屬性會
             # 觸發 lazy load（MissingGreenlet），所以先明確重新載入。
             await db.refresh(message)
-            recorded = await lease_service.fail(db, message, error_code=type(exc).__name__, lease=lease)
+            recorded = await lease_service.fail(db, message, error_code=type(exc).__name__, transient=is_transient(exc), lease=lease)
             await db.commit()
             failed += int(recorded)
             continue
