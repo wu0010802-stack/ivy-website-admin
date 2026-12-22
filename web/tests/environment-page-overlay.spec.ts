@@ -232,12 +232,12 @@ describe('常春藤環境頁的後台內容', () => {
 describe('環境頁照片：沒選用內建圖與位置，選了用素材網址與焦點', () => {
   it('沒選：內建靜態圖與 pos（照片 alt 也是內建的）', async () => {
     const html = await render(overlay(livePayload(), media))
-    const health = img(html, '老師幫戴著口罩的孩子確認身體狀況')
+    const health = img(html, '穿著小醫師白袍的孩子，拿額溫槍幫同學量額溫')
     expect(health).toContain('/assets/responsive/env-care-health')
     // 五件照顧的小事照片裝在窗裡，內建位置跟著形狀調（第一張拱形）。
     // 2026-11-13 母檔重裁成 4:5、拱框看到的那一段落在正中，位置從 33% 改成 50%（取景不變）
     expect(health).toContain('object-position:50% 50%')
-    expect(img(html, '兩個孩子在教室裡緊緊抱在一起')).toContain('/assets/')
+    expect(img(html, '孩子在戶外廣場笑著往前跑，頭髮被風吹了起來')).toContain('/assets/')
     expect(img(html, '戴著聖誕帽的孩子握著小木槌，專心敲著桌上的彩色木樁')).toContain('env-care-teacher')
     expect(html).not.toContain('/api/website/v1/public/media/')
   })
@@ -258,7 +258,7 @@ describe('環境頁照片：沒選用內建圖與位置，選了用素材網址�
     expect(img(html, '素材庫的空間說明')).toContain(`/media/${SPACE}/file`)
     expect(img(html, '素材庫的空間說明')).toContain('object-position:70% 20%')
     // 內建的第一張照顧卡被換掉了，第二張還是內建圖與 pos
-    expect(html).not.toContain('老師幫戴著口罩的孩子確認身體狀況')
+    expect(html).not.toContain('穿著小醫師白袍的孩子，拿額溫槍幫同學量額溫')
     expect(img(html, '男孩拿著湯匙，從紅色碗裡舀飯吃')).toContain('object-position:58% 30%')
     // 首屏換了照片：內建首屏圖不再出現
     // 內建照片（橫幅原圖，以及 2026-11-13 起官網實際載入的那張裁好的直幅）都不再出現

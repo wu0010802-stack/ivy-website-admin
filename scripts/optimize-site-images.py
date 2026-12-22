@@ -53,10 +53,12 @@ OVERRIDES = {
     'campus-line-art-international': {'widths': [240, 480, 800, 1200]},
     'campus-line-art-renwu': {'widths': [240, 480, 800, 1200]},
     'yihua-exterior-v2': {'widths': [480, 800, 1200, 1600, 2000, 2400]},
-    # 2026-11-13：環境頁首屏的拱窗只看得到橫幅 env-hero-hug 中間偏右的 38%，另存一張裁好的直幅（747×934）當母檔，
+    # 2026-11-13：環境頁首屏在 900 以下只有一扇直的拱窗，另存一張裁好的直幅當母檔，
     # 裁法見 web/app/utils/responsive-image.ts 的 ENVIRONMENT_HERO_ARCH_IMAGE。
-    # 母檔只有 747 寬：桌機 DPR1 約 474px、平板 DPR2 約 560px，手機 DPR2／3 與桌機 DPR2 用原尺寸。
+    # 2026-12-22 換照後母檔是 800×1000：平板 DPR1 約 502px，手機 DPR2／3 與平板 DPR2 用原尺寸。
     'env-hero-hug-arch': {'widths': [360, 480, 600]},
+    # 2026-12-22：遊樂區主照片整片草地，細紋理讓 q84 的 1600w 有 257 KB；q72 並排放大看不出差別，降到 150 KB（這張的大尺寸 AVIF 省不到一成，實際送的是 WebP）。
+    'env-space-playground': {'quality': 72},
 }
 FULL_REENCODE_MIN_SAVING = 0.2
 # 日常照片保留影片原生解析度，衍生小圖也降低再壓縮的細節損失。
