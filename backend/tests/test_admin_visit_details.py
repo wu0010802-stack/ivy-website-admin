@@ -618,6 +618,42 @@ async def test_field_edited_in_admissions_is_not_overwritten(admin_client, publi
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("legacy", [False, True])
+async def test_grade_follows_the_target_school_year_when_the_birthday_changes(
+    admin_client, public_client, db_session, legacy
+):
+    """2026-12-22：年級依入學學年換算。改版前建立的訪視（legacy）存的是用建立當天學年換算的年級，
+    也算沒被招生端改過，改生日時照樣同步成入學那一年的班別。"""
+    this_year, _ = academic.current_term(today_local())
+    # 依今年的學年度挑生日，跨學年跑測試時年級仍不同：明年分別讀小班、中班。
+    old_birthday, new_birthday = date(this_year + 1911 - 3, 10, 1), date(this_year + 1911 - 4, 10, 1)
+    booking = await _completed_with_recruitment(
+        admin_client, public_client, db_session,
+        child_birthdate=old_birthday.isoformat(), expected_start=f"{this_year + 1}-1",
+    )
+    case_id = booking["id"]
+    before = await _recruitment(db_session, case_id)
+    assert (before.target_school_year, before.grade) == (this_year + 1, academic.grade_for_birthday(old_birthday, this_year + 1))
+    assert before.grade != _grade(old_birthday)
+    if legacy:
+        await db_session.execute(
+            update(RecruitmentVisit).where(RecruitmentVisit.id == before.id).values(grade=_grade(old_birthday))
+        )
+        await db_session.commit()
+
+    response = await _patch(
+        admin_client, case_id, expected_version=await _version(admin_client, case_id),
+        child_birthdate=new_birthday.isoformat(),
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["admissions_synced_fields"] == ["birthday", "grade"]
+    assert response.json()["admissions_skipped_fields"] == []
+    after = await _recruitment(db_session, case_id)
+    assert after.grade == academic.grade_for_birthday(new_birthday, this_year + 1)
+
+
+@pytest.mark.asyncio
 async def test_manually_changed_grade_is_kept_but_birthday_follows(admin_client, public_client, db_session):
     """情境 11：招生年級被手動改過、後台改生日 → 生日同步、年級不動並列在 skipped。"""
     new_birthday = date(2022, 3, 2)

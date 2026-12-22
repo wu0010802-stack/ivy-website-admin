@@ -47,8 +47,7 @@
         "pending"
       ],
       "terminal": [
-        "sent",
-        "skipped"
+        "sent"
       ],
       "transitions": [
         [
@@ -74,6 +73,10 @@
         [
           "pending",
           "leased"
+        ],
+        [
+          "skipped",
+          "pending"
         ]
       ]
     },

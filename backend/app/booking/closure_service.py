@@ -18,7 +18,7 @@ from app.booking import access_service, history, schedule_service, slot_service,
 from app.booking.history import Actor
 from app.booking.models import OutboxMessage, VisitException, VisitRequest, VisitRequestStatus, VisitSlot
 from app.notifications import line_parent
-from app.booking.outbox import day_closed_dedupe_key, enqueue_day_closed_email
+from app.booking.outbox import DAY_CLOSED_RESENDABLE, day_closed_dedupe_key, enqueue_day_closed_email
 
 CLOSURE_NOTICE_EVENT = "closure_notice"
 
@@ -62,10 +62,17 @@ async def _confirmed_visits(db: AsyncSession, campus_key: str, day: date) -> lis
 
 
 async def _notified_ids(db: AsyncSession, visits: list[VisitRequest], day: date) -> set[uuid.UUID]:
+    """已經通知過（或還排著）的預約。被略過、寄送失敗的不算（2026-12-22）：停課取消後同一天再停課，
+    家長沒收到過信，不能顯示「之前寄過」；enqueue_day_closed_email 會把那一列重新排入。"""
     if not visits:
         return set()
     keys = {day_closed_dedupe_key(v.id, day): v.id for v in visits}
-    result = await db.execute(select(OutboxMessage.dedupe_key).where(OutboxMessage.dedupe_key.in_(list(keys))))
+    result = await db.execute(
+        select(OutboxMessage.dedupe_key).where(
+            OutboxMessage.dedupe_key.in_(list(keys)),
+            OutboxMessage.status.not_in(DAY_CLOSED_RESENDABLE),
+        )
+    )
     return {keys[key] for key in result.scalars()}
 
 

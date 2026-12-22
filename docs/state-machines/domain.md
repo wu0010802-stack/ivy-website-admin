@@ -68,19 +68,19 @@ stateDiagram-v2
 - 實體：`backend/app/booking/models.py` 的 `OutboxMessage`，狀態欄位：`status`
 - 狀態：`pending` 待寄送、`leased` 寄送中、`sent` 已寄出、`failed` 寄送失敗、`skipped` 已略過
 - 可以寫這個狀態的檔案：`backend/app/booking/outbox.py`、`backend/app/notifications/reminders.py`、`backend/app/workers/lease_service.py`
-- 終態（進去就不再變）：`sent`、`skipped`
+- 終態（進去就不再變）：`sent`
 
 ```mermaid
 stateDiagram-v2
     [*] --> pending
+    skipped --> pending
+    failed --> pending
     pending --> leased
     leased --> sent
     leased --> pending
     leased --> failed
     leased --> skipped
-    failed --> pending
     sent --> [*]
-    skipped --> [*]
 ```
 
 | 從 | 到 | 寫入的函式 | 條件 | 連帶做的事 |
@@ -88,6 +88,8 @@ stateDiagram-v2
 | （建立） | `pending` | `backend/app/booking/outbox.py` 的 `enqueue_outbox` | 給園方的通知 | — |
 | （建立） | `pending` | `backend/app/booking/outbox.py` 的 `enqueue_parent_email` | 給家長的信；沒 Email、沒綁 LINE、這校也沒開通知型訊息才不排 | — |
 | （建立） | `pending` | `backend/app/booking/outbox.py` 的 `enqueue_day_closed_email` | 休假日通知，同一天同一案只排一次 | — |
+| `skipped` | `pending` | `backend/app/booking/outbox.py` 的 `enqueue_day_closed_email` | 取消停課後同一天再停課：家長沒收到過，重新排入 | — |
+| `failed` | `pending` | `backend/app/booking/outbox.py` 的 `enqueue_day_closed_email` | 同一天再按一次停課：上次寄送失敗，重新排入 | — |
 | （建立） | `pending` | `backend/app/notifications/reminders.py` 的 `_enqueue` | 定期工作排的提醒 | — |
 | `pending` | `leased` | `backend/app/workers/lease_service.py` 的 `claim_next` | next_attempt_at 已到；租約過期的 leased 也會被重新認領 | — |
 | `leased` | `sent` | `backend/app/workers/lease_service.py` 的 `ack` | — | — |

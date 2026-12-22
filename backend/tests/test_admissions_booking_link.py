@@ -151,6 +151,31 @@ def test_target_term_follows_the_expected_start(expected_start, today, slot_date
     assert (fields["target_school_year"], fields["target_semester"]) == term
 
 
+@pytest.mark.parametrize(
+    ("birthday", "expected_start", "grade"),
+    [
+        # 今天 2026-12-22 是 115 學年。2023-10-01 生：115 學年幼幼班、116 學年小班。
+        (date(2023, 10, 1), None, "幼幼班"),
+        (date(2023, 10, 1), "asap", "幼幼班"),
+        (date(2023, 10, 1), "115-2", "幼幼班"),
+        (date(2023, 10, 1), "116-1", "小班"),
+        (date(2023, 10, 1), "117-1", "中班"),
+        # 現在還不到讀幼幼班的年紀，116 學年才讀：不能是空的。
+        (date(2024, 10, 1), "116-1", "幼幼班"),
+        # 選的那一年已經上小學：不強帶。
+        (date(2021, 10, 1), "117-1", None),
+    ],
+)
+def test_grade_follows_the_target_school_year(birthday, expected_start, grade):
+    """2026-12-22：年級依入學那一年換算（同後台手動新增、11-14 缺額規格 §6），不是到場當天的學年。"""
+    fields = booking_link.fields_from_visit_request(
+        _request(child_birthdate=birthday, expected_start=expected_start),
+        today=date(2026, 12, 22), slot_date=date(2026, 12, 21),
+    )
+    assert fields["grade"] == grade
+    assert fields["grade"] == academic.grade_for_birthday(birthday, fields["target_school_year"])
+
+
 def test_unrecognised_expected_start_falls_back_to_the_current_term():
     """計畫裁定 P5：建立訪視不丟資料檢查例外（標記已到場會整筆回滾）；資料庫 CHECK 已擋掉不合法值，這只是保險。"""
     fields = booking_link.fields_from_visit_request(

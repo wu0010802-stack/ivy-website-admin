@@ -122,30 +122,52 @@ def day_closed_dedupe_key(visit_request_id: uuid.UUID, day: date) -> str:
     return f"day_closed:{visit_request_id}:{day.isoformat()}"
 
 
+# 停課通知占著去重鍵、但家長沒收到的狀態：取消停課後那封信被略過、或重試滿次數。同一天再停課時重新排入。
+DAY_CLOSED_RESENDABLE = (OutboxStatus.SKIPPED.value, OutboxStatus.FAILED.value)
+
+
 async def enqueue_day_closed_email(db: AsyncSession, visit_request, *, day: date, reason: str) -> bool:
-    """排一封停課通知（呼叫端已確認有 Email）。同一個去重鍵已經排過就不再排，回傳是否新排入。
+    """排一封停課通知（呼叫端已確認有 Email）。同一個去重鍵已經排著或寄出就不再排，回傳是否排入。
+    之前那一列被略過或寄送失敗（DAY_CLOSED_RESENDABLE）就用這次的原因重新排入同一列（2026-12-22）；
+    已送達的管道記在 notification_deliveries，重送時會略過。
 
     原因是園方填給家長看的文字，放在 payload；寄出當下才組內容、重算修改連結。"""
     now = datetime.now(timezone.utc)
+    payload = {
+        "campus_key": visit_request.campus_key,
+        "receipt_id": str(visit_request.id),
+        "closure_date": day.isoformat(),
+        "reason": reason,
+    }
     stmt = (
         pg_insert(OutboxMessage)
         .values(
             id=uuid.uuid4(),
             visit_request_id=visit_request.id,
             kind=PARENT_VISIT_DAY_CLOSED,
-            payload={
-                "campus_key": visit_request.campus_key,
-                "receipt_id": str(visit_request.id),
-                "closure_date": day.isoformat(),
-                "reason": reason,
-            },
+            payload=payload,
             created_at=now,
             next_attempt_at=now,
             status=OutboxStatus.PENDING.value,
             attempts=0,
             dedupe_key=day_closed_dedupe_key(visit_request.id, day),
         )
-        .on_conflict_do_nothing(index_elements=["dedupe_key"])
+        .on_conflict_do_update(
+            index_elements=["dedupe_key"],
+            # created_at 一起換成現在：notifications.service._superseded_by_day_closed_notice 用它判斷哪一封比較新。
+            set_={
+                "payload": payload,
+                "status": OutboxStatus.PENDING.value,
+                "attempts": 0,
+                "error_code": None,
+                "leased_by": None,
+                "leased_until": None,
+                "created_at": now,
+                "next_attempt_at": now,
+                "requeued_at": now,
+            },
+            where=OutboxMessage.status.in_(DAY_CLOSED_RESENDABLE),
+        )
         .returning(OutboxMessage.id)
     )
     return (await db.execute(stmt)).scalar_one_or_none() is not None
