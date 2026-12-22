@@ -368,6 +368,7 @@ async def dataset_items(db: AsyncSession, now: datetime, *, auto_sync: bool) -> 
 async def notification_items(db: AsyncSession) -> list[SystemStatusItem]:
     """寄送與排程發布失敗：列出筆數，不計入要注意（總覽各有一行，S11）；條件和總覽一致（P13）。"""
     failed_outbox = await outbox_admin.count_failed(db, None)
+    retrying = await outbox_admin.count_retrying(db)
     failed_jobs = (
         await db.execute(
             select(func.count())
@@ -377,7 +378,11 @@ async def notification_items(db: AsyncSession) -> list[SystemStatusItem]:
         )
     ).scalar_one()
     return [
-        SystemStatusItem(key="failed_outbox", level="info" if failed_outbox else "ok", detail={"count": failed_outbox}),
+        SystemStatusItem(
+            key="failed_outbox", level="info" if failed_outbox else "ok",
+            # count 是已經放棄的；retrying 還會自動再試。兩種都在「通知」頁的寄送失敗清單裡。
+            detail={"count": failed_outbox - retrying, "retrying": retrying},
+        ),
         SystemStatusItem(key="failed_publish_jobs", level="info" if failed_jobs else "ok", detail={"count": failed_jobs}),
     ]
 

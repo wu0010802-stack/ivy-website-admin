@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import type { NuxtError } from '#app'
+import { FALLBACK_CAMPUSES } from '~/utils/fallback-campuses'
 
 // 全站錯誤頁（2026-09-29 評析：原本掉進 Nuxt 預設的英文 404，沒有品牌也沒有路可走）。
-// 找不到頁面時列出五校電話與入口；內容服務本身掛掉（503 等）時讀不到發布內容，只留回首頁與重新整理。
+// 列出五校電話與入口；內容服務本身掛掉（503 等）讀不到發布內容時，用隨程式發布的校名與電話（2026-12-22），不連到同樣打不開的預約頁。
 // 2026-10-03 404 加立體書校徽（CrestPopup，「這一頁不在書裡」）；503 不放，那時不該讓人覺得在玩。
 const props = defineProps<{ error: NuxtError }>()
 
 const notFound = computed(() => props.error.statusCode === 404)
 const { data } = usePublishedSite()
 const content = computed(() => data.value?.content)
-const campuses = computed(() => content.value?.campuses ?? [])
+const campuses = computed(() => content.value?.campuses?.length ? content.value.campuses : FALLBACK_CAMPUSES)
 
 // 標題結尾跟著全站（seo.ts 的 TITLE_BRAND）：2026-11-11 全站改成「常春藤幼兒園」時這裡寫死品牌名、漏改。
 useHead({
@@ -42,12 +43,13 @@ const reload = () => { window.location.reload() }
           <NuxtLink v-if="notFound" class="error-text-link" to="/visit">預約參觀<svg class="icon" aria-hidden="true"><use href="#i-arrow-right" /></svg></NuxtLink>
           <button v-else class="error-text-link" type="button" @click="reload">重新整理</button>
         </div>
-        <section v-if="campuses.length" class="error-campuses" aria-labelledby="error-campuses-title">
+        <section class="error-campuses" aria-labelledby="error-campuses-title">
           <h2 id="error-campuses-title">五所校園</h2>
           <ul>
             <li v-for="campus in campuses" :key="campus.key">
               <!-- 原本是 span 卻畫成連結的樣子、點不動（2026-10-12）；分校頁 10-03 拿掉了，連到該校的預約頁。 -->
-              <NuxtLink class="error-campus-name" :to="`/visit/${campus.key}`">{{ campus.name }}</NuxtLink>
+              <NuxtLink v-if="content" class="error-campus-name" :to="`/visit/${campus.key}`">{{ campus.name }}</NuxtLink>
+              <span v-else class="error-campus-name is-plain">{{ campus.name }}</span>
               <span class="error-campus-district">{{ campus.district }}</span>
               <a v-if="campus.phone" class="error-campus-phone" :href="`tel:${campus.phone}`"><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg>{{ campus.phone }}</a>
             </li>
@@ -85,6 +87,7 @@ h1 {margin:0;color:var(--green);font:700 clamp(2rem,1.5rem + 2vw,2.75rem)/1.35 v
 .error-campuses li {display:grid;grid-template-columns:minmax(6em,auto) 1fr auto;align-items:center;gap:4px 20px;padding:10px 0;border-bottom:1px solid var(--line)}
 /* justify-self:start：格線第一欄至少 6em，連結原本被撐滿整欄，鍵盤焦點框是校名約兩倍寬的直角方塊（2026-10-13）。 */
 .error-campus-name {display:inline-flex;align-items:center;justify-self:start;min-height:44px;border-radius:4px;color:var(--green);font-weight:700;text-decoration:underline;text-underline-offset:5px}
+.error-campus-name.is-plain {text-decoration:none}
 .error-campus-district {color:var(--muted);font-size:var(--fs-sm)}
 .error-campus-phone {display:inline-flex;align-items:center;gap:8px;min-height:44px;color:var(--text);font-variant-numeric:tabular-nums}
 .error-campus-phone .icon {width:16px;height:16px;color:var(--green)}

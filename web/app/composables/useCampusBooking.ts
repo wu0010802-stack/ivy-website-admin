@@ -44,7 +44,9 @@ export function fetchCampusBooking(campusKey: string): Promise<BookingConfig> {
     // 交給 useAsyncData 的 error 保存失敗狀態；不能把連線失敗偽裝成
     // 園方設定的 paused。呼叫端可提供 refresh，也不沿用失效設定送單。
     const response = await $fetch<PublicBookingConfigResponse>(
-      `/api/website/v1/public/booking-config/${campusKey}`
+      `/api/website/v1/public/booking-config/${campusKey}`,
+      // $fetch 對 GET 的 504 預設會自動再試一次，等待就變兩倍（2026-12-22）；畫面上有重新載入的按鈕。
+      { retry: 0 }
     )
     const config: BookingConfig = {
       mode: response.mode,

@@ -14,6 +14,23 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
 - 後台：<https://www.ivykidschool.com/admin/>
 - Railway 網址：<https://web-production-04caa.up.railway.app/>（部署 smoke 與過渡期使用，robots 全擋；轉址與收尾見 `docs/website-admin/migration-checklist.md`「切換後待辦」）
 
+## 2026-12-22 優化盤點第二批：機器人驗證提示、標題字型重切、兩張首屏照片、Facebook 授權到期提醒（PR #189，main `aed424ec`；已部署）
+
+內容見根目錄 README 同日段落。沒有 migration，不需先備份。
+
+使用者說「把優先級高的先處理掉」，PR 開好後說「幫我併入正式站」。PR 第一次 CI 只有後端第 1 組紅在 pip-audit（Pillow 13.0.0 的新公告 CVE-2026-137940，沒有修正版，和改動無關），使用者同意後放行那一則（2027-03-22 到期），第二次全綠，以 merge commit 合併成 `aed424ec`。main 的 CI 與部署（[run 50969272920](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/50969272920)）：web、admin、後端三組、Deploy 全部成功，從開始到部署完成約 12 分鐘。
+
+- **正式站唯讀檢查**（只發 GET；統計、錯誤回報與第三方請求在瀏覽器裡擋掉，場次用假資料）：
+  - `/release.json` 的 base_commit 是 `aed424ecf0179fe437492a8f41b6c5b473fe4e5a`，snapshot `2d76e40fda8c…`。
+  - 首頁、`/visit/yihua`、`/api/website/v1/health`、`/api/public-site`、`https://admin.ivykidschool.com/admin/login` 都回 200；系統狀態 API 未登入回 401。
+  - 無頭 Chrome 開 8 個頁面（手機 390）加首頁與 `/visit/yihua` 桌機，沒有 JS 錯誤、沒有 4xx／5xx；預約表單、驗證區與月曆都在。
+  - 同一支腳本在部署前後各跑一次，手機整頁捲完的標題字型：`/environment` 310→77 KB、`/about` 223→73 KB、`/privacy` 346→72 KB；`/about`、`/admission` 首屏照片從 1200w 變 800w。
+  - api 啟動後定期工作 `failed_steps=[]`，部署期間沒有 5xx；警告只有既有的門牌、評鑑 ConnectTimeout。粉專同步第一輪後沒有「Facebook 授權：…查不到」的警告。
+- **沒驗證**：
+  - 系統狀態「粉專貼文同步」那一列實際寫的到期日（應為 2027/02/24），要總管理者登入看。
+  - 真的 Turnstile 驗證失敗時的畫面、iOS 實機。
+- **順帶看到、之前就有**：桌機首頁捲到拍立得時，`paperPrints.ts` 的 `baselineIn` 用「永」這個參考字量字身高度，會為了一個字多抓一片約 42 KB 的字型（舊版也是）。換成首屏字型裡已有的字就不用抓，留到下次改官網時一起做。
+
 ## 2026-12-21 優化盤點第一批：首屏關鍵字字型、後端測試分組、vite 重大公告、Actions 釘版測試（PR #187，main `ae6ee789`；已部署）
 
 內容見根目錄 README 同日段落。
@@ -1005,7 +1022,7 @@ migration `c4e7b2a91f63` 只新增六張表（商家檔案每日指標、每月�
 上線後要知道：
 
 - 設好之後，家長確認信、變更／取消信、參觀前 24 小時提醒、停課通知、重設密碼連結都會開始真的寄出；提醒信第一輪會替接下來 24 小時內的參觀補排（見 `docs/website-admin/operations.md`）。之前因為沒設定而略過的信不會補寄。
-- Resend 免費方案有每日與每月寄信上限（以 Resend 定價頁為準）；超過時通知會以 `ResendQuotaError` 失敗並自動重試，後台「通知」頁看得到。
+- Resend 免費方案有每日與每月寄信上限（以 Resend 定價頁為準）；超過時通知會以 `ResendQuotaError` 失敗並自動重試（2026-12-22 起每日額度與寄太快最多試 25 次、約 10 小時，每月額度用完試 5 次就停）；試過 5 次仍沒送出就列進後台「通知」頁的寄送失敗清單，還會再試的標「還在自動重試」。
 - 寄件地址是不收信的位址時，家長直接回信會被退；信的內文已寫「請勿直接回覆」。
 - 還沒在 Resend 驗證網域就設變數：每封信都會被拒（`ResendRejectedError`），不會寄出也不會漏到別處。
 

@@ -114,6 +114,23 @@ async def slot_exists(db: AsyncSession, campus_key: str, slot_date: date, start_
     return found is not None
 
 
+async def slot_campus(db: AsyncSession, slot_id: uuid.UUID) -> str | None:
+    return await db.scalar(select(VisitSlot.campus_key).where(VisitSlot.id == slot_id))
+
+
+async def _open_slot_at(db: AsyncSession, slot: VisitSlot) -> bool:
+    """同校同一天同一個開始時間，有沒有另一場開著。"""
+    found = await db.scalar(
+        select(VisitSlot.id)
+        .where(
+            VisitSlot.campus_key == slot.campus_key, VisitSlot.slot_date == slot.slot_date,
+            VisitSlot.start_time == slot.start_time, VisitSlot.closed.is_(False), VisitSlot.id != slot.id,
+        )
+        .limit(1)
+    )
+    return found is not None
+
+
 async def day_off(db: AsyncSession, campus_key: str, slot_date: date) -> bool:
     """這校這天設了整天休假（2026-12-16）。休假時手動停的場次保留 manual 來源（取消休假才不會被打開），
     所以不能只看單場的關閉來源：加開、恢復開放都要先查這裡，休假還在就不讓這天出現可預約的場次。
@@ -287,6 +304,10 @@ class SlotDayOff(Exception):
     """要恢復開放的場次那天設了整天休假（2026-12-16）。"""
 
 
+class SlotDuplicate(Exception):
+    """要恢復開放的場次，同一個開始時間已經有另一場開著（2026-12-22，#175）。"""
+
+
 async def update_slot(
     db: AsyncSession,
     slot: VisitSlot,
@@ -302,11 +323,16 @@ async def update_slot(
 
     休假前手動停的場次保留 manual 來源，單看來源會以為能恢復；整天休假還在就丟 SlotDayOff，
     調名額不受影響（2026-12-16）。排在版本比對之後：開著舊畫面的人先拿到版本衝突、重新載入。
-    設休假的交易要鎖到這一列才能關它，這裡已鎖住，兩邊同時送出結果仍是關著。"""
+    設休假的交易要鎖到這一列才能關它，這裡已鎖住，兩邊同時送出結果仍是關著。
+
+    改過場次長度後，舊長度的場次（有取消過的預約、刪不掉）會停用留著；手動把它恢復時，同一個開始時間已經有
+    新長度的那場，就丟 SlotDuplicate。判斷和加開（slot_exists）一樣只看開始時間：部分重疊的場次本來就允許手動加開。"""
     if expected_version is not None and slot.version != expected_version:
         raise SlotVersionConflict(slot.version)
     if closed is False and slot.closed and await day_off(db, slot.campus_key, slot.slot_date):
         raise SlotDayOff()
+    if closed is False and slot.closed and await _open_slot_at(db, slot):
+        raise SlotDuplicate()
     if capacity is not None and capacity < slot.capacity:
         booked = await count_booked(db, slot.id)
         if capacity < booked:
