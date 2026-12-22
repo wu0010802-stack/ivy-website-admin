@@ -244,9 +244,15 @@ for (const [id, offset] of [['meals', 40], ['meals', 160], ['care', 160]] as con
     try {
       await page.goto('/environment', { waitUntil: 'domcontentloaded' })
       await expect.poll(windows.intercepted).toBe(true)
-      await page.evaluate(() => document.fonts.ready)
-      await page.evaluate(([key, y]) => window.scrollTo({ top: document.getElementById(key)!.getBoundingClientRect().top + scrollY - y, behavior: 'instant' }), [id, offset] as const)
-      await expect.poll(top).toBeCloseTo(offset, -1)
+      // 捲動後頁首收成膠囊，才開始載膠囊的字型；字型換上時 Safari 會自己把捲動位置挪幾 px（本機 2px，CI 曾差 5px）。
+      // 只捲一次就會一直停在挪過的位置，所以捲完等字型到齊，位置不對就再捲一次，穩定後才開始量。
+      // 查 status 而不等 fonts.ready：模組還扣著時，Safari 的 ready 可能一直不回應。
+      await expect(async () => {
+        await page.evaluate(([key, y]) => window.scrollTo({ top: document.getElementById(key)!.getBoundingClientRect().top + scrollY - y, behavior: 'instant' }), [id, offset] as const)
+        await page.waitForTimeout(300)
+        expect(await page.evaluate(() => document.fonts.status)).toBe('loaded')
+        expect(Math.abs(await top() - offset)).toBeLessThanOrEqual(2)
+      }).toPass({ timeout: 10_000 })
       before = await top()
     } finally {
       windows.release()

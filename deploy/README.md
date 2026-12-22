@@ -14,6 +14,23 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
 - 後台：<https://www.ivykidschool.com/admin/>
 - Railway 網址：<https://web-production-04caa.up.railway.app/>（部署 smoke 與過渡期使用，robots 全擋；轉址與收尾見 `docs/website-admin/migration-checklist.md`「切換後待辦」）
 
+## 2026-12-22 後台開發工具 Vite 8.3.5 → 8.4.4（PR #185，main `967d3d46`；已部署）
+
+修補 GHSA-p4f5-76q4-ffq7（只影響對外開放的 Vite 開發伺服器，正式站不受影響）。只動 `admin/package.json` 與 lockfile，沒有 migration，不需先備份。
+
+PR 原本紅在 `web` 的弱點檢查：那次 CI 跑在 12/17，當時 `web/` 還是舊版 Vite；併入最新 main 後通過。使用者同意後以 merge commit 合併。main 的 CI 與部署在 [run 51010174461](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/51010174461)。
+
+途中有兩次紅燈，都和這次更新無關，各重跑一次後通過：
+
+- PR 端到端：環境頁「捲動模組晚到」（`#care`、手機 Safari）的準備步驟差 5px。
+- main 後端第 2 組：`test_update_group_settings_persists_and_audits` 查兩筆稽核沒有排序就取第一筆，順序不保證；部署因此先被擋下。
+
+兩支測試的原因與修法見根目錄 README 同日「兩支會偶發失敗的測試」。
+
+- **建置比對**：CSS 與檔案清單完全相同，JS 少 11 KB；登入頁 1440、390 截圖沒有差異。
+- **正式站唯讀檢查**（只發 GET，不登入）：`/release.json` 的 base_commit 是 `967d3d4637d10a3f349ccee590e0937b9071ceaf`；後台登入頁正常，137 個 JS 分塊都能載入；官網 9 頁在 1440、390 沒有 JS 錯誤、4xx／5xx 或水平溢出；api 啟動後定期工作 `failed_steps=[]`。
+- **沒驗證**：登入後的後台只在 CI 端到端測過，正式站沒有登入操作。
+
 ## 2026-12-22 環境頁換照：7 處換新，其餘 7 張只調色（PR #195，main `5e5d0ef1`；已部署）
 
 內容見根目錄 README 同日段落，出處與裁法在 DESIGN.md「環境頁換照」。
