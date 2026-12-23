@@ -18,7 +18,7 @@ import { isAdmissionsTab, useAdmissionsFilters, type Semester } from '../admissi
 const RecordsTab = lazyComponent(() => import('../components/admissions/RecordsTab.vue'))
 const RosterTab = lazyComponent(() => import('../components/admissions/roster/RosterTab.vue'))
 const {
-  campus, schoolYear, semester, tab, visitRequestId, month, area, withdraw, openRecordId, visibleCampusKeys, defaultYear, clearTerm,
+  campus, schoolYear, semester, tab, visitRequestId, month, area, withdraw, missing, recent, openRecordId, visibleCampusKeys, defaultYear, clearTerm,
 } = useAdmissionsFilters()
 const availability = useAdmissionsAvailability(campus)
 
@@ -93,6 +93,8 @@ const filterBar = computed(() => ({
           v-model:visitRequestId="visitRequestId"
           v-model:area="area"
           v-model:withdrawCategory="withdraw"
+          v-model:missing="missing"
+          v-model:recent="recent"
           v-model:openRecordId="openRecordId"
           :campus-key="campus"
           :school-year="schoolYear"

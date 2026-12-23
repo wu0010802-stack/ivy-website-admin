@@ -217,4 +217,11 @@ async function handleLogout() {
   .main { padding: 20px 16px 32px; }
 }
 @media (max-width: 360px) { .top { gap: 8px; padding: 0 12px; } .top__heading h1 { font-size: var(--text-lg); } }
+/* 列印（2026-12-23）：只留頁名與內容。「跳到主要內容」平常藏在畫面上方，印出來會壓在每一頁的內容上。 */
+@media print {
+  .shell { display: block; }
+  .skip-link, .side, .top__menu, .top__alerts, .top__tips, .top__site { display: none; }
+  .top { position: static; min-height: 0; padding: 0 0 8px; }
+  .main { padding: 12px 0 0; }
+}
 </style>

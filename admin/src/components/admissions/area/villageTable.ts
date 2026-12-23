@@ -400,6 +400,8 @@ function opportunityHow(data: AreaOpportunity | null): string {
   if (!data?.population.version || opportunityUnavailable(data) || data.baseline?.judged !== true) return ''
   return (
     '參觀率＝參觀人數 ÷ 2–5 歲孩子數；照附近應有＝孩子數 × 本校附近的參觀率。' +
+    // 招生統計預設看所有學年（2026-12-23）：分子是好幾年加起來的，分母是現在的孩子，不說會被當成一年的比率。
+    (data.filters.school_year === null ? '現在看的是所有入學學年，參觀人數是各學年加起來的，參觀率會比只看一年高；要看一年的，在上面選入學學年。' : '') +
     '「少了約 N 位」只標和附近比明顯偏少的里，約有一成機率是誤報。' +
     `${data.population.source_note}，${populationVersionLabel(data.population.version)}。`
   )

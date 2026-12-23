@@ -70,7 +70,9 @@ export function lastContactText(
   reached?: boolean | null,
 ): string {
   if (!at) return '還沒聯絡過'
-  const parts = [shortDay(taipeiToday(new Date(at)))]
+  const day = taipeiToday(new Date(at))
+  // 不是今年的寫年份：「上次聯絡 3/5」看不出是今年還是去年。
+  const parts = [day.slice(0, 4) === taipeiToday().slice(0, 4) ? shortDay(day) : day.replaceAll('-', '/')]
   if (channel) parts.push(channelLabel(channel))
   if (reached !== null && reached !== undefined) parts.push(reached ? '聯絡到了' : '沒聯絡到')
   return parts.join('・')

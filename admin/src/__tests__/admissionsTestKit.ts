@@ -9,7 +9,7 @@ import ElementPlus from 'element-plus'
 import { api } from '../api/client'
 import { UNCLASSIFIED_LABEL, WITHDRAW_REASON_CATEGORIES } from '../admissions/constants'
 import type {
-  AdmissionsArea, AdmissionsJourney, AreaBabycare, AreaBabycareItem, AreaChange, AreaChanges, AreaChildrenHistory, AreaCompare, AreaCompareRow, AreaEnrolled, AreaFeeItems, AreaKindergarten, AreaKindergartens, AreaOpportunity, AreaPeerFeeSchool, AreaPeerFees, AreaPresale, AreaPresaleItem, AreaTrends,
+  AdmissionsArea, AdmissionsJourney, AdmissionsProgress, AdmissionsProgressCampuses, ProgressCampusRow, ProgressTerm, AreaBabycare, AreaBabycareItem, AreaChange, AreaChanges, AreaChildrenHistory, AreaCompare, AreaCompareRow, AreaEnrolled, AreaFeeItems, AreaKindergarten, AreaKindergartens, AreaOpportunity, AreaPeerFeeSchool, AreaPeerFees, AreaPresale, AreaPresaleItem, AreaTrends,
   EnrolledPreview, HistoryPreview, ImportStatus, Potential, PotentialClosureSource, PotentialEstimate, PotentialPresaleSource, PotentialShareYear, PotentialVillageSource, UserOut,
   VillageBoundaries,
 } from '../api/types'
@@ -75,11 +75,69 @@ async function respond(routes: Routes, path: string, body: unknown, fallback: un
 }
 
 const OPTIONS_PATH = '/admin/admissions/options'
+const PROGRESS_PATH = '/admin/admissions/progress'
+
+const noCounts = { visits: 0, deposits: 0, enrolled: 0, withdrawn: 0, open: 0, dropped: 0, passed: 0 }
+/** 招生進度的一個入學學期；沒給的計數是 0，四個年級照列。 */
+export const progressTerm = (changes: Partial<ProgressTerm> = {}): ProgressTerm => ({
+  ...noCounts, school_year: 116, semester: 1, starts_on: '2027-08-01', ended: false, seats: null,
+  grades: ['幼幼班', '小班', '中班', '大班'].map((grade) => ({ ...noCounts, grade })), ...changes,
+})
+/** 招生進度（GET /progress）：義華、近 30 天有參觀、有在用編班表。 */
+export const progressData = (changes: Partial<AdmissionsProgress> = {}): AdmissionsProgress => ({
+  as_of: '2026-12-23T04:00:00Z', campus_key: 'yihua', visits: 60,
+  recent: {
+    days: 30, date_from: '2026-11-24', date_to: '2026-12-23', comparable: true,
+    visits: { current: 23, previous: 18 }, deposits: { current: 12, previous: 5 }, enrollments: { current: 2, previous: 4 }, withdrawals: { current: 1, previous: 0 },
+    deposits_without_date: 0, enrollments_without_date: 0,
+  },
+  months: [
+    { month: '115.11', ...noCounts, visits: 20, deposits: 8, enrolled: 3, withdrawn: 2, open: 6, dropped: 3, passed: 1, happened: { deposits: 5, enrollments: 3, withdrawals: 0 }, early: { deposits: 6, visits: 19 } },
+    { month: '115.12', ...noCounts, visits: 16, deposits: 7, enrolled: 0, open: 9, happened: { deposits: 10, enrollments: 2, withdrawals: 1 }, early: null },
+  ],
+  early_days: 30,
+  terms: [
+    progressTerm({ school_year: 114, semester: 2, starts_on: '2026-02-01', ended: true, visits: 30, deposits: 20, enrolled: 18, passed: 10 }),
+    progressTerm({ school_year: 115, semester: 1, starts_on: '2026-08-01', visits: 12, deposits: 6, enrolled: 5, open: 2, dropped: 4 }),
+    progressTerm({
+      visits: 18, deposits: 9, open: 7, dropped: 2,
+      grades: [
+        { ...noCounts, grade: '幼幼班', visits: 10, deposits: 6, open: 4 }, { ...noCounts, grade: '小班', visits: 6, deposits: 2, open: 2, dropped: 2 },
+        { ...noCounts, grade: '中班', visits: 1, deposits: 1 }, { ...noCounts, grade: '大班' }, { ...noCounts, grade: '未滿 2 歲', visits: 1, open: 1 },
+      ],
+      seats: {
+        estimate: 144, target: 200, gap: -56, next_tier: 'base', next_tier_short: 46,
+        grades: [
+          { grade: '幼幼班', estimate: 6, target: 32, gap: -26 }, { grade: '小班', estimate: 32, target: 56, gap: -24 },
+          { grade: '中班', estimate: 53, target: 53, gap: 0 }, { grade: '大班', estimate: 53, target: 50, gap: 3 },
+        ],
+      },
+    }),
+  ],
+  main_term: { school_year: 116, semester: 1 },
+  last_year: null,
+  contact: { total: 0, due: 0, due_since: null, never: 0, never_since: null },
+  unmarked: 0, roster_stale: 0,
+  missing: { term: 0, grade: 0, category: 0, guide: 0, reason: 0, enroll: 0, follow_up: 0, withdraw_reason: 0 },
+  channels: { days: 90, visits: 50, rows: [{ channel: '網路上看到', visits: 20, deposits: 8 }, { channel: '親友介紹', visits: 15, deposits: 5 }, { channel: '未填寫', visits: 20, deposits: 3 }] },
+  ...changes,
+})
+export const progressCampusRow = (campus_key: string, changes: Partial<ProgressCampusRow> = {}): ProgressCampusRow => ({
+  campus_key, visits: { current: 0, previous: 0 }, deposits: { current: 0, previous: 0 }, comparable: true, intake: { ...noCounts }, seats: null, contact: 0, unmarked: 0, ...changes,
+})
+export const progressCampuses = (rows: ProgressCampusRow[] = [progressCampusRow('yihua'), progressCampusRow('minghua')]): AdmissionsProgressCampuses => ({
+  as_of: '2026-12-23T04:00:00Z', days: 30, term: { school_year: 116, semester: 1 }, rows,
+})
 
 /** GET：值可以是資料，或 `(path) => 資料`（丟例外就是 API 失敗）。對不上的路徑回空陣列。 */
 export function mockGet(routes: Routes) {
   // 招生頁靠 options 判定功能開關：呼叫者沒給就預設開啟；給了（含丟錯的函式）用呼叫者的。
-  const merged = pick(routes, OPTIONS_PATH).found ? routes : { ...routes, [OPTIONS_PATH]: options() }
+  // 招生統計打開的第一頁是招生進度：沒給就用預設的那一份。
+  const merged = {
+    ...(pick(routes, OPTIONS_PATH).found ? {} : { [OPTIONS_PATH]: options() }),
+    ...(pick(routes, PROGRESS_PATH).found ? {} : { [PROGRESS_PATH]: progressData(), [`${PROGRESS_PATH}/campuses`]: progressCampuses() }),
+    ...routes,
+  }
   return vi.spyOn(api, 'get').mockImplementation((async (path: string) => respond(merged, path, undefined, [])) as never)
 }
 export function mockPost(routes: Routes = {}) {

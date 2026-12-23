@@ -2,8 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
 import CompareTable from '../components/admissions/CompareTable.vue'
 import StatsTab from '../components/admissions/StatsTab.vue'
+// 靜態匯入讓 lazyComponent 的動態 import 直接命中快取。
+import '../components/admissions/stats/ComparePane.vue'
 import type { AdmissionsCompare, AdmissionsCompareRow, AdmissionsStats } from '../api/types'
-import { areaCompare, button, cleanup, deferred, emptyWithdrawReasons, mockGet, mountWith, openStatsSub, pathsTo } from './admissionsTestKit'
+import { areaCompare, button, cleanup, deferred, emptyWithdrawReasons, mockGet, mountWith, openStatsSub, pathsTo, progressCampusRow, progressCampuses } from './admissionsTestKit'
 
 vi.mock('../utils/csv', async (importOriginal) => ({ ...(await importOriginal<typeof import('../utils/csv')>()), downloadCsv: vi.fn() }))
 import { downloadCsv } from '../utils/csv'
@@ -19,9 +21,10 @@ const NO_RATE = rate(null, 0, 0)
 
 function row(campusKey: string, changes: Partial<AdmissionsCompareRow> = {}): AdmissionsCompareRow {
   return {
-    campus_key: campusKey, visit: 0, deposit: 0, enrolled: 0, transfer_term: 0, effective_deposit: 0, pending_deposit: 0,
+    campus_key: campusKey, visit: 0, deposit: 0, enrolled: 0, transfer_term: 0, effective_deposit: 0, effective_enrolled: 0, pending_deposit: 0,
     visit_to_deposit_rate: NO_RATE, visit_to_deposit_range: null, visit_to_enrolled_rate: NO_RATE, deposit_to_enrolled_rate: NO_RATE,
-    effective_to_enrolled_rate: NO_RATE, target_seats: null, remaining_seats: null, grades_with_target: 0, ...changes,
+    effective_to_enrolled_rate: NO_RATE, target_seats: null, remaining_seats: null, grades_with_target: 0,
+    matured: { days: 60, deposit_rate: NO_RATE, enrolled_rate: NO_RATE }, ...changes,
   }
 }
 
@@ -44,7 +47,7 @@ const CHONGDE = row('chongde', {
 })
 const RENWU = row('renwu')
 
-const compare = (rows: AdmissionsCompareRow[], schoolYear = 115, semester: number | null = 1): AdmissionsCompare => ({
+const compare = (rows: AdmissionsCompareRow[], schoolYear: number | null = 115, semester: number | null = 1): AdmissionsCompare => ({
   as_of: '2026-10-01T04:00:00Z', school_year: schoolYear, semester, seat_semester: semester ?? 1, rows,
 })
 
@@ -58,7 +61,7 @@ const statsProps = (changes: Record<string, unknown> = {}) => ({ campusKey: 'yih
 // 統計本身不是這支測試的重點：一筆訪視的最小資料，讓子分頁出現。
 function quietStats(): AdmissionsStats {
   const snap = {
-    visit: 1, deposit: 0, enrolled: 0, transfer_term: 0, pending_deposit: 0, effective_deposit: 0,
+    visit: 1, deposit: 0, enrolled: 0, transfer_term: 0, pending_deposit: 0, effective_deposit: 0, effective_enrolled: 0,
     visit_to_deposit_rate: 0, visit_to_enrolled_rate: 0, deposit_to_enrolled_rate: null, effective_to_enrolled_rate: null,
   }
   const diff = { current: 1, previous: 0, delta: 1 }
@@ -76,12 +79,13 @@ function quietStats(): AdmissionsStats {
       deposit_to_enrolled_rate: rateDiff, effective_to_enrolled_rate: rateDiff,
     },
     alerts: [], top_action_queue: [], monthly: [{ month: '115.09', ...snap }], by_year: [{ year: '115', ...snap }],
-    by_grade: [], month_grade: {}, by_source: [], top_source_names: [], by_tour_guide: [],
+    by_grade: [], month_grade: {}, month_grade_rows: [], deposits_without_date: 0, enrollments_without_date: 0, without_term: 0,
+    by_source: [], by_channel: [], by_source_category: [], top_source_names: [], by_tour_guide: [],
     tour_guide_source_cross: { tour_guides: [], sources: [] }, no_deposit_reasons: [], no_deposit_total: 0,
     no_deposit_priority: { high: 0, medium: 0, low: 0, other: 0 },
     no_deposit_summary: { high_potential_count: 0, overdue_followup_count: 0, cold_count: 0, high_potential_backlog_count: 0 },
     withdraw_reasons: emptyWithdrawReasons(), withdraw_total: 0,
-    deposit_timing: { status: 'insufficient', visits: 1, deposited: 0, missing_time: 0, min_events: 10, checkpoints: [], half_by_day: null },
+    deposit_timing: { status: 'insufficient', visits: 1, deposited: 0, missing_time: 0, backfilled: 0, min_events: 10, checkpoints: [], half_by_day: null },
     deposit_pace: { evaluable: false, reason: 'insufficient_baseline', month: '115.09', visits: 1, expected: null, observed: 0, slow: false },
   }
 }
@@ -90,7 +94,7 @@ const openCompare = (wrapper: VueWrapper) => openStatsSub(wrapper, '五校比較
 
 describe('五校比較表（規格 9.3）', () => {
   it('每校一列：招生案件數、比率寫分子分母；不顯示計畫名額與名額剩餘（名額規劃已拿掉）', async () => {
-    const { wrapper } = await mountWith(CompareTable, { props: { rows: [YIHUA, MINGHUA, CHONGDE, RENWU], schoolYear: 115, semester: 1 } })
+    const { wrapper } = await mountWith(CompareTable, { props: { rows: [YIHUA, MINGHUA, CHONGDE, RENWU], term: '115 上學期' } })
 
     expect(wrapper.get('.stats-block__title').text()).toBe('五校比較（115 上學期）')
     expect(wrapper.text()).toContain('數字是招生案件數')
@@ -111,7 +115,7 @@ describe('五校比較表（規格 9.3）', () => {
   // 1280 螢幕側欄之外只剩 962px，十一欄的自然寬度約 980px：表框內會多出 16–21px 的橫捲。收緊內距的樣式（CompareTable.vue 的 .compare-table :deep）
   // 靠這個 class 掛上，jsdom 量不到版面，至少守住 class 沒被拿掉；實際寬度要在瀏覽器量（1280 寬、框內不出現橫向捲軸）。
   it('根元素帶 compare-table，表格內距樣式才套得到', async () => {
-    const { wrapper } = await mountWith(CompareTable, { props: { rows: [YIHUA], schoolYear: 115, semester: 1 } })
+    const { wrapper } = await mountWith(CompareTable, { props: { rows: [YIHUA], term: '115 上學期' } })
     expect(wrapper.get('.stats-block').classes()).toContain('compare-table')
   })
 })
@@ -137,8 +141,6 @@ describe('統計分頁的「五校比較」子分頁', () => {
     expect(tabTexts(wrapper)).toEqual(['五校比較', '廣告成效'])
     expect(pathsTo(get, '/admin/admissions/compare')).toEqual(['/admin/admissions/compare?school_year=115&semester=1'])
     expect(bodyRows(pane.get('.compare-table')).map((tr) => tr[0])).toEqual(['義華', '明華', '崇德', '仁武'])
-    // 選了學年：學年學期寫在標題，不另加說明。
-    expect(pane.find('.compare-note').exists()).toBe(false)
   })
 
   it('頁首整學年：請求不帶 semester，標題寫整學年', async () => {
@@ -147,8 +149,7 @@ describe('統計分頁的「五校比較」子分頁', () => {
 
     const pane = await openCompare(wrapper)
     expect(pathsTo(get, '/admin/admissions/compare').at(-1)).toBe('/admin/admissions/compare?school_year=115')
-    expect(pane.get('.stats-block__title').text()).toBe('五校比較（115 學年）')
-    expect(pane.find('.compare-note').exists()).toBe(false)
+    expect(pane.get('.compare-table .stats-block__title').text()).toBe('五校比較（115 學年）')
   })
 
   it('頁首選下學期：請求帶 semester=2，標題寫下學期', async () => {
@@ -157,33 +158,30 @@ describe('統計分頁的「五校比較」子分頁', () => {
 
     const pane = await openCompare(wrapper)
     expect(pathsTo(get, '/admin/admissions/compare').at(-1)).toBe('/admin/admissions/compare?school_year=115&semester=2')
-    expect(pane.get('.stats-block__title').text()).toBe('五校比較（115 下學期）')
+    expect(pane.get('.compare-table .stats-block__title').text()).toBe('五校比較（115 下學期）')
   })
 
-  it('頁首沒選學年學期：沒選學年用目前學年（台北日期）並寫明、沒選學期件數算整學年', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(new Date('2026-10-01T09:00:00+08:00'))
-    const get = mockGet({ '/admin/admissions/stats': quietStats(), '/admin/admissions/area/compare': areaCompare(), '/admin/admissions/compare': compare([YIHUA], 115, null) })
+  it('頁首沒選學年學期：算所有入學學年，請求不帶學年（2026-12-23 前會退回目前學年）；之後選了學年就重讀', async () => {
+    const get = mockGet({ '/admin/admissions/stats': quietStats(), '/admin/admissions/area/compare': areaCompare(), '/admin/admissions/compare': (path: string) => compare([YIHUA], path.includes('school_year=116') ? 116 : null, null) })
     const { wrapper } = await mountWith(StatsTab, { props: statsProps({ schoolYear: null, semester: null }) })
 
     const pane = await openCompare(wrapper)
-    expect(pathsTo(get, '/admin/admissions/compare').at(-1)).toBe('/admin/admissions/compare?school_year=115')
-    expect(pane.get('.compare-note').text()).toBe('頁首沒選學年，用目前的 115 學年。')
+    expect(pathsTo(get, '/admin/admissions/compare').at(-1)).toBe('/admin/admissions/compare')
+    expect(pane.get('.compare-table .stats-block__title').text()).toBe('五校比較（所有入學學年）')
 
     await wrapper.setProps({ schoolYear: 116 })
     await flushPromises()
     expect(pathsTo(get, '/admin/admissions/compare').at(-1)).toBe('/admin/admissions/compare?school_year=116')
+    expect(pane.get('.compare-table .stats-block__title').text()).toBe('五校比較（116 學年）')
   })
 
-  it('下學期期間只選了今年：沒選學期不帶 semester（件數整學年）', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(new Date('2027-02-10T09:00:00+08:00'))
-    const get = mockGet({ '/admin/admissions/stats': quietStats(), '/admin/admissions/area/compare': areaCompare(), '/admin/admissions/compare': compare([YIHUA], 115, null) })
-    const { wrapper } = await mountWith(StatsTab, { props: statsProps({ schoolYear: 115, semester: null }) })
+  it('沒選學年只選了下學期：請求只帶 semester，標題寫所有學年的下學期', async () => {
+    const get = mockGet({ '/admin/admissions/stats': quietStats(), '/admin/admissions/area/compare': areaCompare(), '/admin/admissions/compare': compare([YIHUA], null, 2) })
+    const { wrapper } = await mountWith(StatsTab, { props: statsProps({ schoolYear: null, semester: 2 }) })
 
     const pane = await openCompare(wrapper)
-    expect(pathsTo(get, '/admin/admissions/compare').at(-1)).toBe('/admin/admissions/compare?school_year=115')
-    expect(pane.get('.stats-block__title').text()).toBe('五校比較（115 學年）')
+    expect(pathsTo(get, '/admin/admissions/compare').at(-1)).toBe('/admin/admissions/compare?semester=2')
+    expect(pane.get('.compare-table .stats-block__title').text()).toBe('五校比較（所有學年的下學期）')
   })
 
   it('在五校比較時換學期：重讀，舊學期的回應晚到也不會蓋掉', async () => {
@@ -205,7 +203,7 @@ describe('統計分頁的「五校比較」子分頁', () => {
     await flushPromises()
 
     const pane = wrapper.get('#stats-pane-compare')
-    expect(pane.get('.stats-block__title').text()).toBe('五校比較（115 下學期）')
+    expect(pane.get('.compare-table .stats-block__title').text()).toBe('五校比較（115 下學期）')
     expect(bodyRows(pane.get('.compare-table'))[0]![1]).toBe('7')
   })
 
@@ -216,7 +214,7 @@ describe('統計分頁的「五校比較」子分頁', () => {
     const { wrapper } = await mountWith(StatsTab, { props: statsProps({ semester: null }) })
     const pane = await openCompare(wrapper)
 
-    await pane.get('[data-test="stats-csv"]').trigger('click')
+    await pane.get('.compare-table [data-test="stats-csv"]').trigger('click')
     const [filename, csv] = vi.mocked(downloadCsv).mock.calls.at(-1)!
     expect(filename).toBe('招生統計-五校比較-115 學年-2026-10-01.csv')
     const lines = csv.split('\r\n')
@@ -243,12 +241,60 @@ describe('統計分頁的「五校比較」子分頁', () => {
     const { wrapper } = await mountWith(StatsTab, { props: statsProps() })
     const pane = await openCompare(wrapper)
 
-    expect(pane.get('.el-alert').text()).toContain('無法讀取五校比較，請重新載入。')
+    // 只有這張表讀不到：各校招生進度與周邊環境照常。
+    expect(pane.get('.load-failure').text()).toContain('讀不到五校比較。')
+    expect(pane.find('[data-test="campus-progress"]').exists()).toBe(true)
+    expect(pane.find('.area-compare').exists()).toBe(true)
     fail = false
-    await button(pane, '重新載入')!.trigger('click')
+    await button(pane.get('.load-failure'), '重新載入')!.trigger('click')
     await flushPromises()
     expect(pathsTo(get, '/admin/admissions/compare')).toHaveLength(2)
-    expect(bodyRows(wrapper.get('#stats-pane-compare'))[0]![0]).toBe('義華')
+    expect(pane.find('.load-failure').exists()).toBe(false)
+    expect(bodyRows(pane.get('.compare-table'))[0]![0]).toBe('義華')
+  })
+
+  it('招生統計（單校）讀不到：五校比較照樣讀得到', async () => {
+    mockGet({ '/admin/admissions/stats': () => { throw new Error('network') }, '/admin/admissions/area/compare': areaCompare(), '/admin/admissions/compare': compare([YIHUA]) })
+    const { wrapper } = await mountWith(StatsTab, { props: statsProps({ sub: 'compare' }) })
+    expect(bodyRows(wrapper.get('.compare-table'))[0]![0]).toBe('義華')
+    expect(wrapper.find('.load-failure').exists()).toBe(false)
+  })
+})
+
+describe('五校比較：各校招生進度與「同樣給 60 天」（2026-12-23）', () => {
+  const matured = (visits: number, deposits: number, enrolled: number) => ({
+    days: 60, deposit_rate: rate(visits ? Math.round((deposits / visits) * 1000) / 10 : null, deposits, visits), enrolled_rate: rate(visits ? Math.round((enrolled / visits) * 1000) / 10 : null, enrolled, visits),
+  })
+
+  it('最上面是各校招生進度：離目標、該聯絡、該標註冊；校名在這裡不是連結（周邊環境那張才是）', async () => {
+    mockGet({
+      '/admin/admissions/stats': quietStats(), '/admin/admissions/area/compare': areaCompare(), '/admin/admissions/compare': compare([YIHUA, MINGHUA]),
+      '/admin/admissions/progress/campuses': progressCampuses([
+        progressCampusRow('yihua', { visits: { current: 23, previous: 18 }, contact: 7, seats: { estimate: 144, target: 200, gap: -56, grades: [], next_tier: 'base', next_tier_short: 46 } }),
+        progressCampusRow('minghua'),
+      ]),
+    })
+    const { wrapper } = await mountWith(StatsTab, { props: statsProps() })
+    const pane = await openCompare(wrapper)
+    const table = pane.get('[data-test="campus-progress"]')
+    expect(pane.get('.campuses__head h3').text()).toBe('各校招生進度')
+    expect(bodyRows(table).map((tr) => tr[0])).toEqual(['義華', '明華'])
+    expect(table.text()).toContain('還差 56')
+    // 四張表由上到下：招生進度 → 同樣 60 天 → 件數與比率 → 周邊環境。
+    const order = ['[data-test="campus-progress"]', '[data-test="matured"]', '.compare-table', '.area-compare'].map((selector) => pane.get(selector).element)
+    for (let i = 1; i < order.length; i += 1) expect(order[i - 1]!.compareDocumentPosition(order[i]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('同樣給 60 天：不到 20 位的學校寫「先不比」，不畫比率', async () => {
+    mockGet({
+      '/admin/admissions/stats': quietStats(), '/admin/admissions/area/compare': areaCompare(),
+      '/admin/admissions/compare': compare([row('yihua', { visit: 40, matured: matured(30, 12, 6) }), row('minghua', { visit: 9, matured: matured(8, 8, 8) })]),
+    })
+    const { wrapper } = await mountWith(StatsTab, { props: statsProps() })
+    const pane = (await openCompare(wrapper)).get('[data-test="matured"]')
+    expect(pane.get('h3').text()).toBe('同樣給 60 天，各校有多少家長預繳、註冊（115 上學期）')
+    expect(headers(pane)).toEqual(['校區', '參觀滿 60 天', '60 天內預繳', '60 天內註冊'])
+    expect(bodyRows(pane)).toEqual([['義華', '30 位', '40.0%12／30', '20.0%6／30'], ['明華', '8 位', '還不到 20 位，先不比']])
   })
 })
 
@@ -276,7 +322,7 @@ describe('五校比較：五校都沒有訪視', () => {
 
 describe('五校比較的「周邊環境」表（2026-11-16）', () => {
   const AREA_COMPARE = '/admin/admissions/area/compare'
-  const radiusInputs = (pane: Dom) => pane.get('.area-compare [aria-label="範圍"]').findAll('input.el-radio-button__original-radio')
+  const radiusInputs = (pane: Dom) => pane.get('[aria-label="範圍"]').findAll('input.el-radio-button__original-radio')
   const areaRows = (pane: Dom) => bodyRows(pane.get('.area-compare'))
 
   it('切到五校比較才讀（預設 3 公里），招生件數表下面多一張周邊環境表，不用學年學期', async () => {
@@ -290,7 +336,7 @@ describe('五校比較的「周邊環境」表（2026-11-16）', () => {
     expect(areaRows(pane)).toHaveLength(5)
     expect(areaRows(pane).map((tr) => tr[0]!.slice(0, 2))).toEqual(['義華', '明華', '崇德', '國際', '仁武'])
     expect(areaRows(pane)[3]![0]).toBe('國際（讀取失敗）')
-    expect(pane.get('.area-compare').text()).toContain('人口為最新月份；收費為 3 歲、和私立一般園所比；幼兒園家數不含常春藤各校。')
+    expect(pane.text()).toContain('人口為最新月份；收費為 3 歲、和私立一般園所比；幼兒園家數不含常春藤各校。')
   })
 
   it('切 1 公里重讀；晚到的舊回應丟掉', async () => {
@@ -320,10 +366,11 @@ describe('五校比較的「周邊環境」表（2026-11-16）', () => {
     const { wrapper } = await mountWith(StatsTab, { props: statsProps() })
     const pane = await openCompare(wrapper)
     expect(bodyRows(pane.get('.compare-table')).map((tr) => tr[0])).toEqual(['義華', '明華'])
-    expect(pane.get('.area-compare').text()).toContain('無法讀取周邊環境')
+    expect(pane.find('.area-compare table').exists()).toBe(false)
+    expect(pane.get('.area-compare .load-failure').text()).toContain('讀不到周邊環境。')
     get.mockClear()
     mockGet({ '/admin/admissions/stats': quietStats(), '/admin/admissions/compare': compare([YIHUA]), [AREA_COMPARE]: areaCompare() })
-    await button(pane.get('.area-compare'), '重新載入')!.trigger('click')
+    await button(pane.get('.load-failure'), '重新載入')!.trigger('click')
     await flushPromises()
     expect(areaRows(pane)).toHaveLength(5)
   })

@@ -48,9 +48,13 @@ export function rateCsvCell(value: number | null | undefined, label?: string): s
   return value === null || value === undefined ? '' : (label ?? formatRate(value))
 }
 
-/** 前端自己算的比率，只給後端沒有提供的組合（接待人員 × 年級的格子）；後端已有的比率一律直接讀，不要重算。一位小數、分母 0 為 null。 */
+/** 前端自己算的比率，只給後端沒有提供的組合（接待人員 × 年級的格子、各月各年級的合計）；後端已有的比率一律直接讀，不要重算。
+ *  一位小數、分母 0 為 null。剛好在中間的（9/16＝56.25%）和後端一樣取偶數（56.2），同一個比率在兩張表上才不會差 0.1。 */
 export function ratio(num: number, den: number): number | null {
-  return den ? Math.round((num / den) * 1000) / 10 : null
+  if (!den) return null
+  const tenths = (num / den) * 1000
+  const rounded = Math.round(tenths)
+  return (tenths % 1 === 0.5 && rounded % 2 ? rounded - 1 : rounded) / 10
 }
 
 /** 月比的百分點，寫「個百分點」和後端警示一致（園務寫「pt」，白話化不影響數值）。 */
@@ -100,9 +104,10 @@ export function priorityLabel(priority: string | null | undefined): string {
   return (priority && PRIORITY_LABELS[priority]) || NO_VALUE
 }
 
-/** 年級欄：四個年級固定順序在前，後端回來的其他標籤（「未填寫」）有出現才加；「合計」另外處理。 */
+/** 年級欄：四個年級固定順序在前，後端回來的其他標籤（「未滿 2 歲」「未填寫」）有出現才加，沒填的最後；「合計」另外處理。 */
 export function gradeColumns(labels: Iterable<string>): string[] {
   const fixed: readonly string[] = GRADES
-  const extra = [...new Set(labels)].filter((label) => !fixed.includes(label) && label !== '合計').sort()
+  const extra = [...new Set(labels)].filter((label) => !fixed.includes(label) && label !== '合計')
+    .sort((a, b) => Number(a === '未填寫') - Number(b === '未填寫') || a.localeCompare(b))
   return [...fixed, ...extra]
 }

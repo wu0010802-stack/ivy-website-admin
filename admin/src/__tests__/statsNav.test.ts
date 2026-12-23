@@ -8,7 +8,7 @@ describe('統計導覽（statsNav）', () => {
       ['funnel', '招生轉換'], ['booking', '參觀預約'], ['market', '區域與市場'], ['cross', '五校與廣告'],
     ])
     expect(STATS_GROUPS.map((group) => group.subs)).toEqual([
-      ['overview', 'class', 'source', 'staff', 'nodeposit'], ['booking', 'journey'], ['area', 'potential'], ['compare', 'ads'],
+      ['progress', 'overview', 'class', 'source', 'staff', 'nodeposit'], ['booking', 'journey'], ['area', 'potential'], ['compare', 'ads'],
     ])
   })
 
@@ -29,10 +29,14 @@ describe('統計導覽（statsNav）', () => {
     expect(STATS_SUB_LABELS.booking).toBe('預約成效')
     expect(STATS_GROUPS.map((group) => group.label)).not.toContain(STATS_SUB_LABELS.booking)
     expect(STATS_SUB_LABELS.imports).toBe('資料匯入')
+    // 2026-12-23：打開的第一頁是招生進度；原本的「總覽」改叫「每月統計」，sub 仍是 overview（舊連結照用）。
+    expect(STATS_SUB_LABELS.progress).toBe('招生進度')
+    expect(STATS_SUB_LABELS.overview).toBe('每月統計')
   })
 
   it('conditionsOf：每個分頁用得到的頁首條件（校區、入學學年學期）', () => {
     const expected: Record<string, { campus: boolean; term: boolean }> = {
+      progress: { campus: true, term: false },
       overview: { campus: true, term: true },
       class: { campus: true, term: true },
       source: { campus: true, term: true },

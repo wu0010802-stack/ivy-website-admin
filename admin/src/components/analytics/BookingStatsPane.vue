@@ -6,6 +6,7 @@ import { SELF_BOOKING_SINCE } from '../../api/analytics'
 import { MANUAL_VISIT_SOURCES, campusLabel, formatShortDateTime } from '../../api/labels'
 import { cancelReasonLabel, ctaEntryLabel, funnelReferralLabel, funnelSourceLabel } from '../../api/analyticsLabels'
 import { taipeiToday } from '../../admissions/academic'
+import { DEFAULT_BOOKING_FILTER, type BookingFilter, type BookingPeriod } from '../../admissions/bookingFilter'
 import { useRequestSequence } from '../../composables/useRequestSequence'
 import { useNarrowScreen } from '../../composables/useNarrowScreen'
 import AnalyticsExplainer from './AnalyticsExplainer.vue'
@@ -23,9 +24,10 @@ import { PANE_META } from './metaContext'
 // 成效統計只留官網瀏覽與速度（SiteTrafficPanel）。
 const props = defineProps<{ campusKey: string; campusKeys: readonly string[] }>()
 
-type Period = 'all' | '30' | '90' | 'year' | 'custom'
+// 期間由頁面放在網址（2026-12-23，bookingFilter.ts）；單獨掛載時用自己的值。
+const filter = defineModel<BookingFilter>('filter', { default: () => ({ ...DEFAULT_BOOKING_FILTER }) })
 type Dimension = 'source' | 'referral'
-const PERIOD_OPTIONS: { value: Period; label: string }[] = [
+const PERIOD_OPTIONS: { value: BookingPeriod; label: string }[] = [
   { value: 'all', label: '開站至今' },
   { value: '30', label: '近 30 天' },
   { value: '90', label: '近 90 天' },
@@ -35,8 +37,12 @@ const PERIOD_OPTIONS: { value: Period; label: string }[] = [
 
 const campusKey = toRef(props, 'campusKey')
 const visibleCampusKeys = toRef(props, 'campusKeys')
-const period = ref<Period>('all')
-const customRange = ref<[string, string] | null>(null)
+const period = computed<BookingPeriod>({ get: () => filter.value.period, set: (value) => { filter.value = { ...filter.value, period: value } } })
+type DayRange = [string, string] | null
+const customRange = computed({
+  get: (): DayRange => (filter.value.from && filter.value.to ? [filter.value.from, filter.value.to] : null),
+  set: (value: DayRange) => { filter.value = { period: 'custom', from: value?.[0] ?? '', to: value?.[1] ?? '' } },
+})
 const dimension = ref<Dimension>('source')
 const funnel = ref<AnalyticsFunnelOut | null>(null)
 const loading = ref(false)
@@ -315,7 +321,7 @@ function exportEntries() {
       />
 
       <section class="panel booking-grid__side funnel-panel" :class="{ 'is-updating': updating }" :aria-busy="loading" aria-labelledby="funnel-title">
-        <div class="panel__head"><h2 id="funnel-title">預約流程<span class="analytics__period num">{{ periodLabel }}</span></h2></div>
+        <div class="panel__head"><h2 id="funnel-title">預約流程<span class="booking-stats__sub">{{ periodTitle }}發生的次數</span></h2></div>
         <div class="panel__body funnel__body">
           <el-alert v-if="error" type="error" :closable="false" show-icon :title="error"><el-button @click="load">重新載入</el-button></el-alert>
           <el-skeleton v-else-if="loading && !funnel" animated :rows="4" aria-label="正在讀取統計" />
@@ -434,6 +440,13 @@ function exportEntries() {
 </template>
 
 <style scoped>
+.booking-stats__sub {
+  margin-left: 10px;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
 /* 期間與重新整理：校區在招生入學的頁首選。 */
 .booking-stats__controls {
   display: flex;
@@ -461,6 +474,8 @@ function exportEntries() {
   display: flex;
   flex-wrap: wrap;
   gap: 2px 12px;
+  /* 更新時間讀好才有字：先留一行，下面的卡不會往下推。 */
+  min-height: 1.55em;
   margin: 0 0 12px;
   color: var(--ink-3);
   font-size: var(--text-sm);
@@ -552,13 +567,6 @@ function exportEntries() {
 .analytics__record dd {
   margin: 0;
   font-weight: 600;
-}
-
-.analytics__period {
-  margin-left: 10px;
-  font-size: var(--text-sm);
-  font-weight: 400;
-  color: var(--ink-3);
 }
 
 .analytics__range :deep(.el-date-editor) {

@@ -52,7 +52,12 @@ describe('followUp 的時間與文字', () => {
 
   it('最近聯絡與負責人的寫法', () => {
     expect(lastContactText(null)).toBe('還沒聯絡過')
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(now)
     expect(lastContactText('2026-10-05T02:00:00Z', 'phone', false)).toBe('10/05・電話・沒聯絡到')
+    // 不是今年的寫年份：只寫 3/5 看不出是今年還是去年。
+    expect(lastContactText('2025-03-05T02:00:00Z', 'phone', true)).toBe('2025/03/05・電話・聯絡到了')
+    vi.useRealTimers()
     const staff = [{ id: 'u1', display_name: '林老師', email: 'lin@example.invalid' }]
     expect(ownerLabel('u1', staff)).toBe('林老師')
     expect(ownerLabel(null, staff)).toBe('未指派')
@@ -185,6 +190,9 @@ describe('記錄聯絡對話框（7.2）', () => {
   })
 
   it('抬頭下一行寫上次聯絡與內容；讀不到或沒有紀錄就不顯示', async () => {
+    // 不是今年的會寫年份：固定在紀錄的那一年。
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-10-05T10:00:00+08:00'))
     mockGet({
       '/admin/admissions/records/v-1/contact-logs': [
         { id: 'l0', contacted_at: '2026-09-20T02:00:00Z', channel: 'line', reached: false, note: '舊的', next_follow_up_at: null },

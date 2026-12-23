@@ -1,0 +1,129 @@
+/* 列印招生統計（2026-12-23）：主管開會會印，園方每半年也要各月各年級那張表。紙上捲不動、按不了：
+   導覽、篩選、按鈕不印，左右捲的表攤開、黏住的欄列放開；最上面補一行「哪一頁、哪一校、哪個學年」（.stats-print，畫面上看不到）。
+   頁首與側欄在 AdminLayout 的 @media print。 */
+.stats-print {
+  display: none;
+}
+
+@media print {
+  .stats-print {
+    display: block;
+    margin: 0 0 12px;
+    font-weight: 600;
+  }
+
+  .stats .stats-nav,
+  .stats .stats-compact,
+  .stats .el-button,
+  .stats .stats-sort svg,
+  .stats .nd-filters,
+  .stats .nd-export,
+  .stats .terms__more,
+  .stats .figure__go,
+  .stats .overview__link .el-icon,
+  .stats .el-pagination,
+  .stats .el-radio-button:not(.is-active) {
+    display: none !important;
+  }
+
+  .stats [role='region'][tabindex] {
+    overflow: visible !important;
+    background-image: none !important;
+  }
+
+  /* 瀏覽器預設不印底色：直條、長條、圖例、區間條都是底色畫的，不寫這一段紙上只剩一排數字。 */
+  .stats .months__part,
+  .stats .months__legend i,
+  .stats .overview__track,
+  .stats .overview__bar,
+  .stats .stats-bar,
+  .stats .stats-bar__fill,
+  .stats .stats-interval,
+  .stats .stats-interval > *,
+  .stats .stats-legend i,
+  .stats .matured__track,
+  .stats .matured__bar,
+  .stats .pace__bar,
+  .stats .pace__fill,
+  .stats .el-tag {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* 紙張比畫面窄：四個數字、要處理的、學期表一塊接一塊，不並排，才不會從中間切開。 */
+  .stats .overview__grid {
+    display: block;
+  }
+
+  .stats .overview__todo {
+    border-bottom: 1px solid var(--line);
+    border-left: 0;
+  }
+
+  .stats th,
+  .stats td,
+  .stats tfoot {
+    position: static !important;
+  }
+
+  .stats table {
+    font-size: var(--text-sm);
+  }
+
+  .stats th,
+  .stats td {
+    padding: 4px 6px !important;
+  }
+
+  /* 十幾欄的表：A4 直印要放得下。合計列只印在最後，不在每一頁底下重複（會被當成那一頁的小計）。 */
+  .stats .mg__table,
+  .stats .compare table {
+    font-size: var(--text-xs);
+  }
+
+  .stats .mg__table th,
+  .stats .mg__table td,
+  .stats .compare th,
+  .stats .compare td {
+    padding: 2px 4px !important;
+  }
+
+  .stats .compare .stats-bar {
+    display: none;
+  }
+
+  .stats thead th {
+    white-space: normal !important;
+  }
+
+  .stats tfoot {
+    display: table-row-group;
+  }
+
+  .stats .el-radio-group,
+  .stats .el-radio-button {
+    display: inline-flex;
+    flex: none !important;
+    width: auto;
+  }
+
+  .stats tr,
+  .stats .figure,
+  .stats .months,
+  .stats .terms,
+  .stats .stats-card,
+  .stats .overview__pair,
+  .stats .overview__list > li,
+  .stats .area-compare {
+    break-inside: avoid;
+  }
+
+  .stats h2,
+  .stats h3 {
+    break-after: avoid;
+  }
+
+  .stats .panel {
+    box-shadow: none;
+  }
+}

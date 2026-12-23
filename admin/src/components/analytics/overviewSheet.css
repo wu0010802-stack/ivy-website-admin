@@ -1,0 +1,467 @@
+/* 成效統計「總覽」與招生統計「招生進度」共用的版面（2026-12-23）：由上到下回答「最近好不好 → 有沒有要處理的 → 從哪裡來、哪一校」。
+   兩個元件都用 <style scoped src> 引入，類別名同一組。 */
+.overview__failure {
+  margin-bottom: 16px;
+}
+
+.overview__view {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+  transition: opacity 180ms var(--ease-out);
+}
+
+.overview__view.is-updating {
+  opacity: 0.6;
+}
+
+.overview__view .panel + .panel {
+  margin-top: 0;
+}
+
+/* 第一眼：一句話的答案，比頁面上其他字都大。 */
+.overview__lede {
+  margin: 0 0 4px;
+  font-size: var(--text-2xl);
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.overview__lede > span {
+  display: inline-block;
+}
+
+.overview__lede strong {
+  font-weight: 600;
+}
+
+/* 一張紙，裡面用線分區，不再一格一個框。寬度看這張紙自己（側欄收合差 196px）。 */
+.overview__sheet {
+  container: overview-sheet / inline-size;
+}
+
+.overview__grid {
+  display: grid;
+  grid-template-areas: 'figures todo' 'chart todo';
+  grid-template-columns: minmax(0, 1fr) 336px;
+  grid-template-rows: auto 1fr;
+}
+
+.overview__figures {
+  display: grid;
+  grid-area: figures;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  border-bottom: 1px solid var(--line);
+  list-style: none;
+}
+
+.overview__figures > * {
+  min-width: 0;
+}
+
+.overview__figures > * + * {
+  border-left: 1px solid var(--line);
+}
+
+/* 右邊的清單比較長時，圖跟著長高，不在下面留一塊空白。 */
+.overview__chart {
+  display: flex;
+  grid-area: chart;
+  flex-direction: column;
+  min-width: 0;
+  padding: 18px 24px 16px;
+}
+
+.overview__chart > * {
+  flex: 1;
+}
+
+.overview__todo {
+  grid-area: todo;
+  min-width: 0;
+  padding: 18px 24px 20px;
+  border-left: 1px solid var(--line);
+}
+
+.overview__todo h2,
+.overview__half h2 {
+  font-size: var(--text-md);
+}
+
+/* 每個數字都是一個連結：到說明它的那張表。 */
+.figure {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 18px 12px 16px 24px;
+  color: inherit;
+  text-decoration: none;
+  transition: background-color 150ms var(--ease-out);
+}
+
+.figure:hover {
+  background: var(--surface-2);
+  text-decoration: none;
+}
+
+.figure:focus-visible {
+  outline-offset: -3px;
+}
+
+.figure__label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--text-base);
+  color: var(--ink-2);
+}
+
+/* 箭頭平常淡淡的，看得出能點；滑過往前一點。 */
+.figure__go {
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+  transition: transform 150ms var(--ease-out), color 150ms var(--ease-out);
+}
+
+a.figure:hover .figure__go {
+  color: var(--admin-accent-strong);
+  transform: translateX(3px);
+}
+
+.figure__value {
+  margin: 4px 0 6px;
+  font-size: var(--text-5xl);
+  font-weight: 600;
+  line-height: 1.15;
+  color: var(--ink);
+}
+
+.figure__unit {
+  margin-left: 4px;
+  font-size: var(--text-base);
+  font-weight: 400;
+  color: var(--ink-2);
+}
+
+.figure__note {
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--ink-3);
+}
+
+/* 可以改善的地方：一件一段，先講發生什麼、再講怎麼辦、最後是去哪裡。 */
+.overview__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.overview__list li {
+  padding: 14px 0;
+}
+
+.overview__list li + li {
+  border-top: 1px solid var(--line);
+}
+
+.overview__list li:last-child {
+  padding-bottom: 0;
+}
+
+.overview__fact {
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.overview__advice {
+  margin-top: 2px;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.overview__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  font-size: var(--text-sm);
+  color: var(--admin-accent-strong);
+  white-space: nowrap;
+}
+
+.overview__link .el-icon {
+  font-size: var(--text-xs);
+  transition: transform 150ms var(--ease-out);
+}
+
+.overview__link:hover .el-icon {
+  transform: translateX(3px);
+}
+
+.overview__fine {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+  line-height: 1.6;
+}
+
+.overview__fine .el-icon {
+  flex: none;
+  margin-top: 2px;
+  font-size: var(--text-xl);
+  color: var(--status-live-ink);
+}
+
+.overview__fine span {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
+
+.overview__partial {
+  margin-top: 14px;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+
+.overview__partial .el-button {
+  font-size: inherit;
+  vertical-align: baseline;
+}
+
+.overview__nothing {
+  margin-top: 12px;
+  color: var(--ink-2);
+}
+
+.overview__grid.is-empty {
+  grid-template-areas: 'figures';
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: none;
+}
+
+.is-empty .overview__figures {
+  border-bottom: 0;
+}
+
+/* 來源與各校：同一張紙的左右兩半。 */
+.overview__pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.overview__half {
+  min-width: 0;
+  padding: 14px 24px 20px;
+}
+
+.overview__half + .overview__half {
+  border-left: 1px solid var(--line);
+}
+
+.overview__half-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+
+.overview__table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.overview__table th,
+.overview__table td {
+  padding: 8px 0 8px 14px;
+  border-bottom: 1px solid var(--line);
+  font-weight: 400;
+  text-align: left;
+}
+
+.overview__table th:first-child {
+  padding-left: 0;
+}
+
+.overview__table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.overview__table thead th {
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
+
+.overview__table .num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.overview__table thead th.num {
+  white-space: normal;
+  word-break: keep-all;
+}
+
+.overview__table tbody tr {
+  transition: background-color 120ms var(--ease-out);
+}
+
+.overview__table tbody tr:hover {
+  background: var(--surface-2);
+}
+
+.overview__quiet {
+  color: var(--ink-3);
+}
+
+.overview__bar-cell {
+  width: 38%;
+}
+
+.overview__track {
+  display: block;
+  height: 8px;
+}
+
+.overview__bar {
+  display: block;
+  min-width: 2px;
+  height: 100%;
+  border-radius: 0 3px 3px 0;
+  background: var(--el-color-primary);
+}
+
+.overview__uncoded {
+  margin-top: 8px;
+}
+
+/* 骨架的每一塊和真的一樣高，換成數字時整頁不動。 */
+.overview__ghost-lede {
+  display: block;
+  width: min(560px, 90%);
+  height: 22px;
+  margin: 4px 0;
+}
+
+.overview__ghost-meta {
+  display: block;
+  width: min(460px, 80%);
+  height: 12px;
+  margin: 11px 0 4px;
+}
+
+.overview__chart > .overview__ghost-chart {
+  flex: none;
+  height: 292px;
+}
+
+.overview__figures .figure > .el-skeleton__item {
+  height: 14px;
+}
+
+.overview__figures .figure > .el-skeleton__item:nth-child(2) {
+  width: 60%;
+  height: 26px;
+  margin: 14px 0 14px;
+}
+
+.overview__figures .figure > .el-skeleton__item:last-child {
+  margin-bottom: 26px;
+}
+
+.overview__todo .el-skeleton__item {
+  margin-bottom: 16px;
+}
+
+/* 紙不夠寬（視窗約 1,150px 以下而且側欄展開、平板、手機）：一欄。要處理的事接在數字後面，圖放最後。 */
+@container overview-sheet (max-width: 859px) {
+  .overview__grid {
+    grid-template-areas: 'figures' 'todo' 'chart';
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+  }
+
+  .overview__todo {
+    border-bottom: 1px solid var(--line);
+    border-left: 0;
+  }
+}
+
+/* 手機：四個數字排成兩列兩欄。 */
+@container overview-sheet (max-width: 559px) {
+  .overview__figures {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-auto-flow: row;
+  }
+
+  .overview__figures > :nth-child(odd) {
+    border-left: 0;
+  }
+
+  .overview__figures > :nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+
+  /* 只有三個數字時（看不到預約），最後一個自己一整列。 */
+  .overview__figures > :nth-child(odd):last-child {
+    grid-column: 1 / -1;
+  }
+
+  .overview__figures .figure {
+    padding: 14px 10px 14px 16px;
+  }
+
+  .overview__chart,
+  .overview__todo {
+    padding: 16px;
+  }
+}
+
+@media (max-width: 900px) {
+  .overview__pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .overview__half + .overview__half {
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+}
+
+@media (max-width: 720px) {
+  .overview__view {
+    gap: 16px;
+  }
+
+  .overview__lede {
+    font-size: var(--text-xl);
+  }
+
+  .overview__half {
+    padding: 10px 16px 16px;
+  }
+
+  .overview__link {
+    min-height: 44px;
+    font-size: var(--text-base);
+  }
+
+  .overview__advice {
+    font-size: var(--text-base);
+  }
+
+  .overview__list li {
+    padding: 12px 0 4px;
+  }
+}

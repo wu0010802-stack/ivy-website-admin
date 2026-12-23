@@ -68,7 +68,8 @@ export type PendingKind = 'awaiting_attendance' | 'follow_up_due'
 export const PENDING_KINDS: readonly PendingKind[] = ['awaiting_attendance', 'follow_up_due']
 export const PENDING_KIND_LABELS: Record<PendingKind, string> = {
   awaiting_attendance: '參觀時間過了，還沒標記到場',
-  follow_up_due: '到期待追蹤',
+  // 只算還沒到場的預約案件：參觀後要追蹤的家長在招生訪視（招生統計「未預繳與退出原因」），寫清楚才不會看到 0 就以為沒人要聯絡。
+  follow_up_due: '參觀前到期待追蹤',
 }
 
 /** 點進案件列表、已套好篩選；參數和總覽（DashboardView）同一組，列表會保留子篩選。 */

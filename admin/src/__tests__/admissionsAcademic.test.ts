@@ -3,8 +3,8 @@
 // 這裡明確引用 Node 型別（同 siteStructure.test.ts）。
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { describe, expect, it } from 'vitest'
-import { currentTerm, gradeForBirthday, outsideRocRange, rocDate, rocMonth, rosterGrade, schoolYearOptions, taipeiToday, termLabel } from '../admissions/academic'
+import { describe, expect, it, vi } from 'vitest'
+import { afterToday, currentTerm, gradeForBirthday, outsideRocRange, rocDate, rocMonth, rosterGrade, schoolYearOptions, taipeiToday, termLabel } from '../admissions/academic'
 
 // 形狀由 A1 鎖定：年級一律用 expected_term 的學年換算。
 interface GradeCases {
@@ -97,6 +97,18 @@ describe('顯示用的寫法', () => {
 
   it('學年選項依偏移排列', () => {
     expect(schoolYearOptions(115, [1, 0, -1, -2])).toEqual([116, 115, 114, 113])
+  })
+})
+
+describe('參觀日期不能選未來（2026-12-23）', () => {
+  it('依台北的今天：今天可以、明天不行；瀏覽器在別的時區也一樣', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    // 台北 12/23 早上七點半，UTC 還是 12/22。
+    vi.setSystemTime(new Date('2026-12-22T23:30:00Z'))
+    expect(afterToday(new Date(2026, 11, 23))).toBe(false)
+    expect(afterToday(new Date(2026, 11, 24))).toBe(true)
+    expect(afterToday(new Date(2025, 11, 31))).toBe(false)
+    vi.useRealTimers()
   })
 })
 

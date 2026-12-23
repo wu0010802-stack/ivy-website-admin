@@ -6,7 +6,7 @@ import { createRecord, getRecord, updateRecord } from '../../api/admissions'
 import { ApiError } from '../../api/client'
 import { apiErrorCode, apiErrorMessage, isVersionConflict } from '../../api/errors'
 import type { AdmissionsOptions, RecruitmentVisit, RecruitmentVisitCreate, RecruitmentVisitUpdate } from '../../api/types'
-import { currentTerm, gradeForBirthday, outsideRocRange, rocDate, rocMonth, schoolYearOptions, taipeiToday, termLabel } from '../../admissions/academic'
+import { afterToday, currentTerm, gradeForBirthday, outsideRocRange, rocDate, rocMonth, schoolYearOptions, taipeiToday, termLabel } from '../../admissions/academic'
 import {
   ANONYMIZED_CONFLICT_TEXT, GRADES, NO_DEPOSIT_REASONS, SEMESTER_LABELS, WITHDRAW_REASON_CATEGORIES, stageMeta, type Grade, type WithdrawReasonCategory,
 } from '../../admissions/constants'
@@ -412,7 +412,7 @@ function requestClose() {
 }
 
 function disableVisitDate(date: Date): boolean {
-  return outsideRocRange(date)
+  return outsideRocRange(date) || afterToday(date)
 }
 
 function suggest(list: readonly string[] | undefined) {

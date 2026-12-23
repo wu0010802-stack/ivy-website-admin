@@ -16,10 +16,11 @@ const narrow = useNarrowScreen()
 const shown = computed(() => (narrow.value ? props.rows.slice(-NARROW_MONTHS) : props.rows))
 const trimmed = computed(() => shown.value.length < props.rows.length)
 
+// 右邊留給「50%」：原本寫在圖框裡，最後一點接近 50% 時兩個數字疊在一起，最新一個月的預繳率讀不出來（2026-12-23）。
 const geo = computed(() =>
   narrow.value
-    ? { width: 340, left: 8, right: 8, rateTop: 30, rateBottom: 84, barTop: 124, barBottom: 180, height: 216, bar: 26 }
-    : { width: 880, left: 12, right: 12, rateTop: 30, rateBottom: 92, barTop: 136, barBottom: 204, height: 240, bar: 30 },
+    ? { width: 340, left: 8, right: 34, rateTop: 30, rateBottom: 84, barTop: 124, barBottom: 180, height: 216, bar: 26 }
+    : { width: 880, left: 12, right: 40, rateTop: 30, rateBottom: 92, barTop: 136, barBottom: 204, height: 240, bar: 30 },
 )
 
 const maxVisit = computed(() => Math.max(1, ...shown.value.map((row) => row.visit)))
@@ -71,7 +72,7 @@ const summary = computed(() => {
     <svg class="trend__svg" :viewBox="`0 0 ${geo.width} ${geo.height}`" role="img" :aria-label="summary">
       <text class="trend__title" :x="geo.left" y="12">參觀→預繳率</text>
       <line class="trend__grid" :x1="geo.left" :x2="geo.width - geo.right" :y1="(geo.rateTop + geo.rateBottom) / 2" :y2="(geo.rateTop + geo.rateBottom) / 2" />
-      <text class="trend__axis" :x="geo.width - geo.right" :y="(geo.rateTop + geo.rateBottom) / 2 - 4" text-anchor="end">50%</text>
+      <text class="trend__axis" :x="geo.width - geo.right + 6" :y="(geo.rateTop + geo.rateBottom) / 2 + 4">50%</text>
       <line class="trend__base" :x1="geo.left" :x2="geo.width - geo.right" :y1="geo.rateBottom" :y2="geo.rateBottom" />
       <polyline v-for="line in lines" :key="line" class="trend__line" :points="line" />
       <template v-for="point in points" :key="`rate-${point.key}`">

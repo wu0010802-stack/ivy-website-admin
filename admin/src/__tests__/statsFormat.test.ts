@@ -26,6 +26,9 @@ describe('統計顯示格式（規格 9.2：分母 0 是 null，畫面寫「—�
     expect(ratio(2, 3)).toBe(66.7)
     expect(ratio(0, 4)).toBe(0)
     expect(ratio(1, 0)).toBeNull()
+    // 剛好在中間的和後端（Python round）一樣取偶數：9/16＝56.25% 寫 56.2，3/16＝18.75% 寫 18.8；不在中間的照四捨五入。
+    expect([ratio(9, 16), ratio(3, 16), ratio(1, 16), ratio(5, 16), ratio(1, 80)]).toEqual([56.2, 18.8, 6.2, 31.2, 1.2])
+    expect([ratio(1, 6), ratio(5, 6), ratio(7, 9)]).toEqual([16.7, 83.3, 77.8])
   })
 
   it('月比百分點與方向', () => {

@@ -769,6 +769,11 @@ const footer = computed(() =>
   min-width: 0;
 }
 
+/* 地圖那一格一開始就和地圖一樣高（里界在讀、地圖 chunk 還在下載時是空的）：地圖出來時右欄與下面的表不會被往下推。 */
+.area-workbench__map {
+  min-height: calc(var(--area-map-canvas) + 2px);
+}
+
 .area-workbench__placeholder {
   padding: 16px;
   border: 1px solid var(--line);
@@ -845,6 +850,11 @@ const footer = computed(() =>
 
   .area-toolbar__range {
     margin-inline-start: 0;
+  }
+
+  /* 手機的畫布是 50vh，下面還有圖例。 */
+  .area-workbench__map {
+    min-height: 66vh;
   }
 }
 </style>

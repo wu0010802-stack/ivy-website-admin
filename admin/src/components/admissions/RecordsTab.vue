@@ -18,6 +18,8 @@ import { FOLLOW_UP_SCOPES, FOLLOW_UP_SCOPE_LABELS, followUpText, isDue, ownerLab
 import { RECORDS_STATE, useRecordsFilters } from '../../admissions/useRecordsFilters'
 import { sourceCategoryLabel } from '../../admissions/sourceCategories'
 import { areaNotice } from '../../admissions/areaFilter'
+import { MISSING_FIELDS, MISSING_NOTICES, MISSING_OPTIONS, type MissingField } from '../../admissions/missing'
+import { RECENT_NOTICES, type RecentEvent } from '../../admissions/recent'
 import { readHistoryState, writeHistoryState } from '../../composables/historyState'
 import { notifyError, notifyWarning } from '../../composables/notify'
 import { useNarrowScreen } from '../../composables/useNarrowScreen'
@@ -54,6 +56,10 @@ const props = defineProps<{
   area?: string
   /** 統計「退出原因分佈」帶來的分類（網址 wr）；八項或 unclassified。 */
   withdrawCategory?: string
+  /** 招生進度「要處理的」帶來的項目（網址 miss，2026-12-23）。 */
+  missing?: MissingField | ''
+  /** 招生進度近 30 天的數字點過來：參觀、收到預繳或註冊的（網址 recent，2026-12-23）。 */
+  recent?: RecentEvent | ''
   /** 招生統計未預繳明細的「查看」帶來的訪視 id（網址 open）：直接開這一筆的編輯表單。 */
   openRecordId?: string
 }>()
@@ -62,6 +68,8 @@ const emit = defineEmits<{
   'update:visitRequestId': [value: string]
   'update:area': [value: string]
   'update:withdrawCategory': [value: string]
+  'update:missing': [value: MissingField | '']
+  'update:recent': [value: RecentEvent | '']
   'update:openRecordId': [value: string]
   'clear-term': []
   'view-term': [term: { schoolYear: number; semester: Semester | null }]
@@ -83,13 +91,15 @@ const staff = ref<AdmissionsStaff[]>([])
 // 篩選、匯出條件、收合標籤與清除篩選：見 admissions/useRecordsFilters.ts。
 const {
   grade, source, referrer, hasDeposit, noDepositReason, followUp, owner, search, page, remembered, areaFilter,
-  filtered, hasFilters, currentFilters, filterKey, setMonth, setWithdrawCategory, clearFilters,
+  filtered, hasFilters, currentFilters, filterKey, setMonth, setWithdrawCategory, setMissing, setRecent, clearFilters,
   moreFiltersOpen, hiddenFilters, showChips, snapshot, applySnapshot,
 } = useRecordsFilters(props, {
   month: (value) => emit('update:month', value),
   visitRequestId: (value) => emit('update:visitRequestId', value),
   area: (value) => emit('update:area', value),
   withdrawCategory: (value) => emit('update:withdrawCategory', value),
+  missing: (value) => emit('update:missing', value),
+  recent: (value) => emit('update:recent', value),
   clearTerm: () => emit('clear-term'),
 }, { narrow, staff, saved: readHistoryState(router, RECORDS_STATE) })
 watch(remembered, (value) => writeHistoryState(RECORDS_STATE, value))
@@ -443,6 +453,12 @@ async function remove(row: RecruitmentVisit) {
           </el-select>
         </div>
         <div class="filter-field">
+          <span>待處理</span>
+          <el-select :model-value="missing || undefined" clearable placeholder="不限" aria-label="待處理" class="records-filters__wide" @update:model-value="setMissing">
+            <el-option v-for="field in MISSING_FIELDS" :key="field" :value="field" :label="MISSING_OPTIONS[field]" />
+          </el-select>
+        </div>
+        <div class="filter-field">
           <span>負責人</span>
           <el-select v-model="owner" clearable placeholder="全部" aria-label="追蹤負責人">
             <el-option value="me" label="我負責的" />
@@ -466,6 +482,14 @@ async function remove(row: RecruitmentVisit) {
 
     <el-alert v-if="areaFilter" type="info" :closable="false" show-icon class="records__notice" :title="areaNotice(areaFilter)">
       <el-button size="small" @click="emit('update:area', '')">不限區域</el-button>
+    </el-alert>
+
+    <el-alert v-if="missing" type="info" :closable="false" show-icon class="records__notice" :title="MISSING_NOTICES[missing]" data-test="records-missing">
+      <el-button size="small" @click="setMissing('')">看全部</el-button>
+    </el-alert>
+
+    <el-alert v-if="recent" type="info" :closable="false" show-icon class="records__notice" :title="RECENT_NOTICES[recent]" data-test="records-recent">
+      <el-button size="small" @click="setRecent('')">不限時間</el-button>
     </el-alert>
 
     <el-alert v-if="error" type="error" :closable="false" show-icon :title="error" class="records__notice">
