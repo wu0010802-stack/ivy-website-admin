@@ -3,36 +3,42 @@ import { api } from '../../api/client'
 import { useRequestSequence } from '../../composables/useRequestSequence'
 
 // 成效統計整頁共用的讀取（2026-12-23）。總覽和各分類要的是同一份資料（/analytics/engagement、/analytics/traffic…），
-// 同一個網址在這一頁裡只打一次：換分類、換回剛看過的期間都直接用手上那一份，不再重等。
-// 離開太久再切回來時整批重讀（refresh）：畫面留著舊數字、淡一點，讀好才換。
+// 同一個網址十分鐘內只打一次：換分類、換回剛看過的期間都直接用手上那一份，不再重等；放超過十分鐘的重新讀，
+// 不會早上九點的數字留到下午。離開一陣子再切回來時，有過期的就整批重讀（refreshIfStale）：畫面留著舊數字、淡一點，讀好才換。
 // 沒有 provide 的地方（單獨掛一個面板）照舊每次直接打 API。
 export interface AnalyticsRequests {
   get: <T>(path: string) => Promise<T>
-  /** 每次 refresh 加一，面板跟著重讀。 */
+  /** 每次整批重讀加一，面板跟著重讀。 */
   version: Readonly<Ref<number>>
-  refresh: () => void
+  refreshIfStale: () => void
+  /** 剛剛讀不到、按「重新載入」後讀到的網址：用同一份的其他地方跟著補上，不會表好了、上面那句話還停在舊的。 */
+  recovered: Ref<{ path: string } | null>
 }
 
 const REQUESTS: InjectionKey<AnalyticsRequests> = Symbol('analytics-requests')
+export const STALE_MS = 10 * 60_000
 
 export function provideAnalyticsRequests(): AnalyticsRequests {
-  const pending = new Map<string, Promise<unknown>>()
+  const kept = new Map<string, { request: Promise<unknown>; at: number }>()
   const version = ref(0)
+  const stale = (at: number) => Date.now() - at >= STALE_MS
   const requests: AnalyticsRequests = {
     get: <T>(path: string) => {
-      const known = pending.get(path)
-      if (known) return known as Promise<T>
+      const known = kept.get(path)
+      if (known && !stale(known.at)) return known.request as Promise<T>
       const request = api.get<T>(path)
-      pending.set(path, request)
+      kept.set(path, { request, at: Date.now() })
       // 失敗的不留：按「重新載入」要真的再打一次。
-      request.catch(() => { if (pending.get(path) === request) pending.delete(path) })
+      request.catch(() => { if (kept.get(path)?.request === request) kept.delete(path) })
       return request
     },
     version,
-    refresh: () => {
-      pending.clear()
+    refreshIfStale: () => {
+      if (![...kept.values()].some((item) => stale(item.at))) return
+      kept.clear()
       version.value += 1
     },
+    recovered: shallowRef(null),
   }
   provide(REQUESTS, requests)
   return requests
@@ -41,7 +47,7 @@ export function provideAnalyticsRequests(): AnalyticsRequests {
 const NEVER_REFRESHED = ref(0)
 
 export function useAnalyticsRequests(): AnalyticsRequests {
-  return inject(REQUESTS, null) ?? { get: (path) => api.get(path), version: NEVER_REFRESHED, refresh: () => {} }
+  return inject(REQUESTS, null) ?? { get: (path) => api.get(path), version: NEVER_REFRESHED, refreshIfStale: () => {}, recovered: shallowRef(null) }
 }
 
 /**
@@ -60,12 +66,17 @@ export function useAnalyticsResource<T>(path: () => string, active: () => boolea
 
   async function load() {
     const request = sequence.begin()
+    const from = path()
+    const retrying = failed.value
     requested = wanted()
     loading.value = true
     failed.value = false
     try {
-      const result = await requests.get<T>(path())
-      if (sequence.isCurrent(request)) data.value = result
+      const result = await requests.get<T>(from)
+      if (sequence.isCurrent(request)) {
+        data.value = result
+        if (retrying) requests.recovered.value = { path: from }
+      }
     } catch {
       if (sequence.isCurrent(request)) failed.value = true
     } finally {
@@ -74,6 +85,7 @@ export function useAnalyticsResource<T>(path: () => string, active: () => boolea
   }
 
   watch([wanted, active], () => { if (active() && requested !== wanted()) void load() }, { immediate: true })
+  watch(requests.recovered, (item) => { if (failed.value && !loading.value && item?.path === path()) void load() })
 
   return {
     data,

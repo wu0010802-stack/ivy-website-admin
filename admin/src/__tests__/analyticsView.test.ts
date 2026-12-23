@@ -20,7 +20,7 @@ afterEach(() => { while (wrappers.length) wrappers.pop()!.unmount() })
 /** 替身：畫出代號與收到的 props；給 title 就連那張表的標題一起畫（目次、深連結要找得到）。 */
 const stub = (name: string, code: string, title = '') => defineComponent({
   name,
-  props: { days: Number, active: { type: Boolean, default: undefined }, device: String, view: String, deviceFiltered: { type: Boolean, default: undefined }, range: Object, periodLabel: String },
+  props: { days: Number, active: { type: Boolean, default: undefined }, device: String, view: String, deviceFiltered: { type: Boolean, default: undefined }, range: Object, periodLabel: String, refreshToken: Number },
   emits: ['updating'],
   setup: (props) => () => h('section', {
     class: 'panel',
@@ -32,6 +32,7 @@ const stub = (name: string, code: string, title = '') => defineComponent({
     'data-device-filtered': props.deviceFiltered === undefined ? undefined : String(props.deviceFiltered),
     'data-from': (props.range as { from: string } | undefined)?.from,
     'data-period': props.periodLabel,
+    'data-token': props.refreshToken,
   }, title ? [h('h2', { id: title }, title)] : []),
 })
 const STUBS = {
@@ -286,6 +287,31 @@ describe('同一份資料整頁只讀一次（2026-12-23）', () => {
       // 兩個面板都換成新的，還是只打一次。
       expect(get).toHaveBeenCalledTimes(2)
       expect(wrapper.findAll('[data-reader]').map((reader) => reader.text())).toEqual(['2', '2'])
+    } finally {
+      vi.useRealTimers()
+      vi.restoreAllMocks()
+    }
+  })
+})
+
+describe('隔天切回來（2026-12-23）', () => {
+  it('整批重讀時，「網站來源」的日期也換到今天、跟著重讀', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({ n: 1 } as never)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-23T01:00:00Z'))
+    const Reads = defineComponent({
+      name: 'ContactHoursPanel',
+      setup() { useAnalyticsResource(() => '/admin/analytics/contact-hours?days=28'); return () => h('div') },
+    })
+    try {
+      const { panel } = await mountView({ tab: 'convert' }, 'super_admin', { stubs: { ContactHoursPanel: Reads } })
+      expect(panel('attribution').attributes('data-period')).toBe('2026/11/26–2026/12/23')
+      const token = panel('attribution').attributes('data-token')
+      vi.setSystemTime(new Date('2026-12-24T01:00:00Z'))
+      document.dispatchEvent(new Event('visibilitychange'))
+      await flushPromises()
+      expect(panel('attribution').attributes('data-period')).toBe('2026/11/27–2026/12/24')
+      expect(panel('attribution').attributes('data-token')).not.toBe(token)
     } finally {
       vi.useRealTimers()
       vi.restoreAllMocks()

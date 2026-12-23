@@ -2,10 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import { createPinia } from 'pinia'
+import { defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { api } from '../api/client'
 import OverviewPanel from '../components/analytics/OverviewPanel.vue'
+import NotFoundPanel from '../components/analytics/NotFoundPanel.vue'
 import SiteSummary from '../components/analytics/SiteSummary.vue'
+import { provideAnalyticsRequests } from '../components/analytics/requests'
 import { ANALYTICS_SECTIONS, ANALYTICS_TABS } from '../components/analytics/filters'
 import {
   afterHoursShare, bookingsPerHundred, campusRows, improvements, periodPhrase, topSources, totalBookings, trendText, uncodedPosts, visitTrend,
@@ -163,12 +166,14 @@ describe('可以改善的地方', () => {
   })
 })
 
-async function mountOverview(replies: AnalyticsReplies = {}, query: Record<string, string> = {}) {
+async function mountOverview(replies: AnalyticsReplies = {}, query: Record<string, string> = {}, { admissions = true } = {}) {
   const get = vi.spyOn(api, 'get').mockImplementation(analyticsReply(replies))
   const router = createRouter({ history: createMemoryHistory('/admin/'), routes: [{ path: '/:rest(.*)*', component: { template: '<div />' } }] })
   await router.push({ path: '/analytics', query })
   const pinia = createPinia()
-  useAuthStore(pinia).user = testUser('super_admin')
+  const auth = useAuthStore(pinia)
+  auth.user = testUser('super_admin')
+  auth.features = { admissions, password_reset_email: false }
   const wrapper = mount(OverviewPanel, { attachTo: document.body, global: { plugins: [router, ElementPlus, pinia] } })
   wrappers.push(wrapper)
   await flushPromises()
@@ -228,6 +233,31 @@ describe('總覽面板', () => {
     const item = wrapper.get('[data-test="overview-todo-dead-links"]')
     expect(item.text()).toContain('官網自己的連結有 3 次點到不存在的網頁')
     expect(item.get('a').attributes('href')).toBe('/admin/analytics?tab=site#not-found-title')
+  })
+
+  it('各校的「到場與取消」連到招生統計；這個環境沒開招生入學時改連各校的興趣，不帶人去「尚未啟用」', async () => {
+    const link = (wrapper: VueWrapper) => wrapper.get('[aria-labelledby="overview-campuses-title"] a')
+    const on = link((await mountOverview()).wrapper)
+    expect([on.text(), on.attributes('href')]).toEqual(['到場與取消', '/admin/admissions-stats?sub=booking'])
+    const off = link((await mountOverview({}, {}, { admissions: false })).wrapper)
+    expect([off.text(), off.attributes('href')]).toEqual(['各校的興趣', '/admin/analytics?tab=convert#interest-campuses-title'])
+  })
+
+  // 頁面開著過夜，隔天早上切回來重讀：昨天已經過完，今天才剛開始。
+  it('資料換成隔天的：變多變少算到昨天為止，今天那一根畫淡', async () => {
+    let until = '2026-12-23'
+    const next = [...DAILY.slice(1), { day: '2026-12-24', visits: 1, sessions: 1, bookings: 0 }]
+    const { wrapper, lede } = await mountOverview({
+      engagement: (days) => engagementSummary(until === '2026-12-23' ? { days } : { days, since: '2026-11-27', until, daily: next }),
+    })
+    vi.setSystemTime(new Date('2026-12-24T01:00:00Z'))
+    until = '2026-12-24'
+    await wrapper.setProps({ days: 7 })
+    await flushPromises()
+    // 12/17–12/23 是 13×6＋9＝87 次；前一週 12/10–12/16 是 13＋5×6＝43 次。今天的 1 次不算。
+    expect(lede()).toContain('最近一週的造訪比前一週多102%。')
+    expect(wrapper.findAll('.daily-bars__table tbody tr')[0]!.text()).toContain('12/24今天，還沒過完')
+    expect(wrapper.findAll('.daily-bars__table tbody tr')[1]!.text()).toContain('12/23週三')
   })
 
   it('一次造訪都沒有：說可能是統計沒收到，不畫空的圖、不說「沒有要處理的事」', async () => {
@@ -313,6 +343,22 @@ describe('網站狀況開頭那一句', () => {
       traffic: (days) => trafficSummary({ days, vitals: [vital('LCP', 'mobile', 2700, 300, 'needs_improvement')] }),
       'not-found': (days) => notFoundSummary({ days, totals: [{ ref: 'search', hits: 12 }, { ref: 'crawler', hits: 400 }] }),
     })).toBe('手機開官網，主畫面出現2.7秒，還不到良好；訪客打開不存在的網址12次；搜尋引擎與AI來抓了762次。')
+  })
+
+  it('下面那張表按「重新載入」讀好了，這一句也跟著補上', async () => {
+    let down = true
+    const get = vi.spyOn(api, 'get').mockImplementation(analyticsReply({ 'not-found': (days) => (down ? new Error('down') : notFoundSummary({ days, totals: [{ ref: 'search', hits: 12 }] })) }))
+    const Page = defineComponent({ setup: () => { provideAnalyticsRequests(); return () => h('div', [h(SiteSummary), h(NotFoundPanel, { days: 28 })]) } })
+    const wrapper = mount(Page, { global: { plugins: [ElementPlus] } })
+    wrappers.push(wrapper)
+    await flushPromises()
+    expect(wrapper.get('[data-test="site-lede"]').text()).not.toContain('不存在的網址')
+    down = false
+    get.mockClear()
+    await wrapper.get('[data-test="load-failure"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-test="site-lede"]').text().replace(/\s+/g, '')).toContain('訪客打開不存在的網址12次')
+    expect(get).toHaveBeenCalledTimes(1)
   })
 
   it('讀不到的那一段不寫，標點照樣收在句尾', async () => {

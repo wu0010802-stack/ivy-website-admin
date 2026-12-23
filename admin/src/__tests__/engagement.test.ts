@@ -274,6 +274,25 @@ describe('內容興趣面板', () => {
     expect(wrapper.find('[data-test="interest-pages"] tbody td.num').text()).toBe('200')
   })
 
+  it('第一次打開「看了什麼」：瀏覽次數還沒到之前是骨架，不先寫「還沒有紀錄」', async () => {
+    let finish!: (value: unknown) => void
+    vi.spyOn(api, 'get').mockImplementation(((path: string) => (isTraffic(path) ? new Promise((resolve) => { finish = resolve }) : Promise.resolve(summary()))) as never)
+    const wrapper = mount(ContentInterestPanel, { props: { view: 'journey' }, global: { plugins: [ElementPlus] } })
+    wrappers.push(wrapper)
+    await flushPromises()
+    expect(wrapper.find('[data-test="interest-sources"]').exists()).toBe(true)
+    await wrapper.setProps({ view: 'content' })
+    await flushPromises()
+    expect(wrapper.find('.el-skeleton').exists()).toBe(true)
+    expect(wrapper.get('.interest').attributes('aria-busy')).toBe('true')
+    expect(wrapper.text()).not.toContain('還沒有紀錄')
+    finish(traffic())
+    await flushPromises()
+    expect(wrapper.find('.el-skeleton').exists()).toBe(false)
+    expect(wrapper.findAll('[data-test="interest-pages"] tbody tr')).toHaveLength(3)
+    expect(wrapper.get('.interest').attributes('aria-busy')).toBe('false')
+  })
+
   // 換期間時兩支 API 先後回來：7 天的瀏覽次數不能先配上 28 天的停留。
   it('各頁：兩支 API 對到同一段期間才一起換', async () => {
     const { wrapper, get } = await mountPanel()

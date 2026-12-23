@@ -6,8 +6,8 @@ import { CircleCloseFilled } from '@element-plus/icons-vue'
 // 給 stale（那段期間的文字）就多寫一句「下面還是…」，數字留著；原本整塊換成一個紅框，剛剛還在看的就不見了。
 const props = defineProps<{ message: string; stale?: string }>()
 defineEmits<{ retry: [] }>()
-// 期間是數字開頭的（2026/11/26–…）和中文之間空一格，「近 28 天」這種不用。
-const still = computed(() => (props.stale && /^\w/.test(props.stale) ? ` ${props.stale} ` : props.stale))
+// 頭尾是數字的（2026/11/26–2026/12/23）和中文之間各空一格，「近 28 天」「（…）」這種不用。
+const still = computed(() => (props.stale ? `${/^\w/.test(props.stale) ? ' ' : ''}${props.stale}${/\w$/.test(props.stale) ? ' ' : ''}` : ''))
 </script>
 
 <template>

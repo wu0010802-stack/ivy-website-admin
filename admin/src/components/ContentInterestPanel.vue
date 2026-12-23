@@ -58,6 +58,8 @@ const few = (count: number) => count < MIN_ENGAGEMENT_SAMPLES
 // 各頁：兩支 API 對到同一段期間、同一種裝置才合在一起；換期間時一支先回來不算，免得 7 天的次數配 28 天的停留。
 const pages = shallowRef<PageRow[]>([])
 const viewsMissing = computed(() => traffic.failed.value)
+// 「看了什麼」第一次打開要等兩份都有結果：先畫的話，各頁那張會寫「還沒有紀錄」，等瀏覽次數到了才整張冒出來。
+const waiting = computed(() => (loading.value && !summary.value) || (props.view === 'content' && summary.value !== null && !traffic.settled.value))
 watch([summary, traffic.data, traffic.failed], () => {
   const visits = summary.value
   const views = traffic.data.value
@@ -304,9 +306,9 @@ function exportCampusPrefs() {
 </script>
 
 <template>
-  <section class="interest" aria-label="內容興趣" :aria-busy="loading">
+  <section class="interest" aria-label="內容興趣" :aria-busy="loading || waiting">
     <LoadFailure v-if="failed" message="讀不到官網造訪的統計。" :stale="rangeText" class="interest__alert" @retry="load" />
-    <div v-if="loading && !summary" class="panel">
+    <div v-if="waiting" class="panel">
       <el-skeleton animated :rows="8" class="panel__body" aria-label="正在讀取內容興趣統計" />
     </div>
 

@@ -358,6 +358,24 @@ describe('參觀預約統計：網站來源', () => {
     expect(lastDownload().lines[3]).toBe('按「修改或取消」的沒留 Email 家長,1')
   })
 
+  // 2026-12-23：讀不到時留著上一次的數字，但換了校區就不能留——會被看成這一校的到場與預繳。
+  it('讀不到：換期間或分法時留著並寫明是哪一種，換校區時不留上一校的數字', async () => {
+    const get = vi.spyOn(api, 'get').mockResolvedValue(attribution() as never)
+    const wrapper = mount(BookingAttributionPanel, { props: { campusKey: 'yihua', range: null, periodLabel: '開站至今' }, global: { plugins: [ElementPlus] } })
+    wrappers.push(wrapper)
+    await flushPromises()
+    get.mockRejectedValue(new Error('down'))
+    wrapper.findComponent({ name: 'ElRadioGroup' }).vm.$emit('update:modelValue', 'first')
+    await flushPromises()
+    expect(wrapper.get('[data-test="load-failure"]').text()).toContain('讀不到網站來源。下面還是「預約前最後來源」開站至今的數字。')
+    expect(wrapper.findAll('table').length).toBeGreaterThan(0)
+    await wrapper.setProps({ campusKey: 'minghua' })
+    await flushPromises()
+    expect(wrapper.get('[data-test="load-failure"]').text()).toBe('讀不到網站來源。重新載入')
+    expect(wrapper.findAll('table')).toHaveLength(0)
+    expect(wrapper.text()).not.toContain('義華校')
+  })
+
   it('不指定校區時看授權校區合計：不帶 campus_key、檔名寫授權校區合計', async () => {
     const get = vi.spyOn(api, 'get').mockResolvedValue(attribution() as never)
     const wrapper = mount(BookingAttributionPanel, { props: { campusKey: null, range: null, periodLabel: '開站至今' }, global: { plugins: [ElementPlus] } })

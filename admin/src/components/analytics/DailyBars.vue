@@ -29,7 +29,8 @@ const props = withDefaults(
 )
 
 const titleId = useId()
-const today = taipeiToday()
+// 「今天」跟著資料重算：頁面開著過夜，隔天重讀後最後一天才是今天，不能還停在打開頁面那天。
+const today = computed(() => (props.points.length ? taipeiToday() : ''))
 const short = (day: string) => day.slice(5).replace('-', '/')
 const weekdayOf = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay()
 const fullDay = (day: string) => `${short(day)}（${'日一二三四五六'[weekdayOf(day)]}）`
@@ -69,7 +70,7 @@ const columns = computed(() =>
     weekend: !dense.value && [0, 6].includes(weekdayOf(point.day)),
     weekday: '日一二三四五六'[weekdayOf(point.day)],
     // 今天還沒過完：畫淡一點，不讓最後一根看起來像突然變少。
-    partial: point.day === today,
+    partial: point.day === today.value,
     marked: markedDays.value.has(point.day),
     second: second.value?.values[index] ?? 0,
   })),
@@ -97,7 +98,7 @@ const dayTicks = computed(() => {
     const { day } = props.points[index]!
     return {
       day,
-      label: day === today ? '今天' : short(day),
+      label: day === today.value ? '今天' : short(day),
       at: `${((index + 0.5) / count) * 100}%`,
       edge: index === 0 ? 'start' : index === count - 1 ? 'end' : '',
       // 緊接在第一天後面的那一個：手機寬度會和第一天疊在一起，窄的時候不畫。
@@ -124,7 +125,7 @@ const dayParts = computed(() => {
   if (!point) return null
   return {
     day: fullDay(point.day),
-    partial: point.day === today,
+    partial: point.day === today.value,
     values: [
       amount(point.value, props.unit, props.noun),
       ...(second.value ? [amount(second.value.values[active.value!], second.value.unit, second.value.label)] : []),
@@ -133,7 +134,7 @@ const dayParts = computed(() => {
 })
 // 平均只算過完的日子：今天才過一半，算進去會把平均拉低。
 const average = computed(() => {
-  const complete = props.points.filter((point) => point.day !== today)
+  const complete = props.points.filter((point) => point.day !== today.value)
   const list = complete.length ? complete : props.points
   const mean = list.length ? list.reduce((sum, point) => sum + point.value, 0) / list.length : 0
   return mean > 0 && mean < 1 ? '不到 1' : formatCount(Math.round(mean))

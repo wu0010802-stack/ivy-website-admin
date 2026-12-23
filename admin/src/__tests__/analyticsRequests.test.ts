@@ -4,13 +4,14 @@ import ElementPlus from 'element-plus'
 import { defineComponent, h, ref } from 'vue'
 import { api } from '../api/client'
 import LoadFailure from '../components/analytics/LoadFailure.vue'
-import { provideAnalyticsRequests, useAnalyticsResource, useSamePeriod, type AnalyticsRequests } from '../components/analytics/requests'
+import { STALE_MS, provideAnalyticsRequests, useAnalyticsResource, useSamePeriod, type AnalyticsRequests } from '../components/analytics/requests'
 
 // 成效統計整頁共用的讀取（2026-12-23）：同一個網址只打一次、換期間留著舊數字、讀失敗不清掉、幾份資料同一段期間才一起換。
 const wrappers: VueWrapper[] = []
-afterEach(() => { while (wrappers.length) wrappers.pop()!.unmount(); vi.restoreAllMocks() })
+afterEach(() => { while (wrappers.length) wrappers.pop()!.unmount(); vi.restoreAllMocks(); vi.useRealTimers() })
 
 type Report = { days: number; value: string }
+type Report3 = ReturnType<typeof useAnalyticsResource<Report>>
 /** 每個網址的回覆自己控制什麼時候回來。 */
 function deferredApi() {
   const calls: { path: string; resolve: (value: unknown) => void; reject: (error: Error) => void }[] = []
@@ -63,11 +64,50 @@ describe('同一個網址只打一次', () => {
     expect([report.failed.value, report.data.value?.value]).toEqual([false, 'ok'])
   })
 
-  it('整批重讀：舊數字留到新的回來', async () => {
-    const { answer } = deferredApi()
+  // 表上按「重新載入」讀好了，上面那一句、總覽那一格用的是同一份，也要跟著補上。
+  it('一邊重新載入成功，用同一份、剛剛也讀不到的其他地方跟著補上，不再多打一次', async () => {
+    const { answer, paths } = deferredApi()
+    const [table, sentence, other] = mountHost(() => ['/a', '/a', '/b'].map((path) => useAnalyticsResource<Report>(() => path)) as [Report3, Report3, Report3])
+    await answer('/a', new Error('down'))
+    await answer('/b', new Error('down'))
+    expect([table.failed.value, sentence.failed.value, other.failed.value]).toEqual([true, true, true])
+    void table.load()
+    expect(paths()).toEqual(['/a'])
+    await answer('/a', { days: 28, value: 'ok' })
+    expect([sentence.failed.value, sentence.data.value?.value]).toEqual([false, 'ok'])
+    expect(other.failed.value).toBe(true)
+    expect(paths()).toEqual([])
+  })
+
+  it('放超過十分鐘的不再當作現在的數字：換回那個期間會重新讀', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-23T01:00:00Z'))
+    const { answer, paths } = deferredApi()
+    const days = ref(28)
+    const report = mountHost(() => useAnalyticsResource<Report>(() => `/a?days=${days.value}`))
+    await answer('/a?days=28', { days: 28, value: 'nine' })
+    vi.setSystemTime(Date.now() + STALE_MS)
+    days.value = 7
+    await flushPromises()
+    await answer('/a?days=7', { days: 7, value: 'seven' })
+    days.value = 28
+    await flushPromises()
+    expect(paths()).toEqual(['/a?days=28'])
+    await answer('/a?days=28', { days: 28, value: 'later' })
+    expect(report.data.value?.value).toBe('later')
+  })
+
+  it('整批重讀：手上有過期的才讀，舊數字留到新的回來', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-23T01:00:00Z'))
+    const { answer, paths } = deferredApi()
     const report = mountHost(() => useAnalyticsResource<Report>(() => '/a'))
     await answer('/a', { days: 28, value: 'old' })
-    provided.refresh()
+    provided.refreshIfStale()
+    await flushPromises()
+    expect(paths()).toEqual([])
+    vi.setSystemTime(Date.now() + STALE_MS)
+    provided.refreshIfStale()
     await flushPromises()
     expect([report.data.value?.value, report.updating.value]).toEqual(['old', true])
     await answer('/a', { days: 28, value: 'new' })
@@ -147,6 +187,7 @@ describe('讀不到的一行提示', () => {
     expect(text({ message: '讀不到網頁速度。' })).toBe('讀不到網頁速度。')
     expect(text({ message: '讀不到網頁速度。', stale: '2026/11/26–2026/12/23' })).toBe('讀不到網頁速度。下面還是 2026/11/26–2026/12/23 的數字。')
     expect(text({ message: '讀不到近 7 天的造訪統計。', stale: '近 28 天（2026/11/26–2026/12/23）' })).toBe('讀不到近 7 天的造訪統計。下面還是近 28 天（2026/11/26–2026/12/23）的數字。')
+    expect(text({ message: '讀不到網站來源。', stale: '「第一次進站」2026/11/26–2026/12/23' })).toBe('讀不到網站來源。下面還是「第一次進站」2026/11/26–2026/12/23 的數字。')
   })
 
   it('按「重新載入」叫面板再讀一次', async () => {

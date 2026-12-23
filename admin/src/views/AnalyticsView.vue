@@ -56,8 +56,9 @@ function queryChoice<T extends string | number>(name: string, allowed: readonly 
 const tab = queryChoice<AnalyticsTab>('tab', ANALYTICS_TABS.map((item) => item.key), DEFAULT_ANALYTICS_TAB)
 const days = queryChoice<AnalyticsDays>('days', ANALYTICS_DAY_OPTIONS.map((item) => item.value), DEFAULT_ANALYTICS_DAYS)
 // 「走到預約」頁尾的網站來源讀預約案件，期間跟整頁同一段：早於成效統計起算日就從起算日開始，
-// 同一類裡不會一張表寫 11/13 起、另一張寫 10/24 起（2026-11-20）。
+// 同一類裡不會一張表寫 11/13 起、另一張寫 10/24 起（2026-11-20）。整批重讀時日期也重算：隔天回來要到今天。
 const bookingRange = computed(() => {
+  void requests.version.value
   const { start, end } = searchPeriod(days.value)
   return { from: start, to: end }
 })
@@ -97,16 +98,11 @@ const statusText = computed(() => {
 })
 
 // ---- 切回來太久沒更新就重讀（2026-12-23）----
-// 這一頁常常開著不關，隔天切回來「近 28 天」「今天」都還停在昨天。離開超過十分鐘再回來就整批重讀，
+// 這一頁常常開著不關，隔天切回來「近 28 天」「今天」都還停在昨天。手上有放超過十分鐘的就整批重讀，
 // 舊數字先留著；不做定時輪詢。Google、LINE 的資料後端自己快取好幾個小時，不跟著重讀。
-const STALE_MS = 10 * 60_000
-let readAt = Date.now()
 function refreshIfStale() {
-  if (document.visibilityState !== 'visible' || Date.now() - readAt < STALE_MS) return
-  readAt = Date.now()
-  requests.refresh()
+  if (document.visibilityState === 'visible') requests.refreshIfStale()
 }
-watch(days, () => { readAt = Date.now() })
 onMounted(() => document.addEventListener('visibilitychange', refreshIfStale))
 onBeforeUnmount(() => document.removeEventListener('visibilitychange', refreshIfStale))
 
@@ -253,7 +249,7 @@ const tocState = ref<{ sections: AnalyticsSection[]; active: string | null }>({ 
     <BusinessProfilePanel v-if="showExternal && opened.has('journey')" v-show="tab === 'journey'" :active="tab === 'journey'" />
     <!-- LINE 好友與官網 LINE 按鈕（2026-11-16）：同樣要 admissions.stats_site，掛在「怎麼來、怎麼逛」。 -->
     <LineInsightsPanel v-if="showExternal && opened.has('journey')" v-show="tab === 'journey'" :days="days" :active="tab === 'journey'" />
-    <BookingAttributionPanel v-if="showExternal && tab === 'convert'" :campus-key="null" :range="bookingRange" :period-label="bookingPeriod" :device-filtered="device !== 'all'" />
+    <BookingAttributionPanel v-if="showExternal && tab === 'convert'" :campus-key="null" :range="bookingRange" :period-label="bookingPeriod" :refresh-token="requests.version.value" :device-filtered="device !== 'all'" />
     <ContactHoursPanel v-if="opened.has('convert')" v-show="tab === 'convert'" :days="days" :active="tab === 'convert'" :device-filtered="device !== 'all'" />
 
     <MonthlyPanel v-if="opened.has('monthly')" v-show="tab === 'monthly'" :active="tab === 'monthly'" />

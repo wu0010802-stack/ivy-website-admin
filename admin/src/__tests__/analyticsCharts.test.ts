@@ -187,6 +187,18 @@ describe('每日直條：看某一天', () => {
     expect(wrapper.findAll('.daily-bars__table tbody tr')[0]!.text()).toContain('今天，還沒過完')
   })
 
+  // 頁面開著過夜、隔天重讀：最後一天才是今天，昨天已經過完了。
+  it('資料換成隔天的之後，「今天」跟著換', async () => {
+    const wrapper = mountToday()
+    const partial = () => wrapper.findAll('.daily-bars__plot:not(.daily-bars__plot--second) .daily-bars__col').map((col, index) => (col.classes().includes('is-partial') ? index : -1)).filter((index) => index >= 0)
+    expect(partial()).toEqual([13])
+    vi.setSystemTime(new Date('2026-12-24T01:00:00Z'))
+    await wrapper.setProps({ points: [...points.slice(1), { day: '2026-12-24', value: 2 }], series: [] })
+    expect(partial()).toEqual([13])
+    expect(wrapper.findAll('.daily-bars__table tbody tr')[0]!.text()).toContain('12/24今天，還沒過完')
+    expect(wrapper.findAll('.daily-bars__table tbody tr')[1]!.text()).toContain('12/23週三')
+  })
+
   it('第二種數字畫在自己的一格、各看各的高度；其他只進每日數字表', () => {
     const wrapper = mountToday()
     const second = wrapper.get('.daily-bars__plot--second')

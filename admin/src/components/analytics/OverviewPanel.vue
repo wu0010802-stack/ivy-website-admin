@@ -5,8 +5,8 @@ import { ArrowRight, CircleCheck } from '@element-plus/icons-vue'
 import type { ContactHours, NotFoundSummary } from '../../api/analyticsMore'
 import type { EngagementSummary } from '../../api/engagement'
 import type { TrafficSummary } from '../../api/traffic'
-import { taipeiToday } from '../../admissions/academic'
 import { usePermissions } from '../../composables/usePermissions'
+import { useAuthStore } from '../../stores/auth'
 import AnalyticsExplainer from './AnalyticsExplainer.vue'
 import AnalyticsMeta from './AnalyticsMeta.vue'
 import DailyBars, { type DailySeries } from './DailyBars.vue'
@@ -44,13 +44,13 @@ function retry(items = resources) {
 // 四份一定是同一段期間才一起換；造訪讀不到時整頁留在上一段，其他幾份讀不到的那幾格寫「暫時讀不到」。
 const shown = useSamePeriod({ engagement, traffic, notFound, contact }, () => props.days, 'engagement')
 
-const today = taipeiToday()
 const summary = computed(() => shown.value?.engagement ?? null)
 const metaPeriod = computed(() => (summary.value ? periodText(summary.value.since, summary.value.until) : ''))
 const rangeText = computed(() => (summary.value ? `${summary.value.since.replaceAll('-', '/')}–${summary.value.until.replaceAll('-', '/')}` : ''))
 const sessions = computed(() => summary.value?.totals.sessions ?? 0)
 const bookings = computed(() => (summary.value ? totalBookings(summary.value) : null))
-const trend = computed(() => (summary.value ? visitTrend(summary.value, today) : null))
+// 今天＝這批資料的最後一天（後端的台北日期），不用打開頁面那一刻的：頁面會開著過夜。
+const trend = computed(() => (summary.value ? visitTrend(summary.value, summary.value.until) : null))
 const previous = computed(() => (summary.value?.previous?.sessions ? summary.value.previous : null))
 /** 開頭那一句，數字後面接不接得上「變多還是變少」。 */
 const ending = computed(() => (trend.value ? '；' : '。'))
@@ -115,7 +115,9 @@ const widest = computed(() => Math.max(1, ...sources.value.map((row) => row.sess
 const uncoded = computed(() => (summary.value ? uncodedPosts(summary.value) : null))
 const campuses = computed(() => (summary.value ? campusRows(summary.value, shown.value!.contact) : []))
 const { can } = usePermissions()
-const canSeeResults = computed(() => can('admissions.stats'))
+// 招生統計要有權限、而且這個環境有開招生入學（側欄同一個條件）；不然連過去只會看到「尚未啟用」。
+const auth = useAuthStore()
+const canSeeResults = computed(() => can('admissions.stats') && auth.features.admissions === true)
 </script>
 
 <template>
