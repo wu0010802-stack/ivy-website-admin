@@ -264,12 +264,12 @@ function exportCsv() {
         <div v-if="exportFilename" class="daily-bars__tools">
           <el-button size="small" text data-test="daily-bars-csv" :aria-label="`把「${title}」的每日數字匯出 CSV`" @click="exportCsv">匯出 CSV</el-button>
         </div>
-        <div class="daily-bars__rows">
+        <div class="daily-bars__rows" role="region" tabindex="0" :aria-label="`${title}：每日數字（可左右捲動）`">
           <table>
             <thead><tr><th scope="col">日期</th><th scope="col">{{ valueLabel }}</th><th v-for="item in series" :key="item.label" scope="col">{{ item.label }}</th></tr></thead>
             <tbody>
               <tr v-for="point in newestFirst" :key="point.day">
-                <th scope="row" class="num">{{ short(point.day) }}<span class="daily-bars__row-day">{{ point.partial ? '今天，還沒過完' : `週${point.weekday}` }}</span></th>
+                <th scope="row" class="num">{{ short(point.day) }}<span class="daily-bars__row-day" :class="{ 'is-long': point.partial }">{{ point.partial ? '今天，還沒過完' : `週${point.weekday}` }}</span></th>
                 <td class="num">{{ formatCount(point.value) }}</td>
                 <td v-for="item in series" :key="item.label" class="num">{{ formatCount(item.values[point.index]) }}</td>
               </tr>
@@ -622,6 +622,17 @@ function exportCsv() {
 
   .daily-bars__readout {
     flex-basis: 100%;
+  }
+
+  /* 四欄在手機上剛好放得下，不用左右捲：「今天，還沒過完」換到日期下面。 */
+  .daily-bars__row-day.is-long {
+    display: block;
+    margin-left: 0;
+  }
+
+  .daily-bars__table th,
+  .daily-bars__table td {
+    padding-inline: 5px;
   }
 }
 

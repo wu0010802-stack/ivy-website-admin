@@ -61,7 +61,7 @@ watch(selectedKey, () => { keywordsExpanded.value = false })
 </script>
 
 <template>
-  <section class="gbp" aria-label="Google 商家檔案" :aria-busy="loading">
+  <div class="gbp" :aria-busy="loading">
     <LoadFailure v-if="failed" message="讀不到 Google 商家檔案的資料。" class="gbp__alert" @retry="load" />
     <div v-else-if="loading && !data" class="panel">
       <el-skeleton animated :rows="3" class="panel__body" aria-label="正在讀取 Google 商家檔案" />
@@ -98,7 +98,7 @@ watch(selectedKey, () => { keywordsExpanded.value = false })
                   <th scope="col">月份</th>
                   <th scope="col" class="num">搜尋<wbr>曝光</th>
                   <th scope="col" class="num">地圖<wbr>曝光</th>
-                  <th scope="col" class="num">手機<wbr>占</th>
+                  <th scope="col" class="num">手機占</th>
                   <th scope="col" class="num">電話</th>
                   <th scope="col" class="num">路線</th>
                   <th scope="col" class="num">網站</th>
@@ -126,7 +126,7 @@ watch(selectedKey, () => { keywordsExpanded.value = false })
               <span class="gbp__sub">{{ location.keyword_total > location.keywords.length ? `前 ${location.keywords.length} 個，共 ${formatCount(location.keyword_total)} 個字詞` : `共 ${formatCount(location.keyword_total)} 個字詞` }}</span>
             </h3>
             <p v-if="!location.keywords.length" class="hint">這個月 Google 沒有列出搜尋字詞。</p>
-            <div v-else class="gbp__scroll" role="region" tabindex="0" aria-label="搜尋字詞（可左右捲動）">
+            <div v-else class="gbp__scroll" role="region" tabindex="0" aria-label="在 Google 找到商家檔案的搜尋字詞（可左右捲動）">
               <table class="gbp__table gbp__table--words" data-test="gbp-keywords">
                 <thead><tr><th scope="col">搜尋字詞</th><th scope="col" class="num">曝光</th></tr></thead>
                 <tbody>
@@ -149,7 +149,7 @@ watch(selectedKey, () => { keywordsExpanded.value = false })
         </template>
       </div>
     </section>
-  </section>
+  </div>
 </template>
 
 <style scoped>
@@ -170,6 +170,7 @@ watch(selectedKey, () => { keywordsExpanded.value = false })
 }
 
 .gbp__sub {
+  display: inline-block;
   margin-left: 10px;
   font-size: var(--text-sm);
   font-weight: 400;

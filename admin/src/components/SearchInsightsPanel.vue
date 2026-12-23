@@ -81,7 +81,7 @@ const deviceShare = (clicks: number) => (deviceClicks.value ? `${Math.round((cli
 </script>
 
 <template>
-  <section class="search" aria-label="Google 搜尋" :aria-busy="loading">
+  <div class="search" :aria-busy="loading">
     <LoadFailure v-if="failed" :message="failed" :stale="rangeText" class="search__alert" @retry="load" />
     <div v-if="loading && !data" class="panel">
       <el-skeleton animated :rows="4" class="panel__body" aria-label="正在讀取 Google 搜尋資料" />
@@ -242,7 +242,7 @@ const deviceShare = (clicks: number) => (deviceClicks.value ? `${Math.round((cli
             <div class="panel__body search__body">
               <p v-if="!devices.length" class="hint">這段期間沒有資料。</p>
               <div v-else class="search__scroll">
-                <table class="search__table" data-test="search-devices">
+                <table class="search__table search__table--devices" data-test="search-devices">
                   <thead><tr><th scope="col">裝置</th><th scope="col" class="num">點進<wbr>官網</th><th scope="col" class="num">占</th><th scope="col" class="num">出現<wbr>次數</th><th scope="col" class="num">比例</th><th scope="col" class="num">排名</th></tr></thead>
                   <tbody>
                     <tr v-for="row in devices" :key="row.device">
@@ -261,7 +261,7 @@ const deviceShare = (clicks: number) => (deviceClicks.value ? `${Math.round((cli
         </div>
       </div>
     </div>
-  </section>
+  </div>
 </template>
 
 <style scoped>
@@ -371,6 +371,11 @@ const deviceShare = (clicks: number) => (deviceClicks.value ? `${Math.round((cli
 
 .search__table--words tbody th {
   overflow-wrap: break-word;
+}
+
+/* 裝置名稱只有兩個字，不拆成「手／機」。 */
+.search__table--devices th:first-child {
+  white-space: nowrap;
 }
 
 .search__table tbody tr {

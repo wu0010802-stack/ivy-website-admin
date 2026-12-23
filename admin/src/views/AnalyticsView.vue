@@ -272,6 +272,11 @@ const tocState = ref<{ sections: AnalyticsSection[]; active: string | null }>({ 
 </template>
 
 <style scoped>
+/* 說明與表格裡的長句：最後一行不只剩一個字（會繼承，整頁都算；不支援的瀏覽器照平常斷行）。 */
+.analytics {
+  text-wrap-style: pretty;
+}
+
 /* 條件列：第一行分類在左、條件在右，第二行是這一類的目次（放不下一行時怎麼排，見下面的 @container 與 720px 以下）。
    整塊黏在頁首下面（2026-11-20）：一類有 1,400～8,000px，捲到中段也換得了分類與期間、看得到現在是哪一段。
    做法同招生統計的導覽列：底色用 box-shadow 往右鋪滿、clip-path 裁成一條（不用負邊距，不會多出橫向捲軸、不蓋到側欄）。 */
@@ -404,6 +409,18 @@ const tocState = ref<{ sections: AnalyticsSection[]; active: string | null }>({ 
   .analytics__pair {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* 標題後面的補充（「入學試算」「造訪次數與占當月」）放不下時整段換到下一行、靠左對齊，不拆成「活動代／碼」。 */
+.analytics :deep(.panel__head h2) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 10px;
+}
+
+.analytics :deep(.panel__head h2 > span) {
+  margin-left: 0;
 }
 
 /* 面板標題列一律同一個高度：有「匯出 CSV」的原本比沒有的高 18px，兩欄並排時標題對不齊。

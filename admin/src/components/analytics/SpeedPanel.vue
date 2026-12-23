@@ -163,5 +163,11 @@ function exportVitals() {
     width: 39%;
     padding-left: 0;
   }
+
+  /* 手機的說明字放大到 14px，「量測 1,246 次」會把「次」擠到下一行；這裡留原本的大小、不換行。 */
+  .speed__cell .hint {
+    font-size: var(--text-sm);
+    white-space: nowrap;
+  }
 }
 </style>

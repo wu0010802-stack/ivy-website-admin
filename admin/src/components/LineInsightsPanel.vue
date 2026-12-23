@@ -74,7 +74,7 @@ function signed(value: number | null | undefined): string {
 </script>
 
 <template>
-  <section class="line-insights" aria-label="LINE" :aria-busy="loading">
+  <div class="line-insights" :aria-busy="loading">
     <LoadFailure v-if="failed" :message="failed" :stale="data ? `${data.start.replaceAll('-', '/')}–${data.end.replaceAll('-', '/')}` : ''" class="line-insights__alert" @retry="load" />
     <div v-if="loading && !data" class="panel">
       <el-skeleton animated :rows="3" class="panel__body" aria-label="正在讀取 LINE 的資料" />
@@ -157,7 +157,7 @@ function signed(value: number | null | undefined): string {
         </AnalyticsExplainer>
       </div>
     </section>
-  </section>
+  </div>
 </template>
 
 <style scoped>

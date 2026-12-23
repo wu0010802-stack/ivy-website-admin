@@ -23,9 +23,8 @@ const LIMIT = 10
 const expanded = ref(false)
 const shown = computed(() => (expanded.value ? paths.value : paths.value.slice(0, LIMIT)))
 
-function refText(refs: readonly { ref: string; hits: number }[]): string {
-  return refs.filter((row) => row.ref !== 'crawler').map((row) => `${(NOT_FOUND_REF_LABELS[row.ref] ?? row.ref).replace(/（.*）$/, '')} ${row.hits}`).join('、')
-}
+const refTexts = (refs: readonly { ref: string; hits: number }[]) =>
+  refs.filter((row) => row.ref !== 'crawler').map((row) => `${(NOT_FOUND_REF_LABELS[row.ref] ?? row.ref).replace(/（.*）$/, '')} ${row.hits}`)
 
 function crawlerHits(refs: readonly { ref: string; hits: number }[]): number {
   return refs.find((row) => row.ref === 'crawler')?.hits ?? 0
@@ -34,7 +33,7 @@ function crawlerHits(refs: readonly { ref: string; hits: number }[]): number {
 function exportCsv() {
   if (!data.value) return
   saveAnalyticsCsv(analyticsCsvName('找不到的網址', '全站', period.value), ['網址', '訪客次數', '訪客從哪裡來', '爬蟲次數', '最後一次'],
-    paths.value.map((row) => [row.path, row.visitor_hits, refText(row.refs), crawlerHits(row.refs), row.last_day]))
+    paths.value.map((row) => [row.path, row.visitor_hits, refTexts(row.refs).join('、'), crawlerHits(row.refs), row.last_day]))
 }
 </script>
 
@@ -67,7 +66,7 @@ function exportCsv() {
               <tr v-for="row in shown" :key="row.path">
                 <th scope="row" class="not-found__path">{{ row.path }}</th>
                 <td class="num">{{ formatCount(row.visitor_hits) }}</td>
-                <td class="not-found__refs">{{ refText(row.refs) || '—' }}</td>
+                <td class="not-found__refs"><template v-if="refTexts(row.refs).length"><span v-for="(text, index) in refTexts(row.refs)" :key="text" class="not-found__keep">{{ text }}{{ index < refTexts(row.refs).length - 1 ? '、' : '' }}</span></template><template v-else>—</template></td>
                 <td class="num">{{ formatCount(crawlerHits(row.refs)) }}</td>
                 <td class="num">{{ row.last_day.slice(5).replace('-', '/') }}</td>
               </tr>

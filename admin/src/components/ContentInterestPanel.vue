@@ -580,7 +580,7 @@ function exportCampusPrefs() {
                   </div>
                   <div class="interest__scroll">
                     <table class="interest__table interest__table--rows" data-test="interest-browser-sources">
-                      <thead><tr><th scope="col">最早一次造訪的來源</th><th scope="col" class="num">瀏覽器</th><th scope="col" class="num">之後有預約<span class="interest__of">占這個來源的瀏覽器</span></th></tr></thead>
+                      <thead><tr><th scope="col" class="interest__breakable">最早一次<wbr>造訪的來源</th><th scope="col" class="num">瀏覽器</th><th scope="col" class="num">之後有預約<span class="interest__of">占這個來源的瀏覽器</span></th></tr></thead>
                       <tbody>
                         <tr v-for="row in browserSources" :key="row.source">
                           <th scope="row">{{ row.name }}<span v-if="row.note" class="interest__label-note">{{ row.note }}</span></th>
@@ -1106,7 +1106,8 @@ function exportCampusPrefs() {
 
 /* 數字欄的表頭：欄位放得下就一行；放不下（手機、半寬的卡片）時只在模板標了 <wbr> 的位置斷行，
    不會斷成「送出預\A約」這種樣子，名稱那一欄也多一點空間（2026-11-20 可讀性）。 */
-.interest__table thead th.num {
+.interest__table thead th.num,
+.interest__breakable {
   white-space: normal;
   word-break: keep-all;
 }
@@ -1502,6 +1503,11 @@ function exportCampusPrefs() {
   .interest__bars--inline .interest__bar-note {
     font-size: var(--text-sm);
     white-space: normal;
+  }
+
+  /* 「共 163 次」一行寫完，不把「次」留到下一行；「停留 1 分 5 秒」比較長，照舊可以換行。 */
+  .interest__bars--short .interest__bar-note {
+    white-space: nowrap;
   }
 
   .interest__more {

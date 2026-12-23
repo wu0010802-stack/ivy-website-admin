@@ -82,7 +82,7 @@ const trendMixed = computed(() => !latestMixed.value && trends.value.some(({ wee
 </script>
 
 <template>
-  <section class="crux" aria-label="Chrome 真實使用者" :aria-busy="loading">
+  <div class="crux" :aria-busy="loading">
     <LoadFailure v-if="failed" :message="failed" class="crux__alert" @retry="load" />
     <div v-else-if="loading && !data" class="panel">
       <el-skeleton animated :rows="3" class="panel__body" aria-label="正在讀取 Chrome 真實使用者數據" />
@@ -140,7 +140,7 @@ const trendMixed = computed(() => !latestMixed.value && trends.value.some(({ wee
               <table class="crux__table crux__table--trend">
                 <caption>{{ CRUX_DEVICE_LABELS[trend.device.form_factor] }}</caption>
                 <thead>
-                  <tr><th scope="col">到這天為止的 28 天</th><th v-for="metric in CRUX_METRICS" :key="metric.key" scope="col" class="num">{{ VITAL_LABELS[metric.vital].name }}</th></tr>
+                  <tr><th scope="col" class="crux__until">到這天為止的 28 天</th><th v-for="metric in CRUX_METRICS" :key="metric.key" scope="col" class="num">{{ VITAL_LABELS[metric.vital].name }}</th></tr>
                 </thead>
                 <tbody>
                   <tr v-for="week in trend.weeks" :key="week.last_date">
@@ -159,7 +159,7 @@ const trendMixed = computed(() => !latestMixed.value && trends.value.some(({ wee
         </template>
       </div>
     </section>
-  </section>
+  </div>
 </template>
 
 <style scoped>
@@ -281,6 +281,10 @@ const trendMixed = computed(() => !latestMixed.value && trends.value.some(({ wee
 .crux__table--trend th,
 .crux__table--trend td {
   padding: 6px 10px;
+}
+
+.crux__until {
+  white-space: nowrap;
 }
 
 @media (max-width: 720px) {

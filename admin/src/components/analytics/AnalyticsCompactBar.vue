@@ -94,8 +94,10 @@ function changeDays(event: Event) {
   cursor: pointer;
 }
 
+/* 選單照目前選的字寬，箭頭跟在字後面；不支援的瀏覽器照最長的選項。 */
 .compact-bar__item:first-child select {
   font-weight: 600;
+  field-sizing: content;
 }
 
 .compact-bar .el-icon {
