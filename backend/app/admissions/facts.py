@@ -9,14 +9,14 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any, Literal
 
-from sqlalchemy import ColumnElement, Date, and_, case, cast, func, not_, or_, select, tuple_
+from sqlalchemy import ColumnElement, Date, and_, case, cast, func, not_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from app.admissions.constants import MISSING_CHILD_NAME
 from app.admissions.funnel import derive_stage
 from app.admissions.grades import grade_label
 from app.admissions.models import RecruitmentContactLog, RecruitmentEventLog, RecruitmentVisit
+from app.admissions.same_child import paid_on_another_visit
 from app.admissions.waiting import WaitingState, waiting_state
 from app.common.timezones import OPERATING_TZ
 
@@ -46,8 +46,7 @@ def given_up() -> ColumnElement[bool]:
 
     - 老師最後一次的決定是「不用再追」：記錄聯絡時沒排下次，或把排好的下次聯絡改成不用再追。
       之後又退回「已訪視」的（取消預繳、取消註冊、取消退出）不算數：那是另一個階段的決定，要重新聯絡。
-    - 同一個孩子（同校、同姓名生日）另一次參觀已經預繳：帶爺爺奶奶再來看一次的家庭會有兩筆，
-      第一筆不能再叫人打電話問要不要讀。
+    - 同一個孩子另一次參觀已經預繳（same_child.py）。
 
     兩段都是不跟外層連動的子查詢，整批只算一次；一筆一筆去查歷程，一萬筆訪視要多花一秒多。"""
     v, e, log, other = RecruitmentVisit, RecruitmentEventLog, RecruitmentContactLog, aliased(RecruitmentVisit)
@@ -80,13 +79,7 @@ def given_up() -> ColumnElement[bool]:
         .outerjoin(contacts, contacts.c.visit_id == other.id)
         .where(other.follow_up_at.is_(None), closed.is_not(None), or_(reopened.is_(None), closed > reopened))
     )
-    paid_on_another_visit = select(other.campus_key, other.child_name, other.birthday).where(
-        other.has_deposit.is_(True), other.anonymized_at.is_(None), other.birthday.is_not(None), other.child_name != MISSING_CHILD_NAME,
-    )
-    return and_(
-        v.has_deposit.is_(False), v.withdrawn_at.is_(None),
-        or_(v.id.in_(decided), tuple_(v.campus_key, v.child_name, v.birthday).in_(paid_on_another_visit)),
-    )
+    return and_(v.has_deposit.is_(False), v.withdrawn_at.is_(None), or_(v.id.in_(decided), paid_on_another_visit()))
 
 
 def recent_condition(event: RecentEvent, today: date) -> ColumnElement[bool]:

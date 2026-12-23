@@ -9,11 +9,12 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from typing import Literal, get_args
 
-from sqlalchemy import ColumnElement, and_, func, literal_column, or_
+from sqlalchemy import ColumnElement, and_, func, literal_column, not_, or_
 
 from app.admissions.academic import current_term
 from app.admissions.grades import underage
 from app.admissions.models import RecruitmentVisit
+from app.admissions.same_child import paid_on_another_visit
 from app.common.timezones import today_local
 
 # 後三個不是欄位沒填：
@@ -59,9 +60,11 @@ def missing_condition(field: MissingField, now: datetime) -> ColumnElement[bool]
         "grade": and_(v.grade.is_(None), func.coalesce(underage(), literal_column("false")).is_(False)),
         "category": v.source_category.is_(None),
         "guide": _blank(v.tour_guide_name),
+        # 同一個孩子另一次參觀已經預繳的不用補：替他填一個「未預繳原因」會混進原因分佈。
         "reason": and_(
             v.no_deposit_reason.is_(None), v.has_deposit.is_(False), v.withdrawn_at.is_(None),
             v.visit_date <= today - timedelta(days=REASON_AFTER_DAYS),
+            not_(paid_on_another_visit()),
         ),
     }
     return and_(v.anonymized_at.is_(None), v.visit_date > today - timedelta(days=WINDOW_DAYS), fields[field])

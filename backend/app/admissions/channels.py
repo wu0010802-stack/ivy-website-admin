@@ -20,7 +20,7 @@ CHANNELS: tuple[str, ...] = ("親友介紹", "哥哥姊姊讀過或正在讀", "
 
 # 只拆「、」「，」「,」「；」與換行。「／」不拆：選項本身就有（住附近／路過看到、傳單／DM）。
 _SPLIT = re.compile(r"[、，,；;\n]")
-# 比對時不看空白與標點。
+# 比對時不看空白與標點（「IG 廣告」「路 過」）；另外再用換成一格空白的比一次，「FB/IG」才不會黏成一個字。
 _IGNORED = re.compile(r"[\s\-_/／・．.。:：()（）\[\]「」『』]+")
 
 
@@ -34,11 +34,13 @@ def _word(text: str) -> str:
 _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("親友介紹", re.compile("介紹|推薦|社團|群組")),
     ("哥哥姊姊讀過或正在讀", re.compile("哥哥|姊姊|姐姐|弟弟|妹妹|兄姊|兄姐|兄弟|姊妹|姐妹|手足|舊生|畢業生|在校生")),
-    ("傳單／DM", re.compile(f"傳單|海報|夾報|{_word('dm')}")),
+    ("傳單／DM", re.compile("傳單|海報|夾報")),
     ("網路上看到", re.compile(
         "網路|網站|官網|上網|搜尋|google|谷歌|估狗|facebook|臉書|面書|粉專|粉絲|instagram|youtube|threads|dcard|ptt|抖音|部落格|評論|評價|"
         + "|".join(_word(word) for word in ("fb", "ig", "yt", "line"))
     )),
+    # 在網路後面：「FB DM」是臉書私訊，不是傳單。
+    ("傳單／DM", re.compile(_word("dm"))),
     ("住附近／路過看到", re.compile("附近|路過|經過|招牌|看板|隔壁|對面|住家|家裡近|離家近")),
     ("親友介紹", re.compile("朋友|親友|親戚|友人|同事|同學|鄰居|家長|口碑")),
     # 放最後：「朋友小孩就讀」「鄰居的孩子讀過」是親友，不是自己家的兄姊。
@@ -48,11 +50,12 @@ _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
 
 def channel_of(text: str) -> str:
     """一個寫法屬於哪個管道；認不出來的歸「其他」。"""
-    key = _IGNORED.sub("", unicodedata.normalize("NFKC", text).casefold())
+    folded = unicodedata.normalize("NFKC", text).casefold()
+    joined, spaced = _IGNORED.sub("", folded), _IGNORED.sub(" ", folded)
     for channel in CHANNELS:
-        if key == _IGNORED.sub("", unicodedata.normalize("NFKC", channel).casefold()):
+        if joined == _IGNORED.sub("", unicodedata.normalize("NFKC", channel).casefold()):
             return channel
-    return next((channel for channel, pattern in _RULES if pattern.search(key)), OTHER)
+    return next((channel for channel, pattern in _RULES if pattern.search(joined) or pattern.search(spaced)), OTHER)
 
 
 def split_source(source: str | None) -> list[str]:

@@ -69,13 +69,15 @@ def test_channels_are_the_booking_form_options():
 @pytest.mark.parametrize(("text", "channel"), [
     ("FB", "網路上看到"), ("fb 廣告", "網路上看到"), ("臉書粉專", "網路上看到"), ("IG", "網路上看到"), ("Google 評論", "網路上看到"),
     ("GOOGLE地圖", "網路上看到"), ("官網", "網路上看到"), ("line@", "網路上看到"), ("ＦＢ", "網路上看到"),
+    # 兩個縮寫用「/」、空白隔開的，拿掉標點後會黏成一個字；「FB DM」是臉書私訊，不是傳單。
+    ("FB/IG", "網路上看到"), ("FB IG", "網路上看到"), ("ＬＩＮＥ／ＦＢ", "網路上看到"), ("FB DM", "網路上看到"), ("fb-dm", "網路上看到"),
     ("朋友介紹", "親友介紹"), ("同事推薦", "親友介紹"), ("鄰居", "親友介紹"), ("媽媽社團", "親友介紹"), ("LINE 群組", "親友介紹"),
     # 「介紹」優先：是別人介紹的，不是自己家的孩子在讀。
     ("哥哥同學的媽媽介紹", "親友介紹"),
     ("哥哥在本園就讀", "哥哥姊姊讀過或正在讀"), ("姐姐讀大班", "哥哥姊姊讀過或正在讀"), ("舊生", "哥哥姊姊讀過或正在讀"),
     # 只寫「讀過」「就讀中」的是自己家的；寫了是朋友、鄰居的孩子在讀，就是親友。
     ("以前讀過", "哥哥姊姊讀過或正在讀"), ("就讀中", "哥哥姊姊讀過或正在讀"), ("朋友小孩就讀", "親友介紹"), ("鄰居的孩子讀過", "親友介紹"),
-    ("看到傳單", "傳單／DM"), ("DM", "傳單／DM"), ("夾報", "傳單／DM"),
+    ("看到傳單", "傳單／DM"), ("DM", "傳單／DM"), ("夾報", "傳單／DM"), ("臉書看到傳單", "傳單／DM"), ("路邊發的 dm", "傳單／DM"),
     ("住附近", "住附近／路過看到"), ("路過", "住附近／路過看到"), ("看到招牌", "住附近／路過看到"),
     # 認不出來的不猜；英文縮寫要整個字才算。
     ("自己來的", OTHER), ("admin", OTHER), ("fbi", OTHER), ("林太太", OTHER),
@@ -662,6 +664,25 @@ async def test_progress_endpoints_scope(app, admin_client, reception_yihua_clien
         assert [row["campus_key"] for row in (await granted.get(f"{ADMISSIONS}/progress/campuses")).json()["rows"]] == ["minghua"]
     finally:
         await granted.aclose()
+
+
+async def test_no_reason_needed_when_the_child_paid_on_another_visit(admin_client, db_session):
+    """同一個孩子來了兩次、第二次預繳：第一筆不用再補「未預繳原因」，不然只能替已預繳的孩子編一個原因、混進原因分佈。
+    生日不同、別校的是另一個孩子；沒填生日的認不出來，照樣要補。"""
+    seen, same = today_local() - timedelta(days=30), date(2023, 5, 5)
+    first = add_visit(db_session, visit_date=seen, child_name="來了兩次", birthday=same)
+    add_visit(db_session, visit_date=seen + timedelta(days=7), child_name="來了兩次", birthday=same, has_deposit=True)
+    wanted = [
+        add_visit(db_session, visit_date=seen, child_name="來了兩次", birthday=date(2023, 5, 6)),
+        add_visit(db_session, visit_date=seen, child_name="來了兩次"),
+        add_visit(db_session, visit_date=seen, child_name="別校預繳", birthday=same),
+    ]
+    add_visit(db_session, campus_key="minghua", visit_date=seen, child_name="別校預繳", birthday=same, has_deposit=True)
+    await db_session.commit()
+    listing = (await admin_client.get(f"{ADMISSIONS}/records?campus_key=yihua&missing=reason")).json()
+    assert {row["id"] for row in listing} == {str(visit.id) for visit in wanted}
+    assert str(first.id) not in {row["id"] for row in listing}
+    assert (await admin_client.get(f"{ADMISSIONS}/progress?campus_key=yihua")).json()["missing"]["reason"] == len(wanted)
 
 
 async def test_missing_counts_open_the_same_records(admin_client, db_session):

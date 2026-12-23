@@ -21,7 +21,7 @@ FIRST_CONTACT_DAYS = 3
 
 WaitingState = Literal["open", "dropped", "passed"]
 ContactState = Literal["due", "never", "new", "scheduled"]
-# 「該聯絡的」：約好的時間到了，或參觀後一直沒聯絡、也沒排。
+# 「該聯絡的」：約好的時間到了，或參觀後還沒排聯絡時間（never：大多一次都沒聯絡過，也有聯絡過、預繳後又取消的）。
 NEEDS_CONTACT: tuple[ContactState, ...] = ("due", "never")
 
 

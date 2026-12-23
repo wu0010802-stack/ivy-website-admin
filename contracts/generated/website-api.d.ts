@@ -12059,7 +12059,7 @@ export interface components {
         };
         /**
          * ProgressContact
-         * @description 還在考慮、現在該聯絡的家長：約好的時間到了（due），或參觀後一直沒聯絡（never）。
+         * @description 還在考慮、現在該聯絡的家長：約好的時間到了（due），或參觀滿幾天還沒排聯絡時間（never，含取消預繳後還沒重新聯絡的）。
          */
         ProgressContact: {
             /** Due */

@@ -186,7 +186,7 @@ def compute_terms(facts: Sequence[VisitFact], today: date, always: Iterable[Term
 
 
 def compute_contact(facts: Iterable[VisitFact], now: datetime, today: date) -> dict[str, Any]:
-    """該聯絡的家長：約好的時間到了（due）、參觀後一直沒聯絡（never）。"""
+    """該聯絡的家長：約好的時間到了（due）、參觀後還沒排聯絡時間（never）。"""
     due: list[date] = []
     never: list[date] = []
     for fact in facts:
