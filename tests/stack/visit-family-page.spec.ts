@@ -119,6 +119,25 @@ test('家庭版面：已到場 → 記錄聯絡 → 移到已預繳 → 看板�
     await mobile.context.close()
   })
 
+  // iPhone 直拿、Safari 工具列還在時只有約 664 高；這一欄在視窗最下面，日曆曾經整個開到畫面外。
+  await test.step('手機 390×664：記錄聯絡選「自選時間」，整個日曆在畫面裡，點欄位不會誤選日子', async () => {
+    const mobile = await openAs(browser, 'campus_admin', { viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true })
+    await gotoAdmin(mobile.page, `/visit-requests/${booked.id}`, '案件明細')
+    await mobile.page.getByRole('button', { name: '記錄聯絡' }).tap()
+    const dialog = mobile.page.getByRole('dialog', { name: '記錄聯絡' })
+    await dialog.getByText('自選時間', { exact: true }).tap()
+    const field = dialog.getByLabel('自選下次聯絡時間')
+    await field.tap()
+    const calendar = mobile.page.locator('.el-picker__popper:visible')
+    await expect(calendar.locator('.el-date-table__row').last()).toBeInViewport({ ratio: 1 })
+    await expect(calendar.getByRole('button', { name: '確認' })).toBeInViewport({ ratio: 1 })
+    await expect(field).toHaveValue('')
+    await calendar.locator('td.available').last().tap()
+    await calendar.getByRole('button', { name: '確認' }).tap()
+    await expect(field).toHaveValue(/ 10:00$/)
+    await mobile.context.close()
+  })
+
   await api.dispose()
 
   /** 換階段的確認框（TransitionDialog，不是 ElMessageBox）：照 admissions-flow 的 moveCard 用標題與動作鍵。 */

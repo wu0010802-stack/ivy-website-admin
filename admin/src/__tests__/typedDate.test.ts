@@ -1,5 +1,6 @@
 // 生日與參觀日期打民國年：紙本寫 111/05/03，存進去要是 2022-05-03，不能變成西元 111 年。
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent } from 'vue'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import DateInput from '../components/DateInput.vue'
@@ -100,6 +101,28 @@ describe('生日欄', () => {
       expect(onUpdate.mock.calls.filter(([value]) => value), typed).toEqual([])
       expect((input.element as HTMLInputElement).value).toBe(shown)
     }
+  })
+
+  // 三個對話框都在範本裡直接呼叫 birthdayStart()：表單欄位掛上後會再畫一次，每次給不同的 Date，
+  // 日曆就會翻回 4 年前，照著點日子會把 2020-03 的生日存成 2022-12。
+  it.each([
+    ['已有生日，停在那個月、標出那一天', '2020-03-10', '2020', 'March', '10'],
+    ['還沒填，停在 4 年前', null, '2022', 'December', undefined],
+  ])('在表單裡打開日曆：%s', async (_name, birthday, year, month, marked) => {
+    at('2026-12-22T10:30:00+08:00')
+    const Form = defineComponent({
+      components: { DateInput },
+      setup: () => ({ birthday, birthdayStart }),
+      template: '<el-form><el-form-item label="生日"><DateInput :model-value="birthday" :default-value="birthdayStart()" /></el-form-item></el-form>',
+    })
+    const wrapper = mount(Form, { global: { plugins: [ElementPlus] }, attachTo: document.body })
+    wrappers.push(wrapper)
+    await flushPromises()
+    await wrapper.get('input').trigger('focus')
+    await flushPromises()
+    const labels = Array.from(document.querySelectorAll('.el-date-picker__header-label'), (label) => label.textContent?.trim())
+    expect(labels).toEqual([year, month])
+    expect(document.querySelector('.el-date-table td.current')?.textContent?.trim()).toBe(marked)
   })
 
   it('清空照樣是清除', async () => {

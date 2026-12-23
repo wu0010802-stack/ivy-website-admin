@@ -80,8 +80,9 @@ function numeral(word: string): number {
   return ones === undefined ? digit(word) : digit(tens || '一') * 10 + (ones ? digit(ones) : 0)
 }
 // 只換接在「月、點」後面，或後面就是「點、月、日、號、分」的；換完補一個分隔，不和後面的數字黏在一起。
+// 前面就是阿拉伯數字時也先隔開：「1/4 兩點半」不能變成 1/42 點半。
 const withDigits = (text: string) =>
-  text.replace(/([月點]?)([一二三]?十[一二三四五六七八九]?|[一二兩三四五六七八九])(?=([點月日號分]?))/g,
+  text.replace(/(\d)(?=[一二兩三四五六七八九十])/g, '$1|').replace(/([月點]?)([一二三]?十[一二三四五六七八九]?|[一二兩三四五六七八九])(?=([點月日號分]?))/g,
     (all, before: string, word: string, after: string) => (before || after ? `${before}${numeral(word)}${after ? '' : '|'}` : all))
 
 const halfWidth = (text: string) => text.replace(/[！-～]/g, (char) => String.fromCharCode(char.charCodeAt(0) - 0xfee0))

@@ -22,5 +22,10 @@ export const visitBirthdayDisabled = (date: Date): boolean => outside(date, VISI
 
 export const BIRTHDAY_PLACEHOLDER = '可打民國年，例如 111/5/3'
 
-/** 日曆打開時停在哪個月。 */
-export const birthdayStart = (): Date => yearsAgo(TYPICAL_AGE_YEARS)
+let start = yearsAgo(TYPICAL_AGE_YEARS)
+/** 日曆打開時停在哪個月。同一天都回同一個 Date：範本每次重畫都會呼叫，換了物件，日曆就會翻回這個月，蓋掉已填的生日。 */
+export function birthdayStart(): Date {
+  const date = yearsAgo(TYPICAL_AGE_YEARS)
+  if (date.getTime() !== start.getTime()) start = date
+  return start
+}
