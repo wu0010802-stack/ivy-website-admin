@@ -3,20 +3,20 @@
 每筆訪視取參觀日與最後一筆 deposit_added 事件的台北日期，算「參觀後第 N 天的累積預繳率」
 （Kaplan–Meier），並比較某一組訪視的預繳是否比另一組慢（Poisson-binomial）。
 警示怎麼分組（本月 vs 其他月份、某來源 vs 其他來源）由 stats.py 決定；這裡不知道月份與來源的口徑。
-只讀：不 flush、不 commit。
+事後補登的訪視（建檔比參觀晚一個多月，2026-12-23）整筆不列入：標預繳的那天是補登那天，不是真的收到那天；
+只留沒預繳的又會把比率拉低，補登一批舊資料「本月預繳比過去慢」就再也不會響。
+只有純函式：訪視由呼叫端用 facts.load_facts 讀好（同一批資料不查兩次）。
 """
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession
-
 from app.admissions import estimation
-from app.admissions.models import RecruitmentEventLog, RecruitmentVisit
+from app.admissions.facts import BACKFILL_DAYS, VisitFact
 from app.common.timezones import OPERATING_TZ
 
 PACE_MIN_EVENTS = 10
@@ -44,36 +44,25 @@ class PaceVisit:
     def missing_time(self) -> bool:
         return self.deposited and self.deposit_date is None
 
+    @property
+    def backfilled(self) -> bool:
+        return (self.created_at.astimezone(OPERATING_TZ).date() - self.visit_date).days > BACKFILL_DAYS
 
-async def load_visits(db: AsyncSession, filters: list[Any]) -> list[PaceVisit]:
-    """母體同 /stats（filters 由 stats._base_filters 產生），已匿名化的照算（事件在匿名化後保留）。"""
-    v, e = RecruitmentVisit, RecruitmentEventLog
-    last_deposit = (
-        select(e.recruitment_visit_id.label("visit_id"), func.max(e.created_at).label("deposit_at"))
-        .where(e.event_type == "deposit_added")
-        .group_by(e.recruitment_visit_id)
-        .subquery()
-    )
-    stmt = (
-        select(v.id, v.month, v.source, v.created_at, v.visit_date, v.has_deposit, v.withdrawn_at, last_deposit.c.deposit_at)
-        .select_from(v)
-        .outerjoin(last_deposit, last_deposit.c.visit_id == v.id)
-        .where(*filters)
-    )
-    visits: list[PaceVisit] = []
-    for row in (await db.execute(stmt)).all():
-        deposited = bool(row.has_deposit) or row.withdrawn_at is not None
-        deposit_date = row.deposit_at.astimezone(OPERATING_TZ).date() if deposited and row.deposit_at is not None else None
-        visits.append(PaceVisit(
-            visit_id=row.id, month=row.month, source=row.source, created_at=row.created_at,
-            visit_date=row.visit_date, deposited=deposited, deposit_date=deposit_date,
-        ))
-    return visits
+
+def visits_of(facts: Iterable[VisitFact]) -> list[PaceVisit]:
+    """母體就是傳進來的訪視（/stats 的範圍），已匿名化的照算（事件在匿名化後保留）。"""
+    return [
+        PaceVisit(
+            visit_id=fact.visit_id, month=fact.month, source=fact.source, created_at=fact.created_at,
+            visit_date=fact.visit_date, deposited=fact.ever_deposited, deposit_date=fact.deposit_on,
+        )
+        for fact in facts
+    ]
 
 
 def _observation(visit: PaceVisit, today: date) -> tuple[int, bool] | None:
-    """(天數, 是否預繳)；參觀日在未來、預繳過卻沒有時間的不列入（規格 §4.1、§4.3）。"""
-    if visit.visit_date > today or visit.missing_time:
+    """(天數, 是否預繳)；參觀日在未來、預繳過卻沒有時間（規格 §4.1、§4.3）、事後補登的不列入。"""
+    if visit.visit_date > today or visit.missing_time or visit.backfilled:
         return None
     if visit.deposited and visit.deposit_date is not None:
         return max(0, (visit.deposit_date - visit.visit_date).days), True
@@ -92,7 +81,8 @@ def deposit_timing(visits: list[PaceVisit], today: date) -> dict[str, Any]:
     base = {
         "visits": len(counted),
         "deposited": deposited,
-        "missing_time": sum(1 for visit in visits if visit.missing_time),
+        "missing_time": sum(1 for visit in visits if visit.missing_time and not visit.backfilled),
+        "backfilled": sum(1 for visit in visits if visit.backfilled),
         "min_events": PACE_MIN_EVENTS,
     }
     if deposited < PACE_MIN_EVENTS:

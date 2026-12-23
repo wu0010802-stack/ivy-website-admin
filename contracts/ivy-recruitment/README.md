@@ -88,7 +88,7 @@ uv run python scripts/export_ivy_recruitment.py --campus yihua=1 --campus renwu=
 ## 刻意與園務不同的地方（併入時由園務決定要不要跟進）
 
 1. 統計比率分母為 0 回 `null`（畫面顯示「—」）；園務回 0，會把「沒有資料」看成「轉換率零」。
-2. 來源分析依原文分組；園務的來源別名合併表（`_SOURCE_GROUP_ALIASES`，義華專屬字詞）沒有移植。
+2. 來源分析 2026-12-23 起依「管道」歸類（第 22 點），之前依原文分組（`/stats` 的 `by_source`、`top_source_names` 仍是原文）；園務的來源別名合併表（`_SOURCE_GROUP_ALIASES`，義華專屬字詞）沒有移植。
 3. 主鍵是 uuid、時間存 UTC（匯出時才轉台北時間 naive）。
 4. 「已註冊」只有 `enrolled` 旗標與註冊日期 `enrolled_on`，沒有學生檔；退註冊、取消註冊只要 `admissions.convert`，不刪學生檔。
 5. 年級固定四個名稱（幼幼班、小班、中班、大班），存名稱不存 `class_grades.id`。
@@ -100,9 +100,9 @@ uv run python scripts/export_ivy_recruitment.py --campus yihua=1 --campus renwu=
 11. 未預繳：`/stats` 只回分布與數字（`no_deposit_reasons`、`no_deposit_priority`、`no_deposit_summary`）；名單是 `GET /no-deposit-records`（對應園務 `/no-deposit-analysis`），query 與 `summary` 口徑照抄，另篩入學學年學期，每列只回畫面要的欄位（不含電話、地址、生日）。母體同園務：未預繳且未退出（退預繳後殘留的高潛力原因不算）。排序：園務 `ORDER BY month DESC, seq_no` 是字串排序（同月「10」排在「2」前面，`99.12` 排在 `115.01` 前面），官網改成民國月份排序鍵降序、序號開頭數字升序（沒有數字的排在後面），再以 `created_at`、`id` 收尾。已匿名化的列不另標示（姓名欄已是匿名化文字）。
 12. 統計的參考月份必須是三位數民國年月（`115.09`）；格式錯（含 `99.12`）回 422 `INVALID_REFERENCE_MONTH`（訊息照園務原文），園務是未處理的 `ValueError`（500）。
 13. 唯一幼生 `unique_visit`／`unique_deposit` 對已匿名化的列以列 id 計：匿名化後姓名與生日都被清掉，照「姓名｜生日」去重會把不同孩子併成同一個；代價是同一個孩子的一筆訪視匿名化後，唯一幼生由 1 變 2（六個計數與比率不受影響）。
-14. 五校比較（`GET /compare`）是官網延伸，數字是招生案件數（同一個孩子在兩校各參觀一次算兩筆）；回物件 `{as_of, school_year, semester, rows}`，比率附分子分母；併入後對應園務平台層的跨租戶報表。
+14. 五校比較（`GET /compare`）是官網延伸，數字是招生案件數（同一個孩子在兩校各參觀一次算兩筆）；回物件 `{as_of, school_year, semester, rows}`，比率附分子分母；併入後對應園務平台層的跨租戶報表。`school_year` 可以不帶（2026-12-23 起）＝所有入學學年都算，這時名額兩欄是 `null`。
 15. 同階段轉換（X→X）回 422 `TRANSITION_NOT_ALLOWED`；園務回 409 `STAGE_ALREADY`。
-16. 未預繳的「逾期」（預設 14 天、`overdue_days`）與「冷名單」（90 天）看**參觀日** `visit_date`：參觀日 <= 台北今天－N 天就算（2026-10-06 起）；園務看 `created_at`（建檔時間 <= 現在－N 天），補登舊訪視或預約隔很多天才按已到場時，逾期會從建檔那天重新起算。近 30／90 天、來源失衡的 90 天窗口仍照園務看 `created_at`。
+16. 未預繳的「逾期」（預設 14 天、`overdue_days`）與「冷名單」（90 天）看**參觀日** `visit_date`：參觀日 <= 台北今天－N 天就算（2026-10-06 起）；園務看 `created_at`（建檔時間 <= 現在－N 天），補登舊訪視或預約隔很多天才按已到場時，逾期會從建檔那天重新起算。近 30／90 天、來源失衡的 90 天窗口原本照園務看 `created_at`，2026-12-23 起也看參觀日（第 21 點）。
 17. 訪視明細的 `has_deposit=false` 篩選排除已退出（`withdrawn_at` 有值）的列，和統計的未預繳同一批（2026-10-06 起）；園務明細的「未預繳」篩選只看 `has_deposit`。
 18. 區域分析（2026-10-08，`docs/specs/2026-10-08-admissions-area-design.md`）：`district` 由官網伺服器從**地址文字**解析出行政區名填寫（行政區字串，例「三民區」；舊高雄縣鄉鎮市如「仁武鄉」轉成新區名；門牌資料尚未匯入、只比對到區、里有歧義時也有值），表單仍不收；高雄市門牌坐標開放資料只用來補里與座標（到本校的距離），不決定行政區。外縣市地址（`outside_kaohsiung`）與解析不出高雄市區名的地址，官網的 `district` 為 NULL；園務由後端 regex 從地址切出「○○區」（未寫進欄位時查詢當下解析），外縣市地址也會切出該縣市的「○○區」。兩邊口徑不同（官網只認高雄市 38 區並處理舊高雄縣鄉鎮、外縣市留空；園務 regex 只認「○○區」字樣、不分縣市），併入時要擇一。官網另有 `recruitment_visit_geo`（里、比對等級、未定位原因、到本校直線距離），以及公開資料表 `geo_doorplates`、`geo_kindergartens`、`geo_dataset_status`（之後另有 `geo_village_population`，2026-10-14 起再加各里出生、遷入遷出、年齡的月份歷史 `geo_village_births`、`geo_village_migration`、`geo_village_ages`，以及各里所得 `geo_village_income`、新成屋交屋 `geo_new_home_sales`；同日另加托嬰名單 `geo_babycare` 與附近園所異動紀錄 `geo_provider_events`；2026-10-15 再加幼兒園公告收費 `geo_kindergarten_fees`，並在 `geo_kindergartens`、`geo_babycare` 加同業比較欄位；2026-10-20 再加預售建案 `geo_presale_buildcases`、地號座標 `geo_parcel_points`，以及幼兒園裁罰 `geo_kindergarten_penalties`（不存任何人名）、評鑑 `geo_kindergarten_evaluations`），都不在轉移契約內。官網不做地址分析同意勾選，`geocoding_consent_at` 仍不填；家長地址不送任何外部服務（園務送 Google／TGOS）。匿名化時清掉里與距離、保留 `district`（同園務）。
 19. 預繳速度與可能範圍（2026-10-12，`docs/specs/2026-10-12-admissions-deposit-pace-design.md`），都是讀取時計算、不改資料表與匯出：
@@ -113,6 +113,22 @@ uv run python scripts/export_ivy_recruitment.py --campus yihua=1 --campus renwu=
     - 班別、來源、帶參觀老師、行政區、里、距離帶、五校比較每列多 `visit_to_deposit_range`：Beta 收縮（事前強度 10、全體 (預繳+1)/(參觀+2)）的 80% 範圍。
     - 算法集中在 `backend/app/admissions/estimation.py`（只用標準函式庫），併入時由園務決定要不要跟進。
 20. 退出原因分類（2026-10-15，`docs/specs/2026-10-15-withdraw-reason-category-design.md`）：退預繳、退註冊時必選八項之一、說明選填；園務是必填的自由文字。官網的取消註冊（已註冊往回退）照舊必填文字。`/stats` 多 `withdraw_reasons`（分退預繳、退註冊，「未分類」＝改版前退出）與 `withdraw_total`。
+21. 近 30／90 天（`decision_summary.rolling_30d`／`rolling_90d`）與來源失衡的 90 天窗口看**參觀日**，含今天、不含未來的日期（2026-12-23 起）；園務看 `created_at`，補登一批舊訪視「近 30 天」就會暴增。
+22. 來源依「管道」歸類（2026-12-23，`docs/specs/2026-12-23-admissions-progress-design.md`，算法在 `backend/app/admissions/channels.py`）：
+    - 官網預約帶過來的來源是複選的選項用「、」串起來，照原文分組時每一種組合都是一個來源。改成拆開後每個管道各算一次（同帶參觀老師），各列相加會大於參觀數；自由文字依關鍵字歸到官網預約表單的六個選項，認不出來的歸「其他」。資料庫裡的原文不動，每個管道附上合併了哪些寫法。
+    - `/stats` 新增 `by_channel` 與 `by_source_category`（老師在訪視表單選的來源分類，`null`＝還沒選）；`tour_guide_source_cross` 的欄改成管道。
+    - `SOURCE_IMBALANCE` 與 `REVIEW_SOURCE` 用管道判斷，「其他」「未填寫」不警示。
+23. 還沒預繳的家長現在是哪一種（2026-12-23，`backend/app/admissions/waiting.py`、`facts.py` 的 `given_up`）：`open` 還在考慮（排了下次聯絡，或還沒聯絡而入學時間還來得及）；`dropped` 不用再追（老師最後一次的決定是「不用再追」，取消預繳、取消退出之後不算數；或同校同姓名生日的孩子另一次參觀已經預繳）；`passed` 一次都沒聯絡過，而入學學期開始與參觀都滿 90 天（同「冷名單」的 90 天）。`open` 裡約好的時間到了、或參觀滿 3 天還沒聯絡也沒排的是「該聯絡的」（`contact`）。
+    - `HIGH_POTENTIAL_BACKLOG` 與 `FOLLOW_HIGH_POTENTIAL` 只算「該聯絡的」高潛力，處理完會消失，不另外看參觀滿 14 天；園務看參觀滿 14 天，舊名單會一直累積。`target_filter` 是 `{"state": "contact", "priority": "high"}`（園務是 `priority` 加 `overdue_days`）。
+    - `GET /no-deposit-records` 多選填參數 `state` 與回應的 `states`（各種幾位），`reason` 多收「未分類」；每列多參觀日、入學學年學期、上次與下次聯絡、`state`、`contact`。沒帶 `state` 時名單與排序不變；帶了 `state`，最近才該聯絡的在最上面。
+24. 官網延伸、園務沒有的端點與欄位（2026-12-23）：`GET /progress`（招生進度：近 30 天與前 30 天、各月、各入學學期、該聯絡的、待處理的）、`GET /progress/campuses`（各校一列）、`/stats` 的 `month_grade_rows`（各月各年級的參觀、預繳、註冊，同時給「那個月參觀的人」與「那個月發生的」兩種算法）與 `deposits_without_date`、`enrollments_without_date`、`GET /records` 的 `missing`（待處理的八項，`completeness.py`）與 `recent`（近 30 天參觀、收到預繳、註冊的）篩選、`GET /compare` 每列的 `matured`（參觀滿 60 天的家長在 60 天內預繳、註冊的比率：各校開始記錄的時間不同，直接比註冊率等於比誰的資料比較舊）。都是讀取時計算，不改資料表與匯出。
+25. 其他算法差異（2026-12-23）：
+    - 排除轉期→註冊率（`effective_to_enrolled_rate`）的分子也排除轉其他學期（新欄位 `effective_enrolled`）；園務的分子沒有排除，有轉期又註冊的家長時會超過 100%。
+    - 參考月份沒指定時取「不晚於這個月」的最新月份；園務取資料裡最晚的月份，參觀日打成明年的一筆會讓「本月」變成明年。參考月份不是這個月時，警示與行動入口寫月份、不寫「本月」。
+    - 沒填班別、但入學那年 9/1 還沒滿 2 歲的歸「未滿 2 歲」（`by_grade`、`month_grade`、`by_tour_guide`、`no_deposit_reasons`），不和「未填寫」混在一起；資料庫裡仍是空的。已匿名化的沒有生日，仍歸「未填寫」。
+    - 事後補登的訪視（建檔比參觀晚超過 30 天）不列入要算「花了幾天」的統計：預繳速度（`deposit_timing.backfilled` 是筆數）、`matured`、招生進度的「30 天內預繳」。補登當天或隔天一起標的預繳、註冊、退出看不出是哪一天發生的，不算進「那個月發生的」；補登時照單子填了更早的註冊日就照那一天。
+    - 「那個月發生的」註冊看註冊日；註冊後又退出的，註冊日已經清掉，看標記註冊那天（之後退出的也算發生過，同預繳）。註冊日填在未來的，到那天才算。
+    - `FUNNEL_DROP` 在本月還沒過完時也看上一個整月（標題「上個月預繳比過去慢」）；本月自己就慢時只報本月。
 
 ## 持續同步端點（2026-11-20 起，與一次性 JSONL 轉移並存）
 

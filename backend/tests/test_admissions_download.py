@@ -530,8 +530,8 @@ async def test_records_export_writes_no_audit_when_building_the_csv_fails(admin_
 # ---- 未預繳名單：欄名、每列轉換、稽核 metadata ----
 
 NO_DEPOSIT_EXPECTED_HEADERS = [
-    "校區", "月份", "序號", "姓名", "班別", "原因分類", "轉換潛力", "冷名單", "說明", "來源", "家長介紹",
-    "電訪回應", "建檔時間",
+    "校區", "月份", "序號", "姓名", "班別", "參觀日期", "入學學年", "入學學期", "現在", "上次聯絡", "下次聯絡",
+    "原因分類", "轉換潛力", "冷名單", "說明", "來源", "家長介紹", "電訪回應", "建檔時間",
 ]
 
 
@@ -543,19 +543,29 @@ def test_no_deposit_row_matches_the_screen():
         "referrer": "林媽媽", "parent_response": "下週再聯絡",
         "created_at": datetime(2026, 10, 6, 16, 30, tzinfo=timezone.utc),
         "priority": "medium", "cold": True,
+        "visit_date": date(2026, 9, 12), "target_school_year": 116, "target_semester": 1, "state": "open", "contact": "due",
+        "last_contacted_at": datetime(2026, 9, 20, 2, 5, tzinfo=timezone.utc),
+        "follow_up_at": datetime(2026, 9, 30, 2, 0, tzinfo=timezone.utc),
     }
     assert dict(zip(NO_DEPOSIT_EXPECTED_HEADERS, download.no_deposit_row("yihua", record), strict=True)) == {
-        "校區": "義華", "月份": "115年09月", "序號": "7", "姓名": "林小安", "班別": "小班", "原因分類": "費用考量",
+        "校區": "義華", "月份": "115年09月", "序號": "7", "姓名": "林小安", "班別": "小班",
+        "參觀日期": "2026/09/12", "入學學年": "116", "入學學期": "上學期", "現在": "還在考慮",
+        "上次聯絡": "2026/09/20 10:05", "下次聯絡": "2026/09/30 10:00", "原因分類": "費用考量",
         "轉換潛力": "中", "冷名單": "是", "說明": "想再比較", "來源": "親友介紹", "家長介紹": "林媽媽",
         "電訪回應": "下週再聯絡", "建檔時間": "2026/10/07 00:30",
     }
     # 原因分類沒填寫「未分類」（同畫面）；其他空值寫空白。
     empty = {**record, "seq_no": None, "grade": None, "no_deposit_reason": None, "no_deposit_reason_detail": None,
-             "source": None, "referrer": None, "parent_response": None, "priority": None, "cold": False}
+             "source": None, "referrer": None, "parent_response": None, "priority": None, "cold": False,
+             "target_school_year": None, "target_semester": None, "state": "passed", "contact": None,
+             "last_contacted_at": None, "follow_up_at": None}
     assert dict(zip(NO_DEPOSIT_EXPECTED_HEADERS, download.no_deposit_row("yihua", empty), strict=True)) == {
-        "校區": "義華", "月份": "115年09月", "序號": "", "姓名": "林小安", "班別": "", "原因分類": "未分類",
+        "校區": "義華", "月份": "115年09月", "序號": "", "姓名": "林小安", "班別": "",
+        "參觀日期": "2026/09/12", "入學學年": "", "入學學期": "", "現在": "入學時間已過", "上次聯絡": "", "下次聯絡": "",
+        "原因分類": "未分類",
         "轉換潛力": "", "冷名單": "否", "說明": "", "來源": "", "家長介紹": "", "電訪回應": "", "建檔時間": "2026/10/07 00:30",
     }
+    assert download.no_deposit_row("yihua", {**record, "state": "dropped"})[8] == "不用再追"
 
 
 def test_audit_metadata_only_records_which_filters_were_applied():
@@ -563,19 +573,22 @@ def test_audit_metadata_only_records_which_filters_were_applied():
         month=None, grade="中班", target_school_year=115, target_semester=1, source="親友介紹", referrer=None,
         has_deposit=False, no_deposit_reason=None, stage=None, visit_request_id=None, q="王小明",
         follow_up="due", owner=str(uuid.uuid4()), district=None, village=None, geo=None, withdraw_reason_category=None,
+        missing="guide", recent="deposits",
     )
     assert download.records_audit_metadata(filters) == {
         "grade": "中班", "school_year": 115, "semester": 1, "has_source": True, "has_deposit": False,
-        "has_search": True, "follow_up": "due", "owner": "staff",
+        "has_search": True, "follow_up": "due", "owner": "staff", "missing_field": "guide",
+        "recent_event": "deposits",
     }
     assert download.no_deposit_audit_metadata(
         school_year=None, semester=None, reason=None, grade=None, priority="high", overdue_days=None, cold_only=False
     ) == {"priority": "high"}
     assert download.no_deposit_audit_metadata(
-        school_year=115, semester=2, reason="費用考量", grade="小班", priority="low", overdue_days=30, cold_only=True
+        school_year=115, semester=2, reason="費用考量", grade="小班", priority="low", overdue_days=30, cold_only=True,
+        state="contact",
     ) == {
         "school_year": 115, "semester": 2, "no_deposit_reason": "費用考量", "grade": "小班", "priority": "low",
-        "overdue_days": 30, "cold_only": True,
+        "overdue_days": 30, "cold_only": True, "waiting_state": "contact",
     }
 
 
@@ -586,7 +599,7 @@ def test_audit_metadata_records_only_the_kind_of_area_filter():
         values = dict(
             month=None, grade=None, target_school_year=None, target_semester=None, source=None, referrer=None,
             has_deposit=None, no_deposit_reason=None, stage=None, visit_request_id=None, q=None, follow_up=None,
-            owner=None, district=None, village=None, geo=None, withdraw_reason_category=None,
+            owner=None, district=None, village=None, geo=None, withdraw_reason_category=None, missing=None, recent=None,
         )
         values.update(overrides)
         return download.records_audit_metadata(SimpleNamespace(**values))
@@ -613,7 +626,7 @@ def test_audit_metadata_records_reason_and_grade_verbatim_only_when_they_are_kno
     for grade in constants.GRADES:
         assert metadata(grade=grade) == {"grade": grade}
     assert metadata(reason="王小明的媽媽說的", grade="王小明") == {"no_deposit_reason": "other", "grade": "other"}
-    assert metadata(reason="未分類") == {"no_deposit_reason": "other"}  # 篩選器沒有「未分類」這個值，不特別放行
+    assert metadata(reason="未分類") == {"no_deposit_reason": "未分類"}  # 還沒選原因的那一項，篩選器也有
     assert metadata(reason="", grade="") == {}  # 空字串等於沒篩選（端點對空字串不篩）
 
 
@@ -642,7 +655,7 @@ async def test_no_deposit_export_follows_screen_filters_and_audits_them(
     resp = await admin_client.get(f"{NO_DEPOSIT_EXPORT}?campus_key=yihua")
     header, rows = _csv(resp)
     assert header == NO_DEPOSIT_EXPECTED_HEADERS
-    assert all(len(row) == 13 for row in csv.reader(io.StringIO(resp.content.decode("utf-8-sig"))))
+    assert all(len(row) == 19 for row in csv.reader(io.StringIO(resp.content.decode("utf-8-sig"))))
     assert f'filename="admissions-no-deposit-yihua-{today_local():%Y%m%d}.csv"' in resp.headers["content-disposition"]
     by_name = {row["姓名"]: row for row in rows}
     assert set(by_name) == {"林小安", "周小樂", "陳冷淡", "黃未填"}
@@ -655,10 +668,14 @@ async def test_no_deposit_export_follows_screen_filters_and_audits_them(
     assert (by_name["陳冷淡"]["轉換潛力"], by_name["陳冷淡"]["冷名單"]) == ("高", "是")
     # 原因分類沒填寫「未分類」（同畫面）；沒有潛力分組就空白。
     assert (by_name["黃未填"]["原因分類"], by_name["黃未填"]["轉換潛力"]) == ("未分類", "")
+    # 沒聯絡過、也沒排下次的還在考慮（入學時間沒到或剛過）；沒聯絡過寫空白。
+    assert (by_name["林小安"]["參觀日期"], by_name["林小安"]["上次聯絡"], by_name["林小安"]["下次聯絡"]) == (
+        fresh.replace("-", "/"), "", "",
+    )
 
     # 和 /no-deposit-records 同一組篩選、同一批人、同一個順序：畫面上篩好什麼，匯出的就是那一批。
     for query in ("", "&priority=high", "&priority=high&cold_only=true", "&reason=費用考量", "&grade=大班",
-                  "&overdue_days=30", "&school_year=115&semester=1", "&school_year=114"):
+                  "&overdue_days=30", "&school_year=115&semester=1", "&school_year=114", "&state=contact", "&state=passed"):
         listing = await admin_client.get(f"{ADMISSIONS}/no-deposit-records?campus_key=yihua&page_size=100{query}")
         _, exported = _csv(await admin_client.get(f"{NO_DEPOSIT_EXPORT}?campus_key=yihua{query}"))
         assert [row["姓名"] for row in exported] == [r["child_name"] for r in listing.json()["records"]], query
@@ -726,7 +743,7 @@ async def test_no_deposit_export_neutralises_formulas_and_keeps_one_row_per_reco
     await create_record(admin_client, child_name="第二筆", visit_date=_days_ago(5))
     resp = await admin_client.get(f"{NO_DEPOSIT_EXPORT}?campus_key=yihua")
     parsed = list(csv.reader(io.StringIO(resp.content.decode("utf-8-sig"))))
-    assert len(parsed) == 3 and all(len(row) == 13 for row in parsed)
+    assert len(parsed) == 3 and all(len(row) == 19 for row in parsed)
     _, rows = _csv(resp)
     first = next(row for row in rows if row["姓名"].startswith("引號"))
     assert (first["說明"], first["來源"], first["家長介紹"]) == ("'=1+1", "'@來源", "'+林")
@@ -849,7 +866,7 @@ def test_audit_metadata_records_the_withdraw_category_filter():
         values = dict(
             month=None, grade=None, target_school_year=None, target_semester=None, source=None, referrer=None,
             has_deposit=None, no_deposit_reason=None, stage=None, visit_request_id=None, q=None, follow_up=None,
-            owner=None, district=None, village=None, geo=None, withdraw_reason_category=None,
+            owner=None, district=None, village=None, geo=None, withdraw_reason_category=None, missing=None, recent=None,
         )
         values.update(overrides)
         return download.records_audit_metadata(SimpleNamespace(**values))

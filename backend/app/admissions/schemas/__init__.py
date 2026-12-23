@@ -67,6 +67,10 @@ from app.admissions.schemas.stats import (
     AdmissionsRateRange,
     AdmissionsGradeRow,
     AdmissionsSourceRow,
+    AdmissionsChannelRow,
+    AdmissionsChannelVariant,
+    AdmissionsSourceCategoryRow,
+    AdmissionsMonthGradeRow,
     AdmissionsGradeCount,
     AdmissionsTourGuideRow,
     AdmissionsTourGuideCrossRow,
@@ -83,10 +87,12 @@ from app.admissions.schemas.stats import (
     AdmissionsRate,
     AdmissionsCompareRow,
     AdmissionsCompareOut,
+    NoDepositStatesOut,
     NoDepositSummaryOut,
     NoDepositRecordOut,
     NoDepositRecordsOut,
 )
+from app.admissions.schemas.progress import AdmissionsProgressCampusesOut, AdmissionsProgressOut
 from app.admissions.schemas.follow_up import (
     ContactChannel,
     FollowUpKind,

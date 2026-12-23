@@ -8,6 +8,9 @@ import re
 
 # 園務 ivy-frontend constants/recruitment.ts GRADES_ORDER；官網分班對照的「小一」不列入。
 GRADES: tuple[str, ...] = ("幼幼班", "小班", "中班", "大班")
+# 班別沒填、但生日看得出入學那年 9/1 還沒滿 2 歲：不是漏填，是年齡還不到幼幼班（2026-12-23）。
+# 統計另列一項，不混在「未填寫」裡；滿 2 歲就能在學期中入學，混在一起看不出有多少這樣的孩子。
+UNDERAGE_LABEL = "未滿 2 歲"
 
 # 園務 api/recruitment/shared.py:43-52，順序照園務。
 NO_DEPOSIT_REASONS: tuple[str, ...] = (
