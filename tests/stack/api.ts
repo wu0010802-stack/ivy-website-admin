@@ -6,7 +6,7 @@ import { USERS, WEB_ORIGIN, type StackRole } from './stack-env'
 export interface AdminApi {
   context: APIRequestContext
   get<T = unknown>(path: string): Promise<T>
-  send<T = unknown>(method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, data?: unknown): Promise<T>
+  send<T = unknown>(method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, data?: unknown, headers?: Record<string, string>): Promise<T>
   dispose(): Promise<void>
 }
 
@@ -30,8 +30,8 @@ export async function adminApi(role: StackRole): Promise<AdminApi> {
       expect(response.ok(), `GET ${path}：${response.status()} ${await response.text()}`).toBe(true)
       return (await response.json()) as T
     },
-    async send<T>(method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, data?: unknown) {
-      const response = await context.fetch(`${API}${path}`, { method, data, headers: { 'x-csrf-token': csrf } })
+    async send<T>(method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, data?: unknown, headers: Record<string, string> = {}) {
+      const response = await context.fetch(`${API}${path}`, { method, data, headers: { 'x-csrf-token': csrf, ...headers } })
       expect(response.ok(), `${method} ${path}：${response.status()} ${await response.text()}`).toBe(true)
       return (response.status() === 204 ? undefined : await response.json()) as T
     },
