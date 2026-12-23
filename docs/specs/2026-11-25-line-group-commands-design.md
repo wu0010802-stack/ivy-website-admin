@@ -67,7 +67,7 @@
 
 - 本週（週一到今天）、上週、本月、上月。每校一列＋合計：預約、到場、未到場、取消、待標記、尚未參觀、預繳，以及合計的到場率。
 - **口徑同後台成效統計「預約結果」**（`booking_outcomes_service.booking_outcomes`）：期間依預約送出日，排除測試／重複；
-  到場率＝到場 ÷（到場＋未到場）。預繳＝這批預約裡招生訪視預繳過的（同一支檔案的 `_deposited`）。標題寫明「依預約送出日」。
+  到場率＝到場 ÷（到場＋未到場）。預繳＝這批預約裡招生訪視預繳過的（同一支檔案的 `_deposited`）；**2026-12-23 起改「收到預繳」＝那段期間標記預繳的**（使用者裁定，`app/admissions/facts.py` 的 `count_happened`，同後台招生進度），不管哪天預約、參觀。標題寫明「依預約送出日」。
 - 後台這組數字限總管理者（`admissions.stats`），所以只給總部群組（總部群組由總管理者在後台指定）；其他群組回「這個指令只有總部群組可以用。」
 
 ## 7. 額度（F，只有總部群組）
@@ -91,7 +91,7 @@
 - 沒對上的訊息只有在「有叫官方帳號」或含指令關鍵字時才查校名再試一次，一般閒聊不多查資料庫。
 - 報表查詢集中在 `line_group_reports.py`；名額、休假日、待辦、統計、額度是純文字（超過 4,800 字截斷並提示加校名），待追蹤是卡片。
 - `line_group_actions._field_visit` 多 `require_booking`：只有 `rff`（下次聯絡）傳 False。
-- 統計的預繳數：`booking_outcomes_service.deposited_cases`（新的公開函式，沿用同檔的 `_deposited`）。
+- 統計的預繳數：`booking_outcomes_service.deposited_cases`（新的公開函式，沿用同檔的 `_deposited`；2026-12-23 改用 `facts.count_happened`，這支已移除）。
 - 沒有 migration、沒有新端點，契約不變。
 
 ## 11. 驗證

@@ -3,14 +3,14 @@ import { computed } from 'vue'
 import StatsDimensionTable from './StatsDimensionTable.vue'
 import { campusLabel } from '../../api/labels'
 import type { AdmissionsCompareRow, AdmissionsRate } from '../../api/types'
-import { termLabel } from '../../admissions/academic'
 import { formatRate, rateCsvCell, type StatsColumn } from '../../admissions/statsFormat'
 import type { CsvCell } from '../../utils/csv'
 
 // 五校比較（官網延伸，規格 9.3）。數字是「招生案件數」：同一個孩子在兩校各參觀一次算兩筆，
 // 不是跨校去重後的孩子數。比率同時寫分子分母。計畫名額與名額剩餘兩欄隨名額規劃 2026-10-05 拿掉，
 // 後端仍回 target_seats／remaining_seats（併入園務時用得到），這裡不顯示。
-const props = defineProps<{ rows: readonly AdmissionsCompareRow[]; schoolYear: number; semester: number | null; exportFilename?: string }>()
+// term 是這張表算的入學學年學期（「115 上學期」「所有入學學年」，2026-12-23 起可以不選學年）。
+const props = defineProps<{ rows: readonly AdmissionsCompareRow[]; term: string; exportFilename?: string }>()
 
 const COLUMNS: StatsColumn[] = [
   { key: 'campus', label: '校區', sticky: true },
@@ -63,7 +63,7 @@ const tableRows = computed(() =>
     effective_to_enrolled: rateText(row.effective_to_enrolled_rate),
   })),
 )
-const title = computed(() => `五校比較（${termLabel(props.schoolYear, props.semester)}）`)
+const title = computed(() => `五校比較（${props.term}）`)
 </script>
 
 <template>

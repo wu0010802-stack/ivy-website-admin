@@ -1,49 +1,63 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, useTemplateRef, watch } from 'vue'
-import AreaTab from './area/AreaTab.vue'
-import AreaCompareTable from './AreaCompareTable.vue'
-import CompareTable from './CompareTable.vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
 import NoDepositList from './NoDepositList.vue'
 import StatsDimensionTable from './StatsDimensionTable.vue'
 import StatsOverview from './StatsOverview.vue'
-import JourneyTab from './JourneyTab.vue'
-import PotentialTab from './potential/PotentialTab.vue'
-import ImportsTab from './imports/ImportsTab.vue'
-import AdsTab from './ads/AdsTab.vue'
-import BookingStatsPane from '../analytics/BookingStatsPane.vue'
-import { getAreaCompare, getCompare, getStats } from '../../api/admissions'
+import ProgressTab from './progress/ProgressTab.vue'
+import MonthGradeTable from './stats/MonthGradeTable.vue'
+import SourcePane from './stats/SourcePane.vue'
+import StatsCompactBar from './stats/StatsCompactBar.vue'
+import LoadFailure from '../analytics/LoadFailure.vue'
+import { getStats } from '../../api/admissions'
 import { campusLabel, formatDateTime } from '../../api/labels'
-import type { AdmissionsCompare, AdmissionsStats, AreaCompare } from '../../api/types'
-import { currentTerm, taipeiToday, termLabel } from '../../admissions/academic'
+import type { AdmissionsStats } from '../../api/types'
+import { taipeiToday, termLabel } from '../../admissions/academic'
+import { DEFAULT_BOOKING_FILTER, type BookingFilter } from '../../admissions/bookingFilter'
 import { SEMESTER_LABELS, UNCLASSIFIED_LABEL, UNCLASSIFIED_WITHDRAW } from '../../admissions/constants'
-import { AREA_COMPARE_NOTE } from '../../admissions/areaCompareFormat'
 import { DEFAULT_AREA_VIEW, type AreaView } from '../../admissions/areaView'
 import { DEFAULT_JOURNEY_FILTER, type JourneyFilter } from '../../admissions/journeyFormat'
 import { NO_VALUE, formatRate, gradeColumns, priorityLabel, ratio, type StatsColumn, type StatsTarget } from '../../admissions/statsFormat'
-import { STATS_GROUPS, STATS_SUB_LABELS, groupOfSub, type StatsGroup, type StatsGroupKey } from '../../admissions/statsNav'
+import { STATS_GROUPS, STATS_SUB_LABELS, conditionsOf, groupOfSub, type StatsGroup, type StatsGroupKey } from '../../admissions/statsNav'
+import { useStatsData } from '../../admissions/useStatsData'
+import { DEFAULT_NO_DEPOSIT_TAB, isNoDepositTab, type StateTab } from '../../admissions/waiting'
+import { lazyComponent } from '../../composables/lazyComponent'
+import { useNarrowScreen } from '../../composables/useNarrowScreen'
 import { usePermissions } from '../../composables/usePermissions'
-import { type StatsSub } from '../../admissions/useAdmissionsFilters'
-import { useRequestSequence } from '../../composables/useRequestSequence'
+import { useReturnScroll } from '../../composables/useReturnScroll'
+import { DEFAULT_STATS_SUB, type StatsJump, type StatsSub } from '../../admissions/useAdmissionsFilters'
 import { csvFilename } from '../../utils/csv'
 
-// 統計分析（規格 9、10；2026-10-16 起是獨立的招生統計頁）。頁首的校區與入學學年學期由 AdmissionsStatsView 傳進來；這裡管參考月份、
-// 子分頁與讀取。換校區或學期時先清空畫面再讀，只採用最後一次的回應（R15：不殘留別校的數字）。
-// 子分頁順序同園務：總覽、班別分析、來源分析、接待分析、區域分析（2026-10-08 起官網也做，見區域分析規格）、未預繳與退出原因。
-// 警示與行動入口指到統計內的子分頁就直接切；指到訪視明細就交給頁面（open-records）。
-// 「未預繳與退出原因」（2026-10-15 由「未預繳原因」改名）另有未預繳明細（NoDepositList，C3b）：警示帶的篩選以 preset 傳下去，名單的「查看」同樣交給頁面；
-// 最下面的「退出原因分佈」，「查看明細」帶分類回訪視明細。
-// 「參觀預約」（2026-10-13 從成效統計搬來，BookingStatsPane）讀自己的 API、不用招生統計：招生統計還在讀或
-// 讀失敗時，子分頁列照樣出現，切得過去；招生的子分頁和以前一樣等招生統計回來才畫（讀失敗只有錯誤與
-// 重新載入）。上方的統計範圍與說明只屬於招生統計，在參觀預約不顯示。
-// 「預約全程」（2026-10-15，JourneyTab）同樣讀自己的 API，期間與來源由頁面放在網址（journey）。
-// 「招生潛力與市佔率」（2026-10-20，PotentialTab）也讀自己的 API，看所有學年，沒有要放網址的篩選。
-// 「資料匯入」（2026-10-21，ImportsTab）上傳在籍清冊與歷年註冊，同樣讀自己的 API、不分入學學年學期。
-const props = defineProps<{ campusKey: string; schoolYear: number | null; semester: number | null; campusKeys: readonly string[] }>()
+// 招生統計（規格 9、10；2026-10-16 起是獨立的頁）。頁首的校區與入學學年學期由 AdmissionsStatsView 傳進來；這裡管導覽、
+// 招生統計（/stats）的讀取與各分頁。2026-12-23 起打開先看「招生進度」（ProgressTab），原本的總覽改叫「每月統計」。
+// 誰讀什麼：每月統計、班別、來源、接待、未預繳用 /stats，切到才讀；其餘分頁各讀各的，不等 /stats（讀失敗也不會互相拖累）。
+// 換校區或學期先清空再讀（R15：不殘留別校的數字）；只換參考月份、或放太久切回來重讀，舊數字留著（useStatsData）。
+// 警示與行動入口指到統計內的子分頁就請頁面跳過去（jump：瀏覽歷程加一筆，按上一頁回得來）；指到訪視明細也交給頁面（open-records）。
+const props = defineProps<{
+  campusKey: string
+  schoolYear: number | null
+  semester: number | null
+  campusKeys: readonly string[]
+  /** 網址帶過來幾次了（useAdmissionsFilters 的 arrivals）。 */
+  arrival?: number
+}>()
 const emit = defineEmits<{
   'open-records': [filter: { month?: string; area?: string; withdraw?: string; open?: string }]
   'open-area': [campusKey: string]
   'clear-term': []
+  /** 跳到另一個子分頁：頁面加一筆瀏覽歷程，畫面再跟著網址換。 */
+  jump: [to: StatsJump]
+  'update:campusKey': [value: string]
+  'update:schoolYear': [value: number | null]
 }>()
+
+// 打開先看到的是招生進度：地圖、試算、匯入這些大的分頁切過去才下載。
+const AreaTab = lazyComponent(() => import('./area/AreaTab.vue'))
+const JourneyTab = lazyComponent(() => import('./JourneyTab.vue'))
+const PotentialTab = lazyComponent(() => import('./potential/PotentialTab.vue'))
+const ImportsTab = lazyComponent(() => import('./imports/ImportsTab.vue'))
+const AdsTab = lazyComponent(() => import('./ads/AdsTab.vue'))
+const ComparePane = lazyComponent(() => import('./stats/ComparePane.vue'))
+const BookingStatsPane = lazyComponent(() => import('../analytics/BookingStatsPane.vue'))
 
 // 統計表的匯出檔名：招生統計-表名-校區-學期-日期（沒選學年寫「全部學年」，只選學期就接上學期，
 // 檔名才不會把只有上學期的數字寫成全部）。
@@ -53,42 +67,49 @@ const csvTerm = () => {
 }
 const csvName = (title: string) => csvFilename('招生統計', title, campusLabel(props.campusKey), csvTerm(), taipeiToday())
 
-// 子分頁由頁面放在網址（sub，見 useAdmissionsFilters）；單獨掛載（測試）時沒有父層就用元件自己的值。
-const sub = defineModel<StatsSub>('sub', { default: 'overview' })
+// 子分頁與各分頁自己的條件都由頁面放在網址（見 useAdmissionsFilters）；單獨掛載（測試）時沒有父層就用元件自己的值。
+const sub = defineModel<StatsSub>('sub', { default: DEFAULT_STATS_SUB })
+const noDepositTab = defineModel<StateTab['key']>('noDepositTab', { default: DEFAULT_NO_DEPOSIT_TAB })
+/** 每月統計的參考月份（115.03）；空字串＝最新有資料的月份。 */
+const referenceMonth = defineModel<string>('referenceMonth', { default: '' })
+const booking = defineModel<BookingFilter>('booking', { default: () => ({ ...DEFAULT_BOOKING_FILTER }) })
 const journey = defineModel<JourneyFilter>('journey', { default: () => ({ ...DEFAULT_JOURNEY_FILTER }) })
-// 區域分析的地圖模式、選取的里與表格分頁（2026-10-16），同樣由頁面放在網址。
+// 區域分析的地圖模式、選取的里與表格分頁（2026-10-16）。
 const areaView = defineModel<AreaView>('areaView', { default: () => ({ ...DEFAULT_AREA_VIEW }) })
-
-// 「參觀預約」「預約全程」「招生潛力與市佔率」與「資料匯入」讀自己的 API、不用招生統計：這幾個子分頁都不等招生統計，上方的統計範圍與說明不顯示。
 // 區域分析頁首的資料期別（AreaTab 讀到區域分析後報上來；重讀時是空字串）。
 const areaPeriod = ref('')
-const ownDataSub = computed(() => sub.value === 'booking' || sub.value === 'journey' || sub.value === 'potential' || sub.value === 'imports' || sub.value === 'ads')
 
 // 導覽（2026-11-20）：上層四類、下層是該類的分頁（statsNav.ts），整塊黏在頁首下面；「資料匯入」在分類右邊另一顆。
 // 分頁列自己畫、不用 el-tabs：el-tabs 只能把十二個分頁排成一排，而且分頁內容要留著（區域分析的地圖、各分頁自己
-// 讀的資料），所以內容區是「開過才掛、之後用 v-show 切」。還沒開過的分頁沒有內容區，tab 就不寫 aria-controls
-// （指到不存在的 id 會被 axe 判成無效的 ARIA 值）。
+// 讀的資料），所以內容區是「開過才掛、之後用 v-show 切」。
 const group = computed(() => groupOfSub(sub.value))
 // 五校比較、廣告成效要看得到兩校以上才有；整類沒有分頁就不列。
 // 2026-11-27 起招生統計可以授權給分校管理者（只看負責的校區）：廣告成效是全站數字（admissions.stats_site）、
 // 資料匯入會整批改資料（admissions.imports），兩項仍只有總管理者有，沒有就不列入口。
 const { can } = usePermissions()
+const showCompare = computed(() => props.campusKeys.length > 1)
 const canSeeAds = computed(() => showCompare.value && can('admissions.stats_site'))
 const canImport = computed(() => can('admissions.imports'))
 const visibleSubs = (item: StatsGroup) => item.subs.filter((key) => (key === 'ads' ? canSeeAds.value : key !== 'compare' || showCompare.value))
 const groups = computed(() => STATS_GROUPS.filter((item) => visibleSubs(item).length > 0))
 const tabs = computed(() => (group.value ? visibleSubs(group.value) : []))
+const conditions = computed(() => conditionsOf(sub.value))
 // 換分類時回到那一類上次看的分頁（第一次是那一類的第一頁）。
 const lastSub = reactive<Partial<Record<StatsGroupKey, StatsSub>>>({})
 function openGroup(item: StatsGroup) {
   if (item.key === group.value?.key) return
   const wanted = lastSub[item.key]
-  sub.value = wanted && visibleSubs(item).includes(wanted) ? wanted : visibleSubs(item)[0]!
+  setSub(wanted && visibleSubs(item).includes(wanted) ? wanted : visibleSubs(item)[0]!)
 }
+// 在這一頁按的換分頁（不是上一頁、下一頁）：從新分頁的開頭看起。
 function setSub(value: StatsSub) {
+  if (value === sub.value) return
   sub.value = value
+  void settle()
 }
 const visited = reactive(new Set<StatsSub>())
+/** 分頁內容畫出來了沒：每月統計、班別、來源、接待要等 /stats。還沒畫就不寫 aria-controls（指到不存在的 id 會被判成無效的 ARIA 值）。 */
+const hasPane = (key: StatsSub) => visited.has(key) && (!STATS_SUBS.has(key) || key === 'nodeposit' || stats.value !== null)
 const tablist = useTemplateRef<HTMLElement>('tablist')
 watch(
   sub,
@@ -116,63 +137,91 @@ function onTabKey(event: KeyboardEvent) {
     : undefined
   if (!next) return
   event.preventDefault()
-  sub.value = next
+  setSub(next)
   void nextTick(() => tablist.value?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus())
 }
 
-const stats = ref<AdmissionsStats | null>(null)
-const loading = ref(false)
-const failed = ref(false)
-// null＝跟著後端取最新有資料的月份（園務 _select_reference_month）。
-const referenceMonth = ref<string | null>(null)
-// 警示或行動入口指到「未預繳原因」時帶的 target_filter（priority、overdue_days），交給名單套用
-// （同園務 applyNoDepositFilter）。每次都給新物件，同一個入口點第二次也會重新套用。
-const noDepositPreset = ref<Record<string, string | number> | null>(null)
-const requests = useRequestSequence()
-
-async function load(options: { reset?: boolean } = {}) {
-  const request = requests.begin()
-  if (options.reset) stats.value = null
-  failed.value = false
-  if (!props.campusKey) {
-    loading.value = false
+// ---- 換分頁從開頭看起；按上一頁回來的，回到剛才的位置（2026-12-23，同成效統計）----
+// 原本停在同樣的捲動位置：未預繳名單捲到 2,000px 再按「參觀預約」，會落在新頁面的半路，標題與期間都看不到。
+const root = useTemplateRef<HTMLElement>('root')
+const nav = useTemplateRef<HTMLElement>('nav')
+const start = useTemplateRef<HTMLElement>('start')
+const START_GAP = 20
+const COMPACT_H = 48
+const narrow = useNarrowScreen('screen and (max-width: 900px)')
+const topHeight = () => Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-h')) || 64
+/** 黏住的那一塊底緣離視窗頂端多遠：桌機是頁首＋導覽列，900px 以下是頁首＋那一條 48px（StatsCompactBar）。 */
+const stickyLine = () => topHeight() + (narrow.value ? COMPACT_H : (nav.value?.offsetHeight ?? 0))
+const returnScroll = useReturnScroll()
+async function settle(savedTop = 0) {
+  returnScroll.cancel()
+  await nextTick()
+  if (savedTop) {
+    returnScroll.restore(savedTop)
     return
   }
-  loading.value = true
-  try {
-    const result = await getStats({
-      campus_key: props.campusKey,
-      school_year: props.schoolYear,
-      semester: props.semester,
-      reference_month: referenceMonth.value,
-    })
-    if (requests.isCurrent(request)) stats.value = result
-  } catch {
-    if (requests.isCurrent(request)) {
-      stats.value = null
-      failed.value = true
-    }
-  } finally {
-    if (requests.isCurrent(request)) loading.value = false
-  }
+  if (!start.value || window.scrollY <= 0) return
+  const top = start.value.getBoundingClientRect().top - START_GAP
+  const line = stickyLine()
+  if (top < line) window.scrollTo({ top: Math.max(0, window.scrollY + top - line) })
 }
+// 連結（「各校」表上的校名也是，分頁沒變、換了學校）與警示是新的一筆，從開頭看起；上一頁、下一頁有記位置，回到那裡。
+watch(() => props.arrival, () => { void settle(returnScroll.savedTop()) })
 
-// 換校區或學年學期：參考月份回到「最新」、名單的 preset 清掉，畫面清空再讀（不留舊校區的數字）。
-watch(
-  [() => props.campusKey, () => props.schoolYear, () => props.semester],
-  () => {
-    referenceMonth.value = null
-    noDepositPreset.value = null
-    void load({ reset: true })
-  },
-  { immediate: true },
-)
+// 分類、條件、分頁那幾排整塊捲出畫面（900px 以下）才出現黏住的那一條；分頁列還看得到時同樣的東西不放兩份。
+// 換分頁後停的位置（stickyLine）剛好露出分頁列，那時也不該有這一條，不然會蓋住新分頁的標題。
+const passed = ref(false)
+let watcher: IntersectionObserver | null = null
+onMounted(() => {
+  if (typeof IntersectionObserver === 'undefined' || !nav.value) return
+  watcher = new IntersectionObserver(([entry]) => {
+    if (entry) passed.value = !entry.isIntersecting && entry.boundingClientRect.top < 0
+    // 多扣 8px：下緣剛好貼在頁首底線上也會被算成「看得到」。
+  }, { rootMargin: `-${topHeight() + 8}px 0px 0px` })
+  watcher.observe(nav.value)
+})
+// 導覽列多高由頁面量（內容區窄的時候條件會折到第二行，約 104 → 157px），寫成樣式變數給 --stats-stuck 用。
+let navSize: ResizeObserver | null = null
+onMounted(() => {
+  if (typeof ResizeObserver === 'undefined' || !nav.value) return
+  navSize = new ResizeObserver(() => root.value?.style.setProperty('--stats-nav-h', `${nav.value?.offsetHeight ?? 0}px`))
+  navSize.observe(nav.value)
+})
+onBeforeUnmount(() => {
+  watcher?.disconnect()
+  navSize?.disconnect()
+})
+const compact = computed(() => narrow.value && passed.value)
 
-// 參考月份只影響總覽（本月、月比、年度累計、漏斗快照、警示與行動入口），其他子分頁的數字不變，所以選單放在總覽裡；保留畫面、蓋一層讀取中。
-function setReferenceMonth(value: string | null | undefined) {
-  referenceMonth.value = value || null
-  void load()
-}
+// ---- 招生統計（/stats）----
+const STATS_SUBS = new Set<StatsSub>(['overview', 'class', 'source', 'staff', 'nodeposit'])
+const usesStats = computed(() => STATS_SUBS.has(sub.value))
+// 未預繳那一頁最前面的名單自己讀，不必等 /stats：/stats 還沒回來、讀不到，只影響名單下面那兩張表。
+const waitsForStats = computed(() => usesStats.value && sub.value !== 'nodeposit')
+const scope = () => (props.campusKey ? `${props.campusKey}|${props.schoolYear ?? ''}|${props.semester ?? ''}` : '')
+const statsData = useStatsData<AdmissionsStats>({
+  scope,
+  detail: () => referenceMonth.value,
+  active: () => usesStats.value,
+  load: () => getStats({
+    campus_key: props.campusKey, school_year: props.schoolYear, semester: props.semester, reference_month: referenceMonth.value || null,
+  }),
+})
+const stats = computed(() => statsData.data.value)
+const updating = statsData.updating
+const progressUpdating = ref(false)
+
+// 警示或行動入口指到「未預繳」時帶的 target_filter（priority、overdue_days），交給名單套用（同園務 applyNoDepositFilter）。
+// 等網址換到那一頁才套（queuedPreset）：名單把篩選記在「目前這一筆」瀏覽歷程，太早套會記到離開的那一頁上，
+// 看完一筆按返回篩選就不見了。只給那一次用，之後每次都照網址與歷程。
+type Preset = Record<string, string | number>
+const noDepositPreset = ref<Preset | null>(null)
+let queuedPreset: Preset | null = null
+watch(() => props.arrival, () => {
+  noDepositPreset.value = queuedPreset
+  queuedPreset = null
+})
+const noDepositReady = ref(false)
 
 const hasData = computed(() => (stats.value?.kpi.visit ?? 0) > 0)
 // 有資料的月份，新到舊（園務參考月份選單同一份來源）。
@@ -184,11 +233,23 @@ const scopeLabel = computed(() => {
   }
   return termLabel(props.schoolYear, props.semester)
 })
+/** 選了入學學年或學期：這幾頁的數字只算那一部分，寫在最上面才不會把一部分當成全部；這一校沒填、所以算不到的也說出來。 */
+const termScope = computed(() => {
+  if (!usesStats.value || (props.schoolYear === null && props.semester === null)) return ''
+  const missing = stats.value?.without_term ? `另有 ${stats.value.without_term} 筆沒填入學學期，不在裡面。` : ''
+  return `只算${props.schoolYear === null ? '' : ' '}${scopeLabel.value.replace('所有學年的', '')}入學的孩子。${missing}`
+})
+const printTitle = computed(() => [
+  STATS_SUB_LABELS[sub.value],
+  conditions.value.campus ? campusLabel(props.campusKey) : '各校',
+  conditions.value.term ? (props.schoolYear === null ? scopeLabel.value.replace('所有學年', '所有入學學年') : `入學 ${scopeLabel.value}`) : '',
+  `${taipeiToday().replaceAll('-', '/')} 列印`,
+].filter(Boolean).join('・'))
 // 規格 10：沒有資料時寫原因，不顯示假的 0。
-const emptyText = computed(
-  () =>
-    `${campusLabel(props.campusKey)}在${props.schoolYear === null ? '' : ' '}${scopeLabel.value}還沒有招生訪視。新增訪視，或在參觀案件標記家長已到場後，這裡就會有統計。`,
-)
+const emptyText = computed(() => {
+  const where = props.schoolYear === null && props.semester === null ? '' : `在${props.schoolYear === null ? '' : ' '}${scopeLabel.value}`
+  return `${campusLabel(props.campusKey)}${where}還沒有招生訪視。新增訪視，或在參觀案件標記家長已到場後，這裡就會有統計。`
+})
 
 function navigate(target: { tab: StatsTarget; filter: Record<string, string | number> }) {
   if (target.tab === 'records') {
@@ -196,93 +257,41 @@ function navigate(target: { tab: StatsTarget; filter: Record<string, string | nu
     if (typeof month === 'string' && month) emit('open-records', { month })
     return
   }
-  if (target.tab === 'nodeposit') noDepositPreset.value = { ...target.filter }
-  sub.value = target.tab
-}
-
-// 五校比較（規格 9.3，官網延伸）：看得到兩校以上才有，切到這個子分頁才讀。學年跟頁首（沒選用目前學年）；
-// 學期跟頁首：沒選就不帶，件數算整學年，和總覽對得起來。
-const showCompare = computed(() => props.campusKeys.length > 1)
-const compareTerm = computed(() => ({
-  schoolYear: props.schoolYear ?? currentTerm().schoolYear,
-  semester: props.semester,
-}))
-const compareResult = ref<AdmissionsCompare | null>(null)
-const compareFailed = ref(false)
-const compareRequests = useRequestSequence()
-
-// 頁首沒選學年時說明用了哪一學年（用回應的學年，不用請求前推算的值）；學年學期本身寫在表格標題。
-const compareNote = computed(() => {
-  const result = compareResult.value
-  if (!result || props.schoolYear !== null) return ''
-  return `頁首沒選學年，用目前的 ${result.school_year} 學年。`
-})
-
-async function loadCompare() {
-  const request = compareRequests.begin()
-  const { schoolYear, semester } = compareTerm.value
-  compareResult.value = null
-  compareFailed.value = false
-  try {
-    const result = await getCompare(schoolYear, semester)
-    if (compareRequests.isCurrent(request)) compareResult.value = result
-  } catch {
-    if (compareRequests.isCurrent(request)) compareFailed.value = true
+  if (target.tab !== 'nodeposit') {
+    emit('jump', { sub: target.tab })
+    return
   }
+  const { state, ...filter } = target.filter
+  queuedPreset = filter
+  emit('jump', { sub: 'nodeposit', noDepositTab: isNoDepositTab(state) ? state : 'all' })
 }
 
-watch([sub, () => compareTerm.value.schoolYear, () => compareTerm.value.semester], () => {
-  if (sub.value === 'compare' && showCompare.value) void loadCompare()
-}, { immediate: true })
+// 在名單裡記了聯絡：招生進度與五校比較的「該聯絡」、這裡的警示都要跟著變，回去看到的不能還是舊的。
+const progressTab = useTemplateRef<{ invalidate: () => void }>('progressTab')
+const comparePane = useTemplateRef<{ invalidate: () => void }>('comparePane')
+function onContactLogged() {
+  statsData.invalidate()
+  progressTab.value?.invalidate()
+  comparePane.value?.invalidate()
+}
 
-// 五校周邊環境（2026-11-16 規格 §6.2）：接在招生件數表下面，自己讀、自己成敗；不吃學年學期（人口、園所都是當下資料），
-// 範圍 1／3／6 公里是畫面狀態（預設 3、不進網址）。
-const compareRadius = ref<1 | 3 | 6>(3)
-const areaCompare = ref<AreaCompare | null>(null)
-const areaCompareFailed = ref(false)
-const areaCompareRequests = useRequestSequence()
-async function loadAreaCompare() {
-  const request = areaCompareRequests.begin()
-  areaCompare.value = null
-  areaCompareFailed.value = false
-  try {
-    const result = await getAreaCompare(compareRadius.value)
-    if (areaCompareRequests.isCurrent(request)) areaCompare.value = result
-  } catch {
-    if (areaCompareRequests.isCurrent(request)) areaCompareFailed.value = true
-  }
-}
-watch([sub, compareRadius], () => {
-  if (sub.value === 'compare' && showCompare.value) void loadAreaCompare()
-}, { immediate: true })
-// el-radio-group 回報 string | number | boolean：只收 1、3、6。
-function setCompareRadius(value: string | number | boolean | undefined) {
-  const km = Number(value)
-  if (km === 1 || km === 3 || km === 6) compareRadius.value = km
-}
-// 權限更新後只剩一校：子分頁消失，退回總覽。
-// 網址帶 sub=compare／ads 但只看得到一校：掛載時也要退回。
+// 權限更新後只剩一校：子分頁消失，退回第一頁。網址帶 sub=compare／ads 但只看得到一校：掛載時也要退回。
 watch(showCompare, (visible) => {
-  if (!visible && (sub.value === 'compare' || sub.value === 'ads')) sub.value = 'overview'
+  if (!visible && (sub.value === 'compare' || sub.value === 'ads')) sub.value = DEFAULT_STATS_SUB
 }, { immediate: true })
-// 網址帶 sub=ads／imports 但沒有那項權限（被授權的分校管理者開了總管理者貼的連結）：同樣退回總覽。
+// 網址帶 sub=ads／imports 但沒有那項權限（被授權的分校管理者開了總管理者貼的連結）：同樣退回第一頁。
 watch([canSeeAds, canImport], ([ads, imports]) => {
-  if ((!ads && sub.value === 'ads') || (!imports && sub.value === 'imports')) sub.value = 'overview'
+  if ((!ads && sub.value === 'ads') || (!imports && sub.value === 'imports')) sub.value = DEFAULT_STATS_SUB
 }, { immediate: true })
 
 // 後端把沒填班別、來源、帶參觀老師的歸在這個標籤：排序時固定排最後、字色淡一階，不混在有名字的列中間。
 const UNFILLED_LABEL = '未填寫'
+// 班別沒填、但入學那年 9/1 還不到 2 歲的（constants.py UNDERAGE_LABEL）：不是漏填。
+const UNDERAGE_LABEL = '未滿 2 歲'
 
 // 表頭照園務 Recruitment{Class,Source,Staff,NoDeposit}Tab 原文。
 const GRADE_COLUMNS: StatsColumn[] = [
   { key: 'grade', label: '班別', sticky: true },
-  { key: 'visit', label: '參觀人數', kind: 'bar' },
-  { key: 'deposit', label: '預繳人數', kind: 'count' },
-  { key: 'visit_to_deposit_rate', label: '預繳率', kind: 'rate' },
-  { key: 'visit_to_deposit_range', label: '可能範圍', kind: 'range', rangeOf: 'visit_to_deposit_rate' },
-]
-const SOURCE_COLUMNS: StatsColumn[] = [
-  { key: 'source', label: '來源', sticky: true },
   { key: 'visit', label: '參觀人數', kind: 'bar' },
   { key: 'deposit', label: '預繳人數', kind: 'count' },
   { key: 'visit_to_deposit_rate', label: '預繳率', kind: 'rate' },
@@ -297,26 +306,7 @@ const STAFF_COLUMNS: StatsColumn[] = [
   { key: 'visit_to_deposit_range', label: '可能範圍', kind: 'range', rangeOf: 'visit_to_deposit_rate' },
 ]
 
-// 動態欄的 key 加前綴（g: 年級、s: 來源），來源或年級字面上叫 month／total 也不會撞到。
-const monthGradeLabels = computed(() =>
-  gradeColumns(Object.values(stats.value?.month_grade ?? {}).flatMap((cells) => Object.keys(cells))),
-)
-const monthGradeColumns = computed<StatsColumn[]>(() => [
-  { key: 'month', label: '月份', sticky: true, csv: 'roc-month' },
-  ...monthGradeLabels.value.map((grade): StatsColumn => ({ key: `g:${grade}`, label: grade, kind: 'count' })),
-  { key: 'total', label: '合計', kind: 'count' },
-])
-const monthGradeRows = computed(() =>
-  (stats.value?.monthly ?? []).map((row) => {
-    const cells = stats.value?.month_grade[row.month] ?? {}
-    return {
-      month: row.month,
-      total: cells['合計'] ?? 0,
-      ...Object.fromEntries(monthGradeLabels.value.map((grade) => [`g:${grade}`, cells[grade] ?? 0])),
-    }
-  }),
-)
-
+// 動態欄的 key 加前綴（g: 年級、s: 管道），名稱字面上叫 total 也不會撞到。
 const staffGradeLabels = computed(() => gradeColumns((stats.value?.by_tour_guide ?? []).flatMap((row) => Object.keys(row.by_grade))))
 const staffGradeColumns = computed<StatsColumn[]>(() => [
   { key: 'tour_guide', label: '接待人員', sticky: true },
@@ -366,32 +356,12 @@ const noDepositRows = computed(() =>
     ...Object.fromEntries(noDepositLabels.value.map((grade) => [`g:${grade}`, row.by_grade[grade] ?? 0])),
   })),
 )
-// 園務 NoDepositTab 的三張數字卡（> 0 才上色）。2026-11-20 起可以點：把下面名單篩成那一批並捲過去
-// （原本只是數字，名單卻有對應的篩選，要自己往下找再勾一次）。
-type NoDepositPreset = Record<string, string | number>
-const KPI_PRESETS: Record<'high' | 'overdue' | 'cold', NoDepositPreset> = {
-  high: { priority: 'high' },
-  overdue: { priority: 'all', overdue_days: 14 },
-  cold: { priority: 'all', cold_only: 1 },
-}
-const noDepositKpis = computed(() => {
-  const summary = stats.value?.no_deposit_summary
-  return [
-    { label: '高潛力未預繳', value: summary?.high_potential_count ?? 0, preset: KPI_PRESETS.high },
-    { label: '逾 14 天待追', value: summary?.overdue_followup_count ?? 0, preset: KPI_PRESETS.overdue },
-    { label: '冷名單', value: summary?.cold_count ?? 0, preset: KPI_PRESETS.cold },
-  ]
+const noDepositCaption = computed(() => {
+  const value = stats.value
+  if (!value?.no_deposit_total) return ''
+  const { high, medium, low, other } = value.no_deposit_priority
+  return `高潛力 ${high}・中潛力 ${medium}・低潛力 ${low}・未歸類 ${other}（共 ${value.no_deposit_total} 筆）；已退預繳、退註冊的不算。`
 })
-const noDepositList = useTemplateRef<{ $el?: HTMLElement }>('noDepositList')
-function showNoDeposit(preset: Record<string, string | number>) {
-  noDepositPreset.value = { ...preset }
-  void nextTick(() => {
-    const el = noDepositList.value?.$el
-    if (typeof el?.scrollIntoView === 'function') el.scrollIntoView({ block: 'start', behavior: 'smooth' })
-  })
-}
-// 五校比較：五校在這個學年都沒有招生訪視時不畫整張 0 與「—（0/0）」，寫一句。
-const compareEmpty = computed(() => (compareResult.value?.rows ?? []).every((row) => row.visit === 0))
 
 // 退出原因分佈（2026-10-15 規格 W6、W8）：後端回八項＋未分類（含 0 筆），畫面只列有筆數的。
 const withdrawColumns: StatsColumn[] = [
@@ -417,8 +387,8 @@ function openWithdrawRecords(row: { code: string }) {
 </script>
 
 <template>
-  <section class="stats" aria-label="統計分析">
-    <div class="stats-nav">
+  <section ref="root" class="stats" aria-label="統計分析">
+    <div ref="nav" class="stats-nav">
       <div class="stats-nav__row">
         <div class="stats-nav__groups">
           <div class="status-tabs stats-nav__cats" role="group" aria-label="統計分類">
@@ -452,7 +422,7 @@ function openWithdrawRecords(row: { code: string }) {
             role="tab"
             class="stats-tab"
             :aria-selected="key === sub"
-            :aria-controls="visited.has(key) ? `stats-pane-${key}` : undefined"
+            :aria-controls="hasPane(key) ? `stats-pane-${key}` : undefined"
             :tabindex="key === sub ? 0 : -1"
             @click="setSub(key)"
           >
@@ -462,37 +432,72 @@ function openWithdrawRecords(row: { code: string }) {
         <!-- 區域分析（2026-12-07）：人口、出生、遷入遷出是戶政司的月資料，寫「資料時間＝打開頁面的時刻」會被讀成剛更新過；
              改寫各里人口實際的月份（AreaTab 讀到後報上來）。 -->
         <template v-if="sub === 'area'">
-          <p v-if="areaPeriod" class="hint stats-asof num">{{ areaPeriod }}</p>
+          <p v-if="areaPeriod" class="hint stats-asof stats-asof--period num">{{ areaPeriod }}</p>
         </template>
-        <p v-else-if="!ownDataSub && stats" class="hint stats-asof">
-          資料時間 <time class="num">{{ formatDateTime(stats.as_of) }}</time>
+        <p v-else-if="sub === 'progress' && progressUpdating" class="hint stats-asof" role="status">更新中…</p>
+        <p v-else-if="usesStats && stats" class="hint stats-asof">
+          <template v-if="updating">更新中…</template>
+          <template v-else>資料時間 <time class="num">{{ formatDateTime(stats.as_of) }}</time></template>
         </p>
       </div>
     </div>
+    <div class="stats-compact">
+      <Transition name="stats-compact">
+        <StatsCompactBar
+          v-if="compact"
+          :sub="sub"
+          :groups="groups.map((item) => ({ label: item.label, subs: visibleSubs(item) }))"
+          :imports="canImport"
+          :campus-key="conditions.campus ? campusKey : ''"
+          :campus-keys="campusKeys"
+          :school-year="conditions.term ? schoolYear : undefined"
+          :semester="semester"
+          @update:sub="setSub"
+          @update:campus-key="emit('update:campusKey', $event)"
+          @update:school-year="emit('update:schoolYear', $event)"
+        />
+      </Transition>
+    </div>
+    <div ref="start" class="stats-start" aria-hidden="true" />
+    <!-- 只有列印才看得到（statsPrint.css）：導覽列不印，紙上要看得出是哪一頁、哪一校。 -->
+    <p class="stats-print">{{ printTitle }}</p>
 
-    <div v-loading="loading && !ownDataSub" class="stats-panes">
-      <template v-if="!ownDataSub && !stats">
-        <el-alert v-if="failed" type="error" :closable="false" show-icon title="無法讀取統計資料，請重新載入。" class="inline-error">
-          <el-button size="small" @click="load()">重新載入</el-button>
-        </el-alert>
-        <el-skeleton v-else :rows="6" animated />
-      </template>
+    <div class="stats-panes">
+      <p v-if="termScope" class="stats-scope" data-test="term-scope">{{ termScope }}<button type="button" class="stats-scope__all" @click="emit('clear-term')">看所有學年</button></p>
+      <!-- 讀不到時舊數字留著（同一校同一學期的），寫一行；第一次就讀不到才只有這一行。 -->
+      <LoadFailure
+        v-if="waitsForStats && statsData.failed.value"
+        class="stats-failure"
+        message="讀不到招生統計。"
+        :stale="stats ? '剛才' : ''"
+        @retry="statsData.reload()"
+      />
+      <el-skeleton v-if="waitsForStats && !stats && !statsData.failed.value" animated class="stats-skeleton" role="status" aria-label="正在讀取招生統計">
+        <template #template>
+          <div v-for="n in 3" :key="n" class="stats-skeleton__block"><el-skeleton-item variant="h3" /><el-skeleton-item v-for="m in 5" :key="m" variant="text" /></div>
+        </template>
+      </el-skeleton>
 
-      <div v-if="visited.has('overview') && stats" v-show="sub === 'overview'" id="stats-pane-overview" role="tabpanel" aria-labelledby="stats-tab-overview" tabindex="0">
-        <StatsOverview v-if="hasData" :stats="stats" :csv-name="csvName" @navigate="navigate" @clear-term="emit('clear-term')">
+      <div v-if="visited.has('progress')" v-show="sub === 'progress'" id="stats-pane-progress" role="tabpanel" aria-labelledby="stats-tab-progress" tabindex="0">
+        <ProgressTab ref="progressTab" :campus-key="campusKey" :campus-keys="campusKeys" :active="sub === 'progress'" @updating="progressUpdating = $event" />
+      </div>
+
+      <div v-if="visited.has('overview') && stats" v-show="sub === 'overview'" id="stats-pane-overview" role="tabpanel" aria-labelledby="stats-tab-overview" tabindex="0" :class="{ 'is-updating': updating }">
+        <h2 class="visually-hidden">{{ STATS_SUB_LABELS.overview }}</h2>
+        <StatsOverview v-if="hasData" :stats="stats" :csv-name="csvName" @navigate="navigate">
           <template #reference-month>
             <div class="stats-month-field">
               <span id="stats-month-label">參考月份</span>
               <!-- 不 teleport：選單留在元件裡，單元測試才找得到選項；外層沒有 overflow:hidden。 -->
               <el-select
-                :model-value="referenceMonth ?? undefined"
+                :model-value="referenceMonth || undefined"
                 clearable
                 size="small"
                 :placeholder="`最新（${stats.reference_month ?? NO_VALUE}）`"
                 aria-label="參考月份"
                 class="stats-month"
                 :teleported="false"
-                @update:model-value="setReferenceMonth"
+                @update:model-value="referenceMonth = $event || ''"
               >
                 <el-option v-for="month in monthOptions" :key="month" :label="month" :value="month" />
               </el-select>
@@ -502,7 +507,8 @@ function openWithdrawRecords(row: { code: string }) {
         <p v-else class="empty-note stats-empty">{{ emptyText }}</p>
       </div>
 
-      <div v-if="visited.has('class') && stats" v-show="sub === 'class'" id="stats-pane-class" role="tabpanel" aria-labelledby="stats-tab-class" tabindex="0" class="stats-pane">
+      <div v-if="visited.has('class') && stats" v-show="sub === 'class'" id="stats-pane-class" role="tabpanel" aria-labelledby="stats-tab-class" tabindex="0" class="stats-pane" :class="{ 'is-updating': updating }">
+        <h2 class="visually-hidden">{{ STATS_SUB_LABELS.class }}</h2>
         <StatsDimensionTable
           title="班別統計"
           :rows="stats.by_grade"
@@ -512,37 +518,30 @@ function openWithdrawRecords(row: { code: string }) {
           :export-filename="csvName('班別統計')"
           sortable
           compact
+          sample-key="visit"
           :average="stats.kpi.visit_to_deposit_rate"
           :pin-last="UNFILLED_LABEL"
+          :caption="stats.by_grade.some((row) => row.grade === UNDERAGE_LABEL) ? `「${UNDERAGE_LABEL}」是入學那年 9 月 1 日還不到 2 歲的孩子，滿 2 歲就能在學期中入學。` : ''"
         />
-        <StatsDimensionTable
-          title="月份 × 班別分布"
-          :export-filename="csvName('月份 × 班別分布')"
-          :rows="monthGradeRows"
-          :columns="monthGradeColumns"
-          row-key="month"
-          empty-text="此區間尚無班別資料"
+        <MonthGradeTable
+          :rows="stats.month_grade_rows"
+          :without-date="stats.deposits_without_date"
+          :enrolled-without-date="stats.enrollments_without_date"
+          :school-year="schoolYear"
+          :semester="semester"
+          :campus-keys="campusKeys"
+          :csv-name="csvName"
+          :all-campuses-name="(title) => csvFilename('招生統計', `各校${title}`, csvTerm(), taipeiToday())"
         />
       </div>
 
-      <div v-if="visited.has('source') && stats" v-show="sub === 'source'" id="stats-pane-source" role="tabpanel" aria-labelledby="stats-tab-source" tabindex="0" class="stats-pane">
-        <StatsDimensionTable
-          title="來源排名明細"
-          :export-filename="csvName('來源排名明細')"
-          :rows="stats.by_source"
-          :columns="SOURCE_COLUMNS"
-          row-key="source"
-          numbered
-          empty-text="此區間尚無來源資料"
-          caption="依家長填的來源原文分組，寫法不同會分開算（例如「FB」和「臉書」）。"
-          sortable
-          compact
-          :average="stats.kpi.visit_to_deposit_rate"
-          :pin-last="UNFILLED_LABEL"
-        />
+      <div v-if="visited.has('source') && stats" v-show="sub === 'source'" id="stats-pane-source" role="tabpanel" aria-labelledby="stats-tab-source" tabindex="0" :class="{ 'is-updating': updating }">
+        <h2 class="visually-hidden">{{ STATS_SUB_LABELS.source }}</h2>
+        <SourcePane :stats="stats" :csv-name="csvName" />
       </div>
 
-      <div v-if="visited.has('staff') && stats" v-show="sub === 'staff'" id="stats-pane-staff" role="tabpanel" aria-labelledby="stats-tab-staff" tabindex="0" class="stats-pane">
+      <div v-if="visited.has('staff') && stats" v-show="sub === 'staff'" id="stats-pane-staff" role="tabpanel" aria-labelledby="stats-tab-staff" tabindex="0" class="stats-pane" :class="{ 'is-updating': updating }">
+        <h2 class="visually-hidden">{{ STATS_SUB_LABELS.staff }}</h2>
         <StatsDimensionTable
           title="接待人員統計"
           :export-filename="csvName('接待人員統計')"
@@ -550,9 +549,10 @@ function openWithdrawRecords(row: { code: string }) {
           :columns="STAFF_COLUMNS"
           row-key="tour_guide"
           empty-text="此區間尚無接待資料"
-          caption="依訪視表單的「帶參觀老師」計算，一筆有多位老師時每位各算一次。"
+          caption="依訪視表單的「帶參觀老師」計算，一筆有多位老師時每位各算一次。差距多半還在可能範圍裡，也和分到哪些家庭有關，不適合拿來評比。"
           sortable
           compact
+          sample-key="visit"
           :average="stats.kpi.visit_to_deposit_rate"
           :pin-last="UNFILLED_LABEL"
         />
@@ -563,7 +563,7 @@ function openWithdrawRecords(row: { code: string }) {
           :columns="staffGradeColumns"
           row-key="tour_guide"
           empty-text="此區間尚無接待資料"
-          caption="格內上面是預繳率，下面是參觀人數。"
+          caption="格內上面是預繳率，下面是參觀人數；不到 10 位的比率字色較淡，差一兩位就差很多。"
           compact
           :pin-last="UNFILLED_LABEL"
         />
@@ -575,14 +575,13 @@ function openWithdrawRecords(row: { code: string }) {
           :columns="crossColumns"
           row-key="tour_guide"
           empty-text="此區間尚無接待資料"
-          caption="欄位是參觀人數前 10 名的來源；合計含其他來源。"
+          caption="來源可以複選，每個管道各算一次，相加會大於合計；合計是這位老師帶的參觀人數。"
           :pin-last="UNFILLED_LABEL"
         />
       </div>
 
       <div v-if="visited.has('area')" v-show="sub === 'area'" id="stats-pane-area" role="tabpanel" aria-labelledby="stats-tab-area" tabindex="0">
         <AreaTab
-          v-if="stats"
           v-model:view="areaView"
           :campus-key="campusKey"
           :school-year="schoolYear"
@@ -594,126 +593,95 @@ function openWithdrawRecords(row: { code: string }) {
         />
       </div>
 
-      <div v-if="visited.has('nodeposit') && stats" v-show="sub === 'nodeposit'" id="stats-pane-nodeposit" role="tabpanel" aria-labelledby="stats-tab-nodeposit" tabindex="0" class="stats-pane">
-        <template v-if="stats.no_deposit_total">
-          <div class="nodeposit-summary">
-            <button
-              v-for="item in noDepositKpis"
-              :key="item.label"
-              type="button"
-              class="nodeposit-kpi"
-              :class="{ 'nodeposit-kpi--on': item.value > 0 }"
-              :aria-label="`${item.label} ${item.value} 筆，看名單`"
-              @click="showNoDeposit(item.preset)"
-            >
-              <span>{{ item.label }}</span>
-              <strong class="num">{{ item.value }}</strong>
-              <span class="nodeposit-kpi__go">看名單</span>
-            </button>
-          </div>
-          <p class="nodeposit-priority">
-            高潛力 {{ stats.no_deposit_priority.high }}・中潛力 {{ stats.no_deposit_priority.medium }}・低潛力 {{ stats.no_deposit_priority.low }}・未歸類 {{ stats.no_deposit_priority.other }}（共 {{ stats.no_deposit_total }} 筆）
-          </p>
-        </template>
-        <StatsDimensionTable
-          title="未預繳原因分佈"
-          :export-filename="csvName('未預繳原因分佈')"
-          :rows="noDepositRows"
-          :columns="noDepositColumns"
-          row-key="reason"
-          empty-text="此區間尚無未預繳資料"
-        />
-        <p class="hint">已退預繳、退註冊的不算未預繳；逾 14 天待追、冷名單＝參觀滿 14、90 天仍未預繳。</p>
+      <div v-if="visited.has('nodeposit')" v-show="sub === 'nodeposit'" id="stats-pane-nodeposit" role="tabpanel" aria-labelledby="stats-tab-nodeposit" tabindex="0" class="stats-pane">
+        <!-- 名單在最前面（2026-12-23）：這一頁要做的事是打電話，原因分佈是看完名單才看的。名單自己讀，不等 /stats。 -->
         <NoDepositList
-          v-if="stats.no_deposit_total"
-          ref="noDepositList"
-          class="nodeposit-list"
+          v-model:tab="noDepositTab"
           :campus-key="campusKey"
           :school-year="schoolYear"
           :semester="semester"
+          :active="sub === 'nodeposit'"
+          :arrival="arrival"
           :preset="noDepositPreset"
-          :overall-total="stats.no_deposit_total"
           @open-records="emit('open-records', $event)"
+          @changed="onContactLogged"
+          @ready="noDepositReady = true"
         />
-        <StatsDimensionTable
-          title="退出原因分佈"
-          :export-filename="csvName('退出原因分佈')"
-          :rows="withdrawRows"
-          :columns="withdrawColumns"
-          row-key="reason"
-          empty-text="此區間沒有退預繳或退註冊的訪視"
-          action-label="查看明細"
-          compact
-          @action="openWithdrawRecords"
-        />
-        <p class="hint">依頁首的入學學年與學期；改版前退出、還沒補分類的歸「未分類」，可在訪視明細補上。</p>
+        <!-- 等名單第一次讀好才接在下面：名單長短差很多，先畫會被往下推好幾個畫面。 -->
+        <LoadFailure v-if="noDepositReady && statsData.failed.value" message="讀不到未預繳與退出的原因分佈。" :stale="stats ? '剛才' : ''" @retry="statsData.reload()" />
+        <template v-if="stats && noDepositReady">
+          <StatsDimensionTable
+            title="未預繳原因分佈"
+            :export-filename="csvName('未預繳原因分佈')"
+            :rows="noDepositRows"
+            :columns="noDepositColumns"
+            row-key="reason"
+            empty-text="此區間尚無未預繳資料"
+            :caption="noDepositCaption"
+          />
+          <div>
+            <StatsDimensionTable
+              title="退出原因分佈"
+              :export-filename="csvName('退出原因分佈')"
+              :rows="withdrawRows"
+              :columns="withdrawColumns"
+              row-key="reason"
+              empty-text="此區間沒有退預繳或退註冊的訪視"
+              action-label="查看明細"
+              compact
+              @action="openWithdrawRecords"
+            />
+            <p class="hint stats-foot">沒有選分類的歸「未分類」，可在訪視明細補上。</p>
+          </div>
+        </template>
       </div>
 
-      <div v-if="showCompare && visited.has('compare') && stats" v-show="sub === 'compare'" id="stats-pane-compare" role="tabpanel" aria-labelledby="stats-tab-compare" tabindex="0" class="stats-pane">
-        <p v-if="compareNote" class="hint compare-note">{{ compareNote }}</p>
-        <el-alert v-if="compareFailed" type="error" :closable="false" show-icon title="無法讀取五校比較，請重新載入。">
-          <el-button size="small" @click="loadCompare()">重新載入</el-button>
-        </el-alert>
-        <el-skeleton v-else-if="!compareResult" :rows="4" animated />
-        <p v-else-if="compareEmpty" class="empty-note" data-test="compare-empty">
-          {{ termLabel(compareResult.school_year, compareResult.semester) }}五校都還沒有招生訪視。新增訪視，或在參觀案件標記家長已到場後，這裡就會有各校的比較。
-        </p>
-        <CompareTable
-          v-else
-          :rows="compareResult.rows"
-          :school-year="compareResult.school_year"
-          :semester="compareResult.semester"
-          :export-filename="csvFilename('招生統計', '五校比較', termLabel(compareResult.school_year, compareResult.semester), taipeiToday())"
-        />
-        <section class="area-compare">
-          <div class="area-compare__head">
-            <span class="area-compare__label" aria-hidden="true">周邊環境範圍</span>
-            <el-radio-group :model-value="compareRadius" size="small" aria-label="範圍" @update:model-value="setCompareRadius">
-              <el-radio-button v-for="km in [1, 3, 6]" :key="km" :value="km">{{ km }} 公里</el-radio-button>
-            </el-radio-group>
-          </div>
-          <el-alert v-if="areaCompareFailed" type="error" :closable="false" show-icon title="無法讀取周邊環境，請重新載入。">
-            <el-button size="small" @click="loadAreaCompare()">重新載入</el-button>
-          </el-alert>
-          <el-skeleton v-else-if="!areaCompare" :rows="4" animated />
-          <template v-else>
-            <AreaCompareTable
-              :data="areaCompare"
-              :export-filename="csvFilename('招生統計', '五校周邊環境', `${areaCompare.radius_km}公里`, taipeiToday())"
-              @open-area="emit('open-area', $event)"
-            />
-            <p class="hint">{{ AREA_COMPARE_NOTE }}</p>
-          </template>
-        </section>
+      <div v-if="showCompare && visited.has('compare')" v-show="sub === 'compare'" id="stats-pane-compare" role="tabpanel" aria-labelledby="stats-tab-compare" tabindex="0">
+        <h2 class="visually-hidden">{{ STATS_SUB_LABELS.compare }}</h2>
+        <ComparePane ref="comparePane" :campus-keys="campusKeys" :school-year="schoolYear" :semester="semester" :active="sub === 'compare'" @open-area="emit('open-area', $event)" />
       </div>
 
       <div v-if="visited.has('booking')" v-show="sub === 'booking'" id="stats-pane-booking" role="tabpanel" aria-labelledby="stats-tab-booking" tabindex="0">
-        <BookingStatsPane :campus-key="campusKey" :campus-keys="campusKeys" />
+        <BookingStatsPane v-model:filter="booking" :campus-key="campusKey" :campus-keys="campusKeys" />
       </div>
 
       <div v-if="visited.has('journey')" v-show="sub === 'journey'" id="stats-pane-journey" role="tabpanel" aria-labelledby="stats-tab-journey" tabindex="0">
+        <h2 class="visually-hidden">{{ STATS_SUB_LABELS.journey }}</h2>
         <JourneyTab v-model:filter="journey" :campus-key="campusKey" :active="sub === 'journey'" />
       </div>
 
       <div v-if="visited.has('potential')" v-show="sub === 'potential'" id="stats-pane-potential" role="tabpanel" aria-labelledby="stats-tab-potential" tabindex="0">
+        <h2 class="visually-hidden">{{ STATS_SUB_LABELS.potential }}</h2>
         <PotentialTab :campus-key="campusKey" :active="sub === 'potential'" />
       </div>
 
       <!-- 資料匯入不在分頁列（沒有對應的 tab），所以是一般的區塊、標題寫在裡面。 -->
       <section v-if="canImport && visited.has('imports')" v-show="sub === 'imports'" id="stats-pane-imports" aria-label="資料匯入">
+        <h2 class="visually-hidden">{{ STATS_SUB_LABELS.imports }}</h2>
         <ImportsTab :campus-key="campusKey" :active="sub === 'imports'" />
       </section>
 
       <div v-if="canSeeAds && visited.has('ads')" v-show="sub === 'ads'" id="stats-pane-ads" role="tabpanel" aria-labelledby="stats-tab-ads" tabindex="0">
+        <h2 class="visually-hidden">{{ STATS_SUB_LABELS.ads }}</h2>
         <AdsTab :active="sub === 'ads'" />
       </div>
     </div>
   </section>
 </template>
 
+<style src="./stats/statsPrint.css"></style>
 <style scoped>
+/* --stats-stuck：黏在頁首下面的那一塊有多高。桌機是整條導覽列（上面量好的 --stats-nav-h），900px 以下是 48px 的那一條。
+   這幾頁裡捲過去、聚焦時要讓開的高度都用它，不各自寫數字：區域分析在手機選里後，卡片標題曾整行被那一條蓋住（2026-12-23）。 */
 .stats {
+  --stats-stuck: var(--stats-nav-h, 116px);
   min-width: 0;
+}
+
+@media (max-width: 900px) {
+  .stats {
+    --stats-stuck: 48px;
+  }
 }
 
 /* 導覽列黏在頁首下面：分類、頁首條件、分頁列同一塊，捲到頁面中段也換得了分頁。
@@ -843,6 +811,37 @@ function openWithdrawRecords(row: { code: string }) {
   white-space: nowrap;
 }
 
+/* 招生轉換有六個分頁，約 1100px 以下再放資料時間，選中的最後一頁會被擠掉一半；區域分析只有兩個分頁，月份照寫。 */
+@media (max-width: 1100px) {
+  .stats-asof:not(.stats-asof--period) {
+    display: none;
+  }
+}
+
+/* 選了入學學年：範圍寫在數字上面。 */
+.stats-scope {
+  margin: 0 0 14px;
+  color: var(--ink);
+}
+
+.stats-scope__all {
+  margin: 0 12px 0 4px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--admin-accent-hover);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.stats-scope__all:focus-visible {
+  outline: 2px solid var(--admin-accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
 /* 內容區橫向裁切：原本用 el-tabs 時，`.el-tabs__content` 自帶 overflow: hidden，區域分析有內容比容器寬
    10px（1440）／23px（390），一直是被它裁掉的；自己畫分頁後少了這層，整頁就多出橫向捲軸（2026-11-20 PR #125 的
    E2E「區域分析不橫向溢出」抓到）。用 clip 不用 hidden：不產生捲動容器，裡面的 sticky 與 scrollIntoView 照常；
@@ -858,9 +857,21 @@ function openWithdrawRecords(row: { code: string }) {
   }
 }
 
-/* 分頁內容可以用鍵盤聚焦（tabpanel），不畫外框搶畫面；從分頁列按 Tab 進來時焦點在裡面第一個控制項才有框。 */
+/* 分頁內容可以用鍵盤聚焦（tabpanel）：滑鼠點到不畫框，按 Tab 進來才有。 */
 .stats-panes > [role='tabpanel']:focus {
   outline: none;
+}
+
+/* 往回按 Shift+Tab 時，焦點落在黏住的導覽列後面就看不到了（同成效統計）。 */
+.stats-panes > [role='tabpanel'],
+.stats-panes :deep(:focus-visible) {
+  scroll-margin-top: calc(var(--top-h) + var(--stats-stuck) + 12px);
+}
+
+.stats-panes > [role='tabpanel']:focus-visible {
+  outline: 2px solid var(--el-color-primary-light-5);
+  outline-offset: -2px;
+  border-radius: var(--radius);
 }
 
 .stats-month-field {
@@ -881,91 +892,85 @@ function openWithdrawRecords(row: { code: string }) {
   min-width: 0;
 }
 
-.nodeposit-summary {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+.stats-foot {
+  margin-top: 6px;
 }
 
-.nodeposit-kpi {
+.stats-failure {
+  margin-bottom: 16px;
+}
+
+/* 換條件、放太久重讀：舊數字留著、淡一點，讀好才換。 */
+.is-updating {
+  opacity: 0.6;
+  transition: opacity 180ms var(--ease-out);
+}
+
+/* 第一次讀：三塊灰的，位置大約就是等一下的表。 */
+.stats-skeleton__block {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
-  gap: 4px 8px;
-  padding: 12px 14px;
+  gap: 12px;
+  min-height: 190px;
+  margin-bottom: 20px;
+  padding: 18px 20px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--surface);
-  color: var(--ink-3);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 150ms var(--ease-out), background-color 150ms var(--ease-out);
 }
 
-.nodeposit-kpi > span:first-child {
-  grid-column: 1 / -1;
+/* 換分頁時用來量「這一頁從哪裡開始」的記號，不佔高度。 */
+.stats-start {
+  height: 0;
 }
 
-.nodeposit-kpi:hover {
+/* 比框寬、可以左右捲的表（都標了 role="region"）：還有東西的那一邊有一道淡淡的陰影，捲到底就不見（同成效統計）。
+   原本只是整欄被切掉，看不出右邊還有。 */
+.stats :deep([role='region'][tabindex='0']) {
+  background:
+    linear-gradient(to right, var(--surface) 40%, transparent) left / 32px 100%,
+    linear-gradient(to left, var(--surface) 40%, transparent) right / 32px 100%,
+    linear-gradient(to right, color-mix(in oklab, var(--ink) 16%, transparent), transparent) left / 10px 100%,
+    linear-gradient(to left, color-mix(in oklab, var(--ink) 16%, transparent), transparent) right / 10px 100%;
+  background-attachment: local, local, scroll, scroll;
+  background-color: var(--surface);
+  background-repeat: no-repeat;
+}
+
+/* 分段鈕選好就很少再動，不用實心藍搶過數字：和分類同一種選取樣子（同成效統計）。 */
+.stats :deep(.el-radio-button__original-radio:checked + .el-radio-button__inner) {
   border-color: var(--el-color-primary-light-5);
   background: var(--el-color-primary-light-9);
-}
-
-.nodeposit-kpi:focus-visible {
-  outline: 2px solid var(--admin-accent);
-  outline-offset: 2px;
-}
-
-.nodeposit-kpi strong {
-  color: var(--ink-3);
-  font-size: var(--text-3xl);
-  line-height: 1.2;
-}
-
-.nodeposit-kpi--on strong {
-  color: var(--el-color-warning-dark-2);
-}
-
-.nodeposit-kpi__go {
+  box-shadow: -1px 0 0 0 var(--el-color-primary-light-5);
   color: var(--admin-accent-hover);
-  font-size: var(--text-sm);
+  font-weight: 600;
 }
 
-/* 點數字卡會捲到名單：留出黏住的頁首與導覽列的高度，名單標題才不會被蓋住。 */
-.nodeposit-list {
-  scroll-margin-top: calc(var(--top-h) + 120px);
+.stats :deep(.el-radio-button:first-child .el-radio-button__original-radio:checked + .el-radio-button__inner) {
+  box-shadow: none;
 }
 
-.nodeposit-priority {
-  margin: 0;
-  color: var(--ink-2);
+/* 900px 以下捲過導覽列之後黏住的那一條：外層不佔高度，出現時不會推動頁面；左右補到畫面邊。 */
+.stats-compact {
+  position: sticky;
+  top: var(--top-h);
+  z-index: 6;
+  height: 0;
+  margin-inline: -16px;
 }
 
-.area-compare {
-  display: grid;
-  gap: 12px;
-  min-width: 0;
+.stats-compact-enter-active,
+.stats-compact-leave-active {
+  transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out);
 }
 
-.area-compare__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
+.stats-compact-enter-from,
+.stats-compact-leave-to {
+  opacity: 0;
+  transform: translateY(-12px);
 }
 
-.area-compare__label {
-  color: var(--ink-3);
-  font-size: var(--text-sm);
-}
-
-.compare-note {
-  margin: 0;
-}
-
-/* 900px 以下（側欄收成抽屜、頁首可能換行）不黏：分類、條件、分頁加起來約 180px，黏住會佔掉手機三分之一個畫面。 */
+/* 900px 以下（側欄收成抽屜、頁首可能換行）整塊不黏：分類、條件、分頁加起來約 150px，黏住會佔掉手機四分之一個畫面。
+   捲過去之後換成 48px 的一條（StatsCompactBar）。 */
 @media (max-width: 900px) {
   .stats-nav {
     position: static;
@@ -995,9 +1000,46 @@ function openWithdrawRecords(row: { code: string }) {
   }
 }
 
+/* 手機：四類排成一列（原本第四類被切掉、資料匯入自己佔一行），資料匯入接在條件右邊。 */
 @media (max-width: 720px) {
-  .nodeposit-summary {
-    grid-template-columns: minmax(0, 1fr);
+  .stats-nav__row:first-child {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+
+  .stats-nav__groups {
+    display: contents;
+  }
+
+  .stats-nav__cats {
+    grid-column: 1 / -1;
+    gap: 2px;
+    overflow: visible;
+  }
+
+  .stats-nav__cats .status-tab {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-height: 44px;
+    padding: 0 4px;
+    font-size: var(--text-sm);
+  }
+
+  .stats-nav__filters {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .stats-nav__imports {
+    grid-column: 2;
+    grid-row: 2;
+    align-self: start;
+    min-height: 44px;
+  }
+
+  .stats-nav__filters :deep(.admissions__summary) {
+    margin-bottom: 0;
   }
 }
 </style>

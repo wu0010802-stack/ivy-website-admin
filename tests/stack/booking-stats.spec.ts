@@ -45,13 +45,11 @@ for (const { name, device } of VIEWPORTS) {
     await expect(page.getByText('統計範圍：')).toHaveCount(0)
     // 這一頁不分入學學年學期：頁首只剩校區，學年學期不出現。
     await expect(page.getByText('資料時間')).toHaveCount(0)
-    if (name === '1440') {
-      await expect(page.locator('.admissions__filters').getByRole('combobox', { name: '校區' })).toBeVisible()
-      await expect(page.locator('.admissions__filters').getByRole('combobox', { name: '入學學年' })).toHaveCount(0)
-      await expect(page.locator('.admissions__filters').getByRole('combobox', { name: '入學學期' })).toHaveCount(0)
-    } else {
-      await expect(page.locator('.admissions__summary')).not.toContainText('學年')
-    }
+    // 手機也直接放校區選單（2026-12-23 起只有一個條件時不收成「更改條件」）。
+    await expect(page.locator('.admissions__summary')).toHaveCount(0)
+    await expect(page.locator('.admissions__filters').getByRole('combobox', { name: '校區' })).toBeVisible()
+    await expect(page.locator('.admissions__filters').getByRole('combobox', { name: '入學學年' })).toHaveCount(0)
+    await expect(page.locator('.admissions__filters').getByRole('combobox', { name: '入學學期' })).toHaveCount(0)
     // 更新時間在分頁頂端寫一次（「開站至今」選單上已經寫了，那一行不重複期間）。
     await expect(page.locator('[data-test="booking-meta"]')).toContainText('更新')
     await expectNoHorizontalOverflow(page)

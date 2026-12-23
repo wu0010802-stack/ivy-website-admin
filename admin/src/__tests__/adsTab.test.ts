@@ -61,7 +61,9 @@ describe('廣告成效', () => {
       rows: [row({ spend: null, spend_state: 'not_configured', clicks: null })],
     }))
     expect(mainRows(wrapper)[0]![1]).toBe('未設定')
-    expect(wrapper.text()).toContain('Google 花費尚未設定。')
+    expect(wrapper.text()).toContain('Google 花費還沒有接上，要看的話請協助維護官網的人設定。')
+    // 沒接上就沒有「約晚一天」可說。
+    expect(wrapper.text()).not.toContain('Google 花費約晚一天')
   })
 
   it('Google 讀取失敗：顯示原因', async () => {

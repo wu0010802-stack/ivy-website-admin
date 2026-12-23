@@ -111,13 +111,15 @@ onBeforeUnmount(stop)
 .children-year__slider {
   flex: 1 1 auto;
   min-width: 160px;
-  /* 刻度標籤在軌道下方：留出空間，不壓到下一行。 */
+  /* 刻度標籤在軌道下方：留出空間，不壓到下一行。頭尾的標籤以刻度為中心，左右各留半個標籤的寬，不然「最新」那一格會被切掉。 */
   margin-block-end: 18px;
+  margin-inline: 22px 44px;
   --el-slider-main-bg-color: var(--admin-accent);
 }
 
 .children-year__slider :deep(.el-slider__marks-text) {
   color: var(--ink-3);
   font-size: var(--text-sm);
+  white-space: nowrap;
 }
 </style>

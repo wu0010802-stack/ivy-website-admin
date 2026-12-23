@@ -3,7 +3,7 @@ import { computed, ref, useId } from 'vue'
 import StatsDimensionTable from '../StatsDimensionTable.vue'
 import type { AreaPresale } from '../../../api/types'
 import { notifyError } from '../../../composables/notify'
-import { useNarrowScreen } from '../../../composables/useNarrowScreen'
+import { PHONE_ON_SCREEN, useNarrowScreen } from '../../../composables/useNarrowScreen'
 import { buildCsv, downloadCsv } from '../../../utils/csv'
 import {
   NO_PRESALE_TEXT, PRESALE_CAPTION, formatCount, presaleListNote, presaleSourceLine, presaleUnplacedNote,
@@ -18,7 +18,7 @@ const emit = defineEmits<{ retry: []; 'select-village': [code: string] }>()
 
 const COLLAPSED_ROWS = 10
 const headingId = useId()
-const narrow = useNarrowScreen()
+const narrow = useNarrowScreen(PHONE_ON_SCREEN)
 const expanded = ref(false)
 
 const radius = computed(() => props.data?.radius_km ?? 3)

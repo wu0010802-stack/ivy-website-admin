@@ -23,6 +23,11 @@ export function currentTerm(today: string = taipeiToday()): Term {
   return { schoolYear: year - 1912, semester: 2 }
 }
 
+/** 短日期「10/05」；不是今年的寫年份「2025/10/05」：「最早 12/20 參觀」會被讀成三天前，其實是去年。 */
+export function shortDate(day: string, today: string = taipeiToday()): string {
+  return day.slice(0, 4) === today.slice(0, 4) ? day.slice(5).replace('-', '/') : day.replaceAll('-', '/')
+}
+
 /** 明細用 long：「115 上學期」；卡片用 short：「115上」（同園務卡片的入學學期標籤）。 */
 export function termLabel(
   schoolYear: number | null | undefined,
@@ -82,6 +87,12 @@ export function rocDate(iso: string | null | undefined): string {
 
 export function schoolYearOptions(base: number, offsets: readonly number[]): number[] {
   return offsets.map((offset) => base + offset)
+}
+
+/** 日期選擇器的 disabled-date：晚於台北的今天（格子是本機時間的午夜）。參觀日只會是今天以前，打錯年份的一筆會讓統計的月份跟著錯。 */
+export function afterToday(date: Date): boolean {
+  const day = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+  return day > taipeiToday()
 }
 
 /** 日期選擇器的 disabled-date：民國 100–200 年（西元 2011–2111）以外不可選。 */

@@ -30,7 +30,10 @@ const RECORD_HEADER = [
   '家長介紹', '帶參觀老師', '搭娃娃車', '收預繳人員', '未預繳原因', '未預繳說明', '保留座位', '註冊日期',
   '轉學期', '退出原因分類', '退出原因', '下次聯絡', '負責人', '最近聯絡', '官網預約', '電訪回應', '備註', '建檔時間',
 ]
-const NO_DEPOSIT_HEADER = ['校區', '月份', '序號', '姓名', '班別', '原因分類', '轉換潛力', '冷名單', '說明', '來源', '家長介紹', '電訪回應', '建檔時間']
+const NO_DEPOSIT_HEADER = [
+  '校區', '月份', '序號', '姓名', '班別', '參觀日期', '入學學年', '入學學期', '現在', '上次聯絡', '下次聯絡',
+  '原因分類', '轉換潛力', '冷名單', '說明', '來源', '家長介紹', '電訪回應', '建檔時間',
+]
 const AUDIT_HEADER = ['日期時間', '操作者', '操作者 Email', '動作', '對象類型', '對象帳號', '校區', '細節', '其他細節', '裝置']
 
 interface Csv {
@@ -129,7 +132,7 @@ async function createRecord(api: AdminApi): Promise<void> {
     address: ADDRESS,
     source: '朋友介紹',
     source_category: 'referral',
-    // 高潛力原因：未預繳名單預設就看得到，不必先改篩選。
+    // 高潛力原因：匯出檔的「轉換潛力」是「高」。
     no_deposit_reason: '時程未到／仍在觀望',
     notes: NOTES,
   })
@@ -201,9 +204,10 @@ test('訪視明細：依畫面篩選下載，欄位、月份、公式注入防�
 test('未預繳名單：招生統計的未預繳原因頁下載', async ({ browser }) => {
   const { context, page } = await openAs(browser, 'super_admin')
   try {
-    await gotoAdmin(page, `/admissions-stats?campus=${SLOTS_CAMPUS}&sy=all&sub=nodeposit`, '招生統計')
-    const list = page.getByRole('region', { name: '未預繳明細', exact: true })
-    await expect(list.getByRole('heading', { name: '未預繳明細' })).toBeVisible()
+    // nd=all：剛建的孩子昨天才參觀，還不到「該聯絡的」（參觀滿 3 天）。
+    await gotoAdmin(page, `/admissions-stats?campus=${SLOTS_CAMPUS}&sub=nodeposit&nd=all`, '招生統計')
+    const list = page.getByRole('region', { name: '還沒預繳的家長', exact: true })
+    await expect(list.getByRole('heading', { name: '還沒預繳的家長' })).toBeVisible()
     await expect(list.getByText(CHILD)).toBeVisible()
 
     const csv = await downloadCsv(page, () => list.getByRole('button', { name: '匯出 CSV' }).click())
@@ -221,6 +225,7 @@ test('未預繳名單：招生統計的未預繳原因頁下載', async ({ brows
     expect(cell['原因分類']).toBe('時程未到／仍在觀望')
     expect(cell['轉換潛力']).toBe('高')
     expect(cell['來源']).toBe('朋友介紹')
+    expect([cell['現在'], cell['入學學年'], cell['入學學期']]).toEqual(['還在考慮', String(TERM.schoolYear), TERM.semester === 1 ? '上學期' : '下學期'])
   } finally {
     await context.close()
   }
@@ -229,20 +234,33 @@ test('未預繳名單：招生統計的未預繳原因頁下載', async ({ brows
 test('統計表：每張表自己的「匯出 CSV」，月份寫成 115年10月、缺值不寫「—」', async ({ browser }) => {
   const { context, page } = await openAs(browser, 'super_admin')
   try {
-    await gotoAdmin(page, `/admissions-stats?campus=${SLOTS_CAMPUS}&sy=all&sub=class`, '招生統計')
-    const block = page.getByRole('region', { name: '月份 × 班別分布', exact: true })
-    // 第 0 列是表頭，第 1 列起是資料。
-    await expect(block.getByRole('row').nth(1)).toBeVisible()
+    await gotoAdmin(page, `/admissions-stats?campus=${SLOTS_CAMPUS}&sub=class`, '招生統計')
+    // 各月各年級的參觀、預繳、註冊（2026-12-23 起取代「月份 × 班別分布」）。
+    await expect(page.locator('[data-test="month-grade"] tbody tr').first()).toBeVisible()
 
-    const csv = await downloadCsv(page, () => block.getByRole('button', { name: '把「月份 × 班別分布」匯出 CSV' }).click())
-    expect(csv.filename).toMatch(/^招生統計-月份 × 班別分布-義華-全部學年-\d{4}-\d{2}-\d{2}\.csv$/)
-    expect(csv.rows[0]![0]).toBe('月份')
+    const csv = await downloadCsv(page, () => page.getByRole('button', { name: '把「參觀、預繳、註冊統計表」匯出 CSV' }).click())
+    expect(csv.filename).toMatch(/^招生統計-參觀預繳註冊統計表-依發生月份-義華-全部學年-\d{4}-\d{2}-\d{2}\.csv$/)
+    expect(csv.rows[0]!.slice(0, 4)).toEqual(['月份', '合計參觀', '合計預繳', '合計註冊'])
     expectRectangular(csv)
     expectNoFormulaCells(csv)
     // 畫面上的 115.10 在檔案裡是 115年10月；不能有任何一格還是「115.10」這種會被 Excel 轉成數字的寫法。
     expect(csv.rows.slice(1).map((row) => row[0])).toContain(ROC_MONTH_CSV)
     for (const row of csv.rows.slice(1)) expect(row[0]).not.toMatch(/^\d{3}\.\d{1,2}$/)
     expect(csv.text).not.toContain('—')
+
+    // 各校一起匯出：一個檔案，每一列帶校區；每一校列同樣的月份，最後是各校合計。
+    const all = await downloadCsv(page, () => page.getByRole('button', { name: '各校一起匯出' }).click())
+    expect(all.filename).toMatch(/^招生統計-各校參觀預繳註冊統計表-依發生月份-全部學年-\d{4}-\d{2}-\d{2}\.csv$/)
+    expect(all.rows[0]!.slice(0, 3)).toEqual(['校區', '月份', '合計參觀'])
+    expectRectangular(all)
+    const campuses = ['義華', '明華', '崇德', '國際', '仁武']
+    const rowsOf = (campus: string) => all.rows.slice(1).filter((row) => row[0] === campus)
+    expect([...new Set(all.rows.slice(1).map((row) => row[0]))]).toEqual([...campuses, '各校合計'])
+    const months = rowsOf('各校合計').map((row) => row[1])
+    expect(months.at(-1)).toBe('合計')
+    for (const campus of campuses) expect(rowsOf(campus).map((row) => row[1]), campus).toEqual(months)
+    const visits = (campus: string) => Number(rowsOf(campus).at(-1)![2])
+    expect(visits('各校合計')).toBe(campuses.reduce((sum, campus) => sum + visits(campus), 0))
 
     // 班別統計是另一張表、另一個按鈕：檔名與欄位各自獨立。
     const grades = await downloadCsv(page, () => page.getByRole('button', { name: '把「班別統計」匯出 CSV' }).click())
@@ -396,16 +414,16 @@ test('版面：訪視明細標題列、未預繳名單與操作紀錄篩選列�
       })
 
       await test.step(`未預繳名單匯出鈕列 ${device.name}`, async () => {
-        await gotoAdmin(page, `/admissions-stats?campus=${SLOTS_CAMPUS}&sy=all&sub=nodeposit`, '招生統計')
-        const list = page.getByRole('region', { name: '未預繳明細', exact: true })
+        await gotoAdmin(page, `/admissions-stats?campus=${SLOTS_CAMPUS}&sub=nodeposit&nd=all`, '招生統計')
+        const list = page.getByRole('region', { name: '還沒預繳的家長', exact: true })
         await expect(list.getByText(CHILD)).toBeVisible()
         const button = list.getByRole('button', { name: '匯出 CSV' })
         await button.scrollIntoViewIfNeeded()
         const buttonBox = await box(button)
         expect(buttonBox.x, '匯出鈕在視窗內').toBeGreaterThanOrEqual(0)
         expect(buttonBox.right, '匯出鈕在視窗內').toBeLessThanOrEqual(device.width)
-        const title = await box(list.getByRole('heading', { name: '未預繳明細' }))
-        expect(title.height, '「未預繳明細」被擠成直排').toBeLessThan(40)
+        const title = await box(list.getByRole('heading', { name: '還沒預繳的家長' }))
+        expect(title.height, '「還沒預繳的家長」被擠成直排').toBeLessThan(40)
         // 名單有分頁：匯出鈕旁寫明範圍是目前篩選的全部結果，並用 aria-describedby 接給按鈕。
         const describedBy = await button.getAttribute('aria-describedby')
         expect(describedBy, '匯出鈕要有 aria-describedby').toBeTruthy()
@@ -422,13 +440,13 @@ test('版面：訪視明細標題列、未預繳名單與操作紀錄篩選列�
       await test.step(`統計表標題列 ${device.name}`, async () => {
         // 每張統計表標題右邊都有「匯出 CSV」：標題不被擠成直排、按鈕不超出視窗。
         for (const sub of ['class', 'staff']) {
-          await gotoAdmin(page, `/admissions-stats?campus=${SLOTS_CAMPUS}&sy=all&sub=${sub}`, '招生統計')
-          // 每張表的匯出鈕名稱是「把「表名」匯出 CSV」；標題列是鈕的父層，標題是裡面的 h3。
+          await gotoAdmin(page, `/admissions-stats?campus=${SLOTS_CAMPUS}&sub=${sub}`, '招生統計')
+          // 每張表的匯出鈕名稱是「把「表名」匯出 CSV」；標題列是最近的、裡面有 h3 的那一層（參觀、預繳、註冊統計表的鈕和算法選單同一組）。
           const buttons = page.getByRole('button', { name: /^把「.+」匯出 CSV$/ })
           await expect(buttons.first()).toBeVisible()
           for (let index = 0; index < (await buttons.count()); index += 1) {
             const button = buttons.nth(index)
-            const head = parentOf(button)
+            const head = button.locator('xpath=ancestor::*[.//h3][1]')
             const headBox = await box(head)
             const titleBox = await box(head.getByRole('heading', { level: 3 }))
             const buttonBox = await box(button)

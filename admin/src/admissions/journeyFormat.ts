@@ -104,11 +104,12 @@ export function funnelRows(data: AdmissionsJourney): FunnelRow[] {
     }
   }
   return [
-    row('cases', '預約案件', cases.total, '取消率', 'cancel'),
+    // 名稱寫出分母與日期依據（2026-12-23）：「預約成效」的取消率依送出日、「每月統計」的註冊率是註冊 ÷ 參觀，和這裡不是同一個數字。
+    row('cases', '預約案件', cases.total, '取消率（依參觀日）', 'cancel'),
     row('completed', '已到場', outcomes.completed, '到場率', 'attendance'),
     row('with_visit', '有招生訪視', admissions.with_visit, '有訪視比例', 'with_visit'),
     row('deposited', '預繳過', admissions.deposited, '預繳率', 'deposit'),
-    row('enrolled', '註冊過', admissions.enrolled, '註冊率', 'enrolled'),
+    row('enrolled', '註冊過', admissions.enrolled, '預繳→註冊率', 'enrolled'),
     row('withdrawn', '預繳後退出', admissions.withdrawn.total, '退出比例', 'withdrawn'),
   ]
 }

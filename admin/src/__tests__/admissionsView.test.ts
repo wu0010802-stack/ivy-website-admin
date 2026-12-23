@@ -164,11 +164,11 @@ describe('頁首學年選項與網址（X2a 1A）', () => {
     return select.findAllComponents({ name: 'ElOption' }).map((option) => option.props('value'))
   }
 
-  it('選項和新增／編輯表單一致：目前學年 +3 到 −2；網址帶 sy=+3 能還原', async () => {
+  it('選項和新增／編輯表單一致：「所有入學學年」在最前面，再來目前學年 +3 到 −2；網址帶 sy=+3 能還原', async () => {
     freezeToday()
     mockGet(routesOn)
     const { wrapper } = await mountWith(AdmissionsView, { path: '/admissions?sy=118' })
-    expect(yearLabels(wrapper)).toEqual([118, 117, 116, 115, 114, 113])
+    expect(yearLabels(wrapper)).toEqual(['all', 118, 117, 116, 115, 114, 113])
     const select = wrapper.findAllComponents({ name: 'ElSelect' })[1]!
     expect(select.props('modelValue')).toBe(118)
   })
@@ -182,21 +182,19 @@ describe('訪視明細的區域與退出原因篩選（統計的「查看明細�
     expect(bad.router.currentRoute.value.query).toEqual({ campus: 'yihua', tab: 'records' })
   })
 
-  it('(h) 訪視明細的 area：整區、單一里、未定位都讀得回來並留在網址；寫法不合的值（多一層、里名不對、空段）被清掉', async () => {
-    for (const area of ['三民區', '三民區/本揚里', 'no_village']) {
-      mockGet({ ...routesOn, '/admin/admissions/records': [] })
-      const good = await mountWith(AdmissionsView, { path: `/admissions?campus=yihua&tab=records&area=${encodeURIComponent(area)}` })
-      expect(good.wrapper.findComponent(RecordsTab).props('area')).toBe(area)
-      expect(good.router.currentRoute.value.query).toEqual({ campus: 'yihua', tab: 'records', area })
-      cleanup()
-    }
-    for (const area of ['a/b/c', '三民區/abc', '三民區/', '/本揚里']) {
-      mockGet({ ...routesOn, '/admin/admissions/records': [] })
-      const bad = await mountWith(AdmissionsView, { path: `/admissions?campus=yihua&tab=records&area=${encodeURIComponent(area)}` })
-      expect(bad.wrapper.findComponent(RecordsTab).props('area')).toBe('')
-      expect(bad.router.currentRoute.value.query).toEqual({ campus: 'yihua', tab: 'records' })
-      cleanup()
-    }
+  // 一種網址一個測試：每次都要把整頁掛載一次，七種放在同一個測試裡，機器忙的時候會超過 5 秒上限。
+  it.each(['三民區', '三民區/本揚里', 'no_village'])('(h) 訪視明細的 area 讀得回來並留在網址：%s', async (area) => {
+    mockGet({ ...routesOn, '/admin/admissions/records': [] })
+    const { wrapper, router } = await mountWith(AdmissionsView, { path: `/admissions?campus=yihua&tab=records&area=${encodeURIComponent(area)}` })
+    expect(wrapper.findComponent(RecordsTab).props('area')).toBe(area)
+    expect(router.currentRoute.value.query).toEqual({ campus: 'yihua', tab: 'records', area })
+  })
+
+  it.each(['a/b/c', '三民區/abc', '三民區/', '/本揚里'])('(h) 寫法不合的 area（多一層、里名不對、空段）被清掉：%s', async (area) => {
+    mockGet({ ...routesOn, '/admin/admissions/records': [] })
+    const { wrapper, router } = await mountWith(AdmissionsView, { path: `/admissions?campus=yihua&tab=records&area=${encodeURIComponent(area)}` })
+    expect(wrapper.findComponent(RecordsTab).props('area')).toBe('')
+    expect(router.currentRoute.value.query).toEqual({ campus: 'yihua', tab: 'records' })
   })
 
   it('(h2) 訪視明細按「不限區域」：網址拿掉 area、重讀的明細不再帶 district／village；按「不限這筆預約」只清 vr', async () => {
@@ -260,6 +258,37 @@ describe('訪視明細的區域與退出原因篩選（統計的「查看明細�
     const funnel = await mountWith(AdmissionsView, { path: '/admissions?campus=yihua&wr=unclassified' })
     expect(funnel.router.currentRoute.value.query).toEqual({ campus: 'yihua' })
   })
+
+  it('(i3) 招生進度連過來的 miss（待處理的）與 sy=all：讀得回來、留在網址；亂碼清掉；離開訪視明細拿掉 miss', async () => {
+    const get = mockGet({ ...routesOn, '/admin/admissions/records': [] })
+    const { wrapper, router } = await mountWith(AdmissionsView, { path: '/admissions?campus=yihua&sy=all&tab=records&miss=guide' })
+    expect(wrapper.findComponent(RecordsTab).props()).toMatchObject({ missing: 'guide', schoolYear: null })
+    const sent = new URLSearchParams(pathsTo(get, '/admin/admissions/records?').at(-1)!.split('?')[1])
+    expect([sent.get('missing'), sent.has('target_school_year')]).toEqual(['guide', false])
+    expect(router.currentRoute.value.query).toEqual({ campus: 'yihua', sy: 'all', tab: 'records', miss: 'guide' })
+    wrapper.findComponent({ name: 'ElTabs' }).vm.$emit('update:modelValue', 'funnel')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ campus: 'yihua', sy: 'all' })
+    cleanup()
+    mockGet({ ...routesOn, '/admin/admissions/records': [] })
+    const bad = await mountWith(AdmissionsView, { path: '/admissions?campus=yihua&tab=records&miss=phone' })
+    expect(bad.wrapper.findComponent(RecordsTab).props('missing')).toBe('')
+    expect(bad.router.currentRoute.value.query).toEqual({ campus: 'yihua', tab: 'records' })
+  })
+
+  it('(i4) 招生進度最上面的數字連過來的 recent（近 30 天的哪一種）：規則同 miss', async () => {
+    const get = mockGet({ ...routesOn, '/admin/admissions/records': [] })
+    const { wrapper, router } = await mountWith(AdmissionsView, { path: '/admissions?campus=yihua&sy=all&tab=records&recent=enrollments' })
+    expect(wrapper.findComponent(RecordsTab).props()).toMatchObject({ recent: 'enrollments', schoolYear: null })
+    expect(new URLSearchParams(pathsTo(get, '/admin/admissions/records?').at(-1)!.split('?')[1]).get('recent')).toBe('enrollments')
+    wrapper.findComponent(RecordsTab).vm.$emit('update:recent', '')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ campus: 'yihua', sy: 'all', tab: 'records' })
+    cleanup()
+    mockGet({ ...routesOn, '/admin/admissions/records': [] })
+    const bad = await mountWith(AdmissionsView, { path: '/admissions?campus=yihua&tab=records&recent=withdrawals' })
+    expect(bad.router.currentRoute.value.query).toEqual({ campus: 'yihua', tab: 'records' })
+  })
 })
 
 describe('頁首篩選的作用範圍與手機摘要', () => {
@@ -270,7 +299,7 @@ describe('頁首篩選的作用範圍與手機摘要', () => {
     try {
       const { wrapper } = await mountWith(AdmissionsView, { path: '/admissions?campus=yihua&sy=115' })
       const summary = wrapper.get('.admissions__summary')
-      expect(summary.text()).toContain('義華・115 學年・整學年')
+      expect(summary.text()).toContain('義華・入學 115 學年・整學年')
       expect(summary.attributes('aria-expanded')).toBe('false')
       expect(wrapper.find('#admissions-filters').exists()).toBe(false)
       await summary.trigger('click')

@@ -158,13 +158,20 @@ test('家長自選場次 → 時間過了看板提示去標記到場 → 案件�
     await expect(page.getByRole('tab', { name: '漏斗看板', selected: true })).toBeVisible()
   })
 
-  await test.step('招生統計（總管理者從舊連結轉過去）：本月 1 人次、預繳 1・註冊 1', async () => {
+  await test.step('招生統計（總管理者從舊連結轉過去）：打開是招生進度，近 30 天參觀、收到預繳、註冊各 1', async () => {
     const boss = await openAs(browser, 'super_admin')
     try {
       await gotoAdmin(boss.page, `/admissions?campus=${SLOTS_CAMPUS}&tab=stats`, '招生統計')
       await expect(boss.page).toHaveURL(new RegExp(`/admin/admissions-stats\\?campus=${SLOTS_CAMPUS}$`))
+      // 2026-12-23 起第一頁是招生進度；原本的總覽改叫「每月統計」。
+      await expect(boss.page.getByRole('tab', { name: '招生進度', selected: true })).toBeVisible()
+      for (const key of ['visits', 'deposits', 'enrollments']) {
+        await expect(boss.page.locator(`[data-test="progress-figure-${key}"] .figure__value`)).toHaveText('1位')
+      }
+      await boss.page.getByRole('tab', { name: '每月統計' }).click()
       await expect(boss.page.locator('.decision__visit').first()).toHaveText('1 人次')
-      await expect(boss.page.locator('.decision__foot').first()).toHaveText('預繳 1 · 註冊 1')
+      await expect(boss.page.locator('.decision__foot').first()).toHaveText('這 1 位裡：預繳 1 · 註冊 1')
+      await expect(boss.page.locator('[data-test="month-received"]')).toHaveText('這個月收到預繳 1、註冊 1（不管哪天來參觀）')
       // 2026-10-12 預繳速度：只有這一筆預繳，資料不夠。
       await expect(boss.page.locator('[data-test="deposit-timing"]')).toContainText('預繳過的家長還不到 10 位（目前 1 位）')
     } finally {
@@ -191,11 +198,13 @@ for (const { name, device } of VIEWPORTS) {
       await test.step(tab, () => expectNoHorizontalOverflow(page))
       await page.screenshot({ path: path.join(SHOTS, `admissions-${tab}-${name}.png`), fullPage: true })
     }
-    await gotoAdmin(page, `/admissions-stats?campus=${SLOTS_CAMPUS}`, '招生統計')
-    await page.waitForLoadState('networkidle')
-    await expect(page.locator('.el-skeleton')).toHaveCount(0)
-    await test.step('stats', () => expectNoHorizontalOverflow(page))
-    await page.screenshot({ path: path.join(SHOTS, `admissions-stats-${name}.png`), fullPage: true })
+    for (const sub of ['progress', 'overview', 'class', 'source', 'staff', 'nodeposit']) {
+      await gotoAdmin(page, `/admissions-stats?campus=${SLOTS_CAMPUS}&sub=${sub}`, '招生統計')
+      await page.waitForLoadState('networkidle')
+      await expect(page.locator('.el-skeleton')).toHaveCount(0)
+      await test.step(`stats-${sub}`, () => expectNoHorizontalOverflow(page))
+      await page.screenshot({ path: path.join(SHOTS, `admissions-stats-${sub}-${name}.png`), fullPage: true })
+    }
     // 總管理者看得到五校比較（2026-11-20 起在「五校與廣告」這一類底下，第一頁就是五校比較）。
     await page.getByRole('button', { name: '五校與廣告' }).click()
     await expect(page.getByRole('tab', { name: '五校比較', selected: true })).toBeVisible()

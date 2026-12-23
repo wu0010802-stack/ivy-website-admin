@@ -11,7 +11,6 @@ import ContactLogDialog from '../components/admissions/ContactLogDialog.vue'
 import FunnelBoard from '../components/admissions/FunnelBoard.vue'
 import RecordDialog from '../components/admissions/RecordDialog.vue'
 import RecordsTab from '../components/admissions/RecordsTab.vue'
-import StatsOverview from '../components/admissions/StatsOverview.vue'
 import StatsTab from '../components/admissions/StatsTab.vue'
 import DepositList from '../components/admissions/roster/DepositList.vue'
 import RosterTab from '../components/admissions/roster/RosterTab.vue'
@@ -233,41 +232,51 @@ describe('招生統計：數字只算某一個入學學年時要先說', () => {
       decision_summary: { current_month: EMPTY, rolling_30d: EMPTY, rolling_90d: EMPTY, ytd: EMPTY },
       funnel_snapshot: { visit: 0, deposit: 0, enrolled: 0, pending_deposit: 0 },
       month_over_month: {
-        current_month: '115.12', previous_month: '115.11', visit: zero, deposit: zero, enrolled: zero, effective_deposit: zero,
+        current_month: '115.12', previous_month: '115.11', previous_until: '2026-11-22', previous_entered_later: 0, visit: zero, deposit: zero, enrolled: zero, effective_deposit: zero,
         visit_to_deposit_rate: same, visit_to_enrolled_rate: same, effective_to_enrolled_rate: same,
       },
       deposit_timing: { status: 'insufficient', min_events: 20, deposited: 0, missing_time: 0, half_by_day: null, checkpoints: [] },
       deposit_pace: { evaluable: false, reason: null, expected: null, observed: 0, slow: false },
-      alerts: [], top_action_queue: [], monthly: [], by_year: [], by_grade: [], by_source: [], by_tour_guide: [], month_grade: {},
+      alerts: [], top_action_queue: [], monthly: [], by_year: [], by_grade: [], by_source: [], by_tour_guide: [], month_grade: {}, month_grade_rows: [], without_term: 0,
       no_deposit_priority: {}, no_deposit_reasons: [], no_deposit_summary: {}, no_deposit_total: 0, withdraw_reasons: emptyWithdrawReasons(),
     } as unknown as AdmissionsStats
   }
-  const basis = (wrapper: VueWrapper) => wrapper.get('.decision__basis')
+  const SCOPE = '[data-test="term-scope"]'
+  const basis = (wrapper: VueWrapper) => wrapper.get(SCOPE)
 
-  it('口徑說明最前面寫只算入學 115 學年，按「看所有學年」交給頁面清掉；年度統計也寫', async () => {
-    const { wrapper } = await mountWith(StatsOverview, { props: { stats: stats() } })
-    expect(basis(wrapper).text()).toMatch(/^只算入學 115 學年的訪視。/)
-    expect(wrapper.text()).toContain('只算入學 115 學年的訪視。依參觀月份的民國年加總，不是入學學年。')
+  // 2026-12-23：這一句原本在四張卡下面，和下一句說明連在一起；移到數字上面，先看到才不會把一部分當成全部。
+  // 後來統計的每一頁都有（statsTab.test.ts），所以由 StatsTab 寫，不在每月統計裡。
+  it('四張卡上面寫只算入學 115 學年，按「看所有學年」交給頁面清掉；年度統計寫依哪一年加總', async () => {
+    mockGet({ '/admin/admissions/stats': stats() })
+    const { wrapper } = await mountWith(StatsTab, { props: { campusKey: 'yihua', schoolYear: 115, semester: null, campusKeys: ['yihua'], sub: 'overview' } })
+    expect(basis(wrapper).text()).toMatch(/^只算 115 學年入學的孩子。/)
+    const order = basis(wrapper).element.compareDocumentPosition(wrapper.get('.decision__cards').element)
+    expect(order & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(wrapper.text()).toContain('依參觀月份的民國年加總，不是入學學年。')
     await button(basis(wrapper), '看所有學年')!.trigger('click')
     expect(wrapper.emitted('clear-term')).toHaveLength(1)
   })
 
-  it('選了學期寫到學期；沒選學年不寫，說明照舊', async () => {
-    const term = await mountWith(StatsOverview, { props: { stats: stats({ semester: 1 }) } })
-    expect(basis(term.wrapper).text()).toMatch(/^只算入學 115 上學期的訪視。/)
-    const all = await mountWith(StatsOverview, { props: { stats: stats({ school_year: null }) } })
-    expect(basis(all.wrapper).text()).toMatch(/^本月依參觀月份；/)
+  it('選了學期寫到學期、只選學期也寫；看所有學年時不寫這一句', async () => {
+    mockGet({ '/admin/admissions/stats': stats() })
+    const tab = (schoolYear: number | null, semester: number | null) =>
+      mountWith(StatsTab, { props: { campusKey: 'yihua', schoolYear, semester, campusKeys: ['yihua'], sub: 'overview' } })
+    expect(basis((await tab(115, 1)).wrapper).text()).toMatch(/^只算 115 上學期入學的孩子。/)
+    expect(basis((await tab(null, 2)).wrapper).text()).toMatch(/^只算下學期入學的孩子。/)
+    const all = await tab(null, null)
+    expect(all.wrapper.find(SCOPE).exists()).toBe(false)
     expect(button(all.wrapper, '看所有學年')).toBeUndefined()
   })
 
   it('從統計頁按下去：網址變成不限學年並重讀', async () => {
     const get = mockGet({ '/admin/admissions/stats': (path: string) => stats({ school_year: queryOf(path).has('school_year') ? 115 : null }) })
-    const { wrapper, router } = await mountWith(AdmissionsStatsView, { path: '/admissions-stats?campus=yihua' })
+    const { wrapper, router } = await mountWith(AdmissionsStatsView, { path: '/admissions-stats?campus=yihua&sub=overview&sy=115' })
     await flushPromises()
     expect(wrapper.findComponent(StatsTab).exists()).toBe(true)
     await button(basis(wrapper), '看所有學年')!.trigger('click')
     await flushPromises()
-    expect(router.currentRoute.value.query).toMatchObject({ campus: 'yihua', sy: 'all' })
+    // 招生統計的預設就是所有學年，不寫進網址。
+    expect(router.currentRoute.value.query).toEqual({ campus: 'yihua', sub: 'overview' })
     expect(queryOf(pathsTo(get, '/admin/admissions/stats').at(-1)!).has('school_year')).toBe(false)
   })
 })

@@ -65,6 +65,21 @@ async function setup(data: AnalyticsFunnelOut = funnel) {
   return { wrapper, get }
 }
 
+describe('期間由頁面放在網址（2026-12-23）', () => {
+  it('帶進來的期間直接用；改了往上交回，不自己記一份', async () => {
+    const { wrapper, get } = await setup()
+    const sent = () => new URLSearchParams(String(get.mock.calls.at(-1)![0]).split('?')[1])
+    expect(sent().has('from')).toBe(false)
+    await wrapper.setProps({ filter: { period: 'custom', from: '2026-07-01', to: '2026-09-30' } })
+    await flushPromises()
+    expect([sent().get('from'), sent().get('to')]).toEqual(['2026-07-01', '2026-09-30'])
+    const select = wrapper.findAllComponents({ name: 'ElSelect' }).find((item) => item.attributes('aria-label') === '期間' || item.props('ariaLabel') === '期間')!
+    expect(select.props('modelValue')).toBe('custom')
+    select.vm.$emit('update:modelValue', '30')
+    expect(wrapper.emitted('update:filter')!.at(-1)).toEqual([{ period: '30', from: '2026-07-01', to: '2026-09-30' }])
+  })
+})
+
 // 自訂區間：先把期間選單切到「自訂區間」，再選日期。
 async function pickRange(wrapper: VueWrapper, from: string, to: string) {
   const select = wrapper.findAllComponents({ name: 'ElSelect' }).find((item) => item.attributes('aria-label') === '期間' || item.props('ariaLabel') === '期間')!

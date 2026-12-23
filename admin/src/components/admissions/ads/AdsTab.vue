@@ -151,9 +151,10 @@ async function remove(entry: AdSpendEntry) {
     <el-alert v-if="failed" type="error" :closable="false" show-icon title="無法讀取廣告成效，請重新載入。" class="inline-error">
       <el-button size="small" @click="load()">重新載入</el-button>
     </el-alert>
-    <el-skeleton v-else-if="!data" :rows="5" animated />
+    <!-- 下面的「搜尋需求」自己讀、比較快：先留大約一樣高的位置，不會先出現又被推下去。 -->
+    <el-skeleton v-else-if="!data" :rows="12" animated class="ads-skeleton" />
     <template v-else>
-      <div class="ads-scroll">
+      <div class="ads-scroll" role="region" tabindex="0" aria-label="廣告花費與成效（可左右捲動）">
         <table class="ads-table ads-main">
           <thead>
             <tr>
@@ -187,17 +188,17 @@ async function remove(entry: AdSpendEntry) {
       </div>
       <p v-if="anyPartial" class="hint ads-note ads-partial">{{ PARTIAL_NOTE }}</p>
       <p v-if="pending" class="ads-note ads-pending">{{ pending }}</p>
-      <p v-if="!data.google.configured" class="hint ads-note">Google 花費尚未設定。</p>
+      <p v-if="!data.google.configured" class="hint ads-note">Google 花費還沒有接上，要看的話請協助維護官網的人設定。</p>
       <p v-else-if="data.google.error" class="hint ads-note">Google 花費讀取失敗：{{ data.google.error }}</p>
       <p class="hint ads-note">{{ assistNote }}</p>
       <p class="hint ads-note">預約含之後取消的。沒有計入：開了「不要追蹤」的訪客、看到廣告後直接來電或到校的家長。</p>
-      <p class="hint ads-note">Google 花費約晚一天。<template v-if="showCurrency">Google 花費以 {{ currency }} 計。</template></p>
+      <p v-if="data.google.configured" class="hint ads-note">Google 花費約晚一天。<template v-if="showCurrency">Google 花費以 {{ currency }} 計。</template></p>
       <p v-if="metaAuto" class="hint ads-note ads-meta-auto">Meta 花費自動從廣告帳號抓（含名單型廣告）；廣告名單轉成的案件也算進 Meta 的預約。</p>
       <p v-if="zoneNote" class="hint ads-note ads-zone">{{ zoneNote }}</p>
 
       <section v-if="campaigns.length" class="ads-block ads-campaigns" aria-label="Google 活動">
         <h3>Google 活動</h3>
-        <div class="ads-scroll">
+        <div class="ads-scroll" role="region" tabindex="0" aria-label="Google 活動（可左右捲動）">
           <table class="ads-table">
             <thead>
               <tr>
@@ -227,7 +228,7 @@ async function remove(entry: AdSpendEntry) {
 
       <section v-if="campusRows.length" class="ads-block ads-campus" aria-label="各校">
         <h3>各校（廣告帶來的預約 / 到場 / 預繳）</h3>
-        <div class="ads-scroll">
+        <div class="ads-scroll" role="region" tabindex="0" aria-label="各校的廣告成效（可左右捲動）">
           <table class="ads-table">
             <thead>
               <tr>
@@ -276,6 +277,10 @@ async function remove(entry: AdSpendEntry) {
 </template>
 
 <style scoped>
+.ads-skeleton {
+  min-height: 720px;
+}
+
 .ads {
   display: grid;
   gap: 12px;

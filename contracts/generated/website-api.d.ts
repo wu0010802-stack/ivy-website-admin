@@ -391,7 +391,7 @@ export interface paths {
         };
         /**
          * Get Admissions Compare
-         * @description 五校比較：只列使用者授權範圍內的校區（super_admin 為五校）。只讀，不寫稽核。
+         * @description 五校比較：只列使用者授權範圍內的校區（super_admin 為五校）。只讀，不寫稽核。school_year 沒帶＝不限入學學年。
          *     semester 沒帶＝件數算整學年；名額剩餘用上學期（回應 seat_semester 標明）。
          */
         get: operations["get_admissions_compare_api_website_v1_admin_admissions_compare_get"];
@@ -738,6 +738,46 @@ export interface paths {
          *     只有加總與里層級的公開資料，來源二只回距離帶彙總；只讀，不寫稽核；回應由中介層補 no-store。
          */
         get: operations["get_admissions_potential_api_website_v1_admin_admissions_potential_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/website/v1/admin/admissions/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Admissions Progress
+         * @description 招生進度（2026-12-23 規格 §3）：近 30 天、各入學學期招到哪裡、該做什麼。不分入學學年學期。只讀，不寫稽核。
+         */
+        get: operations["get_admissions_progress_api_website_v1_admin_admissions_progress_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/website/v1/admin/admissions/progress/campuses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Admissions Progress Campuses
+         * @description 各校一列：只列使用者授權範圍內的校區。只讀，不寫稽核。
+         */
+        get: operations["get_admissions_progress_campuses_api_website_v1_admin_admissions_progress_campuses_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5103,6 +5143,32 @@ export interface components {
             /** Villages */
             villages: components["schemas"]["AreaVillageRowOut"][];
         };
+        /**
+         * AdmissionsChannelRow
+         * @description 家長怎麼知道我們（2026-12-23）：來源備註依管道歸類，複選的每個管道各算一次。
+         */
+        AdmissionsChannelRow: {
+            /** Channel */
+            channel: string;
+            /** Deposit */
+            deposit: number;
+            /** Variant Total */
+            variant_total: number;
+            /** Variants */
+            variants: components["schemas"]["AdmissionsChannelVariant"][];
+            /** Visit */
+            visit: number;
+            visit_to_deposit_range: components["schemas"]["AdmissionsRateRange"] | null;
+            /** Visit To Deposit Rate */
+            visit_to_deposit_rate: number | null;
+        };
+        /** AdmissionsChannelVariant */
+        AdmissionsChannelVariant: {
+            /** Count */
+            count: number;
+            /** Text */
+            text: string;
+        };
         /** AdmissionsCompareOut */
         AdmissionsCompareOut: {
             /**
@@ -5113,7 +5179,7 @@ export interface components {
             /** Rows */
             rows: components["schemas"]["AdmissionsCompareRow"][];
             /** School Year */
-            school_year: number;
+            school_year: number | null;
             /** Seat Semester */
             seat_semester: number;
             /** Semester */
@@ -5131,11 +5197,14 @@ export interface components {
             deposit_to_enrolled_rate: components["schemas"]["AdmissionsRate"];
             /** Effective Deposit */
             effective_deposit: number;
+            /** Effective Enrolled */
+            effective_enrolled: number;
             effective_to_enrolled_rate: components["schemas"]["AdmissionsRate"];
             /** Enrolled */
             enrolled: number;
             /** Grades With Target */
             grades_with_target: number;
+            matured: components["schemas"]["AdmissionsMatured"];
             /** Pending Deposit */
             pending_deposit: number;
             /** Remaining Seats */
@@ -5191,6 +5260,8 @@ export interface components {
          * @description 預繳速度卡（2026-10-12 規格 §5、§9.1）。預繳不到 min_events 筆時 status＝insufficient、checkpoints 是空的。
          */
         AdmissionsDepositTiming: {
+            /** Backfilled */
+            backfilled: number;
             /** Checkpoints */
             checkpoints: components["schemas"]["AdmissionsTimingCheckpoint"][];
             /** Deposited */
@@ -5249,6 +5320,16 @@ export interface components {
             /** Visit To Enrolled Rate */
             visit_to_enrolled_rate: number | null;
         };
+        /**
+         * AdmissionsMatured
+         * @description 同樣給 days 天（2026-12-23）：參觀滿 days 天的家長，在那些天之內就預繳、註冊的比率。
+         */
+        AdmissionsMatured: {
+            /** Days */
+            days: number;
+            deposit_rate: components["schemas"]["AdmissionsRate"];
+            enrolled_rate: components["schemas"]["AdmissionsRate"];
+        };
         /** AdmissionsMetricSnapshot */
         AdmissionsMetricSnapshot: {
             /** Deposit */
@@ -5257,6 +5338,8 @@ export interface components {
             deposit_to_enrolled_rate: number | null;
             /** Effective Deposit */
             effective_deposit: number;
+            /** Effective Enrolled */
+            effective_enrolled: number;
             /** Effective To Enrolled Rate */
             effective_to_enrolled_rate: number | null;
             /** Enrolled */
@@ -5272,7 +5355,36 @@ export interface components {
             /** Visit To Enrolled Rate */
             visit_to_enrolled_rate: number | null;
         };
-        /** AdmissionsMonthOverMonth */
+        /**
+         * AdmissionsMonthGradeRow
+         * @description 參觀、預繳、註冊統計表的一格（2026-12-23）：月份 × 年級，兩種算法並列，0 的不回。
+         *
+         *     - visit、deposit、enrolled：那個月參觀的人，現在有幾位預繳（含已註冊）、註冊。
+         *     - deposit_received、enrolled_received、withdrawn：那個月收到的預繳、註冊與退出，不管哪個月參觀。
+         *     grade 是 None＝沒填年級。
+         */
+        AdmissionsMonthGradeRow: {
+            /** Deposit */
+            deposit: number;
+            /** Deposit Received */
+            deposit_received: number;
+            /** Enrolled */
+            enrolled: number;
+            /** Enrolled Received */
+            enrolled_received: number;
+            /** Grade */
+            grade: string | null;
+            /** Month */
+            month: string;
+            /** Visit */
+            visit: number;
+            /** Withdrawn */
+            withdrawn: number;
+        };
+        /**
+         * AdmissionsMonthOverMonth
+         * @description 參考月份到今天，和上個月到一個月前的今天比（2026-12-23）：兩邊過了一樣多天。
+         */
         AdmissionsMonthOverMonth: {
             /** Current Month */
             current_month: string | null;
@@ -5282,8 +5394,12 @@ export interface components {
             effective_to_enrolled_rate: components["schemas"]["AdmissionsRateDiff"];
             enrolled: components["schemas"]["AdmissionsCountDiff"];
             pending_deposit: components["schemas"]["AdmissionsCountDiff"];
+            /** Previous Entered Later */
+            previous_entered_later: number;
             /** Previous Month */
             previous_month: string | null;
+            /** Previous Until */
+            previous_until: string | null;
             visit: components["schemas"]["AdmissionsCountDiff"];
             visit_to_deposit_rate: components["schemas"]["AdmissionsRateDiff"];
             visit_to_enrolled_rate: components["schemas"]["AdmissionsRateDiff"];
@@ -5296,6 +5412,8 @@ export interface components {
             deposit_to_enrolled_rate: number | null;
             /** Effective Deposit */
             effective_deposit: number;
+            /** Effective Enrolled */
+            effective_enrolled: number;
             /** Effective To Enrolled Rate */
             effective_to_enrolled_rate: number | null;
             /** Enrolled */
@@ -5375,6 +5493,47 @@ export interface components {
             /** Tour Guides */
             tour_guides: string[];
         };
+        /** AdmissionsProgressCampusesOut */
+        AdmissionsProgressCampusesOut: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Days */
+            days: number;
+            /** Rows */
+            rows: components["schemas"]["ProgressCampusRow"][];
+            term: components["schemas"]["ProgressTermKey"];
+        };
+        /** AdmissionsProgressOut */
+        AdmissionsProgressOut: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Campus Key */
+            campus_key: string;
+            channels: components["schemas"]["ProgressChannels"];
+            contact: components["schemas"]["ProgressContact"];
+            /** Early Days */
+            early_days: number;
+            last_year: components["schemas"]["ProgressLastYear"] | null;
+            main_term: components["schemas"]["ProgressTermKey"];
+            missing: components["schemas"]["ProgressMissing"];
+            /** Months */
+            months: components["schemas"]["ProgressMonth"][];
+            recent: components["schemas"]["ProgressRecent"];
+            /** Roster Stale */
+            roster_stale: number;
+            /** Terms */
+            terms: components["schemas"]["ProgressTerm"][];
+            /** Unmarked */
+            unmarked: number;
+            /** Visits */
+            visits: number;
+        };
         /** AdmissionsRate */
         AdmissionsRate: {
             /** Denominator */
@@ -5399,6 +5558,21 @@ export interface components {
             high: number;
             /** Low */
             low: number;
+        };
+        /**
+         * AdmissionsSourceCategoryRow
+         * @description 老師在訪視表單選的來源分類（2026-12-23）；code 是 None＝沒填。
+         */
+        AdmissionsSourceCategoryRow: {
+            /** Code */
+            code: string | null;
+            /** Deposit */
+            deposit: number;
+            /** Visit */
+            visit: number;
+            visit_to_deposit_range: components["schemas"]["AdmissionsRateRange"] | null;
+            /** Visit To Deposit Rate */
+            visit_to_deposit_rate: number | null;
         };
         /** AdmissionsSourceRow */
         AdmissionsSourceRow: {
@@ -5493,6 +5667,8 @@ export interface components {
             deposit_to_enrolled_rate: number | null;
             /** Effective Deposit */
             effective_deposit: number;
+            /** Effective Enrolled */
+            effective_enrolled: number;
             /** Effective To Enrolled Rate */
             effective_to_enrolled_rate: number | null;
             /** Enrolled */
@@ -5521,10 +5697,14 @@ export interface components {
              * Format: date-time
              */
             as_of: string;
+            /** By Channel */
+            by_channel: components["schemas"]["AdmissionsChannelRow"][];
             /** By Grade */
             by_grade: components["schemas"]["AdmissionsGradeRow"][];
             /** By Source */
             by_source: components["schemas"]["AdmissionsSourceRow"][];
+            /** By Source Category */
+            by_source_category: components["schemas"]["AdmissionsSourceCategoryRow"][];
             /** By Tour Guide */
             by_tour_guide: components["schemas"]["AdmissionsTourGuideRow"][];
             /** By Year */
@@ -5532,6 +5712,10 @@ export interface components {
             decision_summary: components["schemas"]["AdmissionsDecisionSummary"];
             deposit_pace: components["schemas"]["AdmissionsDepositPace"];
             deposit_timing: components["schemas"]["AdmissionsDepositTiming"];
+            /** Deposits Without Date */
+            deposits_without_date: number;
+            /** Enrollments Without Date */
+            enrollments_without_date: number;
             filters: components["schemas"]["AdmissionsStatsFilters"];
             funnel_snapshot: components["schemas"]["AdmissionsFunnelSnapshot"];
             kpi: components["schemas"]["AdmissionsStatsKpi"];
@@ -5541,6 +5725,8 @@ export interface components {
                     [key: string]: number;
                 };
             };
+            /** Month Grade Rows */
+            month_grade_rows: components["schemas"]["AdmissionsMonthGradeRow"][];
             month_over_month: components["schemas"]["AdmissionsMonthOverMonth"];
             /** Monthly */
             monthly: components["schemas"]["AdmissionsMonthlyRow"][];
@@ -5561,6 +5747,8 @@ export interface components {
             withdraw_reasons: components["schemas"]["AdmissionsWithdrawReason"][];
             /** Withdraw Total */
             withdraw_total: number;
+            /** Without Term */
+            without_term: number;
         };
         /** AdmissionsTimingCheckpoint */
         AdmissionsTimingCheckpoint: {
@@ -5627,6 +5815,8 @@ export interface components {
             deposit_to_enrolled_rate: number | null;
             /** Effective Deposit */
             effective_deposit: number;
+            /** Effective Enrolled */
+            effective_enrolled: number;
             /** Effective To Enrolled Rate */
             effective_to_enrolled_rate: number | null;
             /** Enrolled */
@@ -10859,15 +11049,21 @@ export interface components {
         };
         /** NoDepositRecordOut */
         NoDepositRecordOut: {
+            /** Anonymized */
+            anonymized: boolean;
             /** Child Name */
             child_name: string;
             /** Cold */
             cold: boolean;
+            /** Contact */
+            contact: ("due" | "never" | "new" | "scheduled") | null;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /** Follow Up At */
+            follow_up_at: string | null;
             /** Grade */
             grade: string | null;
             /**
@@ -10875,6 +11071,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Last Contacted At */
+            last_contacted_at: string | null;
             /** Month */
             month: string;
             /** No Deposit Reason */
@@ -10891,6 +11089,20 @@ export interface components {
             seq_no: string | null;
             /** Source */
             source: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "open" | "dropped" | "passed";
+            /** Target School Year */
+            target_school_year: number | null;
+            /** Target Semester */
+            target_semester: number | null;
+            /**
+             * Visit Date
+             * Format: date
+             */
+            visit_date: string;
         };
         /** NoDepositRecordsOut */
         NoDepositRecordsOut: {
@@ -10900,9 +11112,29 @@ export interface components {
             page_size: number;
             /** Records */
             records: components["schemas"]["NoDepositRecordOut"][];
+            states: components["schemas"]["NoDepositStatesOut"];
             summary: components["schemas"]["NoDepositSummaryOut"];
             /** Total */
             total: number;
+        };
+        /**
+         * NoDepositStatesOut
+         * @description 未預繳的家長現在各有幾位（2026-12-23，waiting.py）：受 reason、grade、priority 影響，不受 state 影響。
+         *     contact＝due＋never，是 open 的一部分；open＋dropped＋passed＝全部。
+         */
+        NoDepositStatesOut: {
+            /** Contact */
+            contact: number;
+            /** Dropped */
+            dropped: number;
+            /** Due */
+            due: number;
+            /** Never */
+            never: number;
+            /** Open */
+            open: number;
+            /** Passed */
+            passed: number;
         };
         /**
          * NoDepositSummaryOut
@@ -11791,6 +12023,276 @@ export interface components {
             body: string;
             /** Heading */
             heading: string;
+        };
+        /** ProgressCampusRow */
+        ProgressCampusRow: {
+            /** Campus Key */
+            campus_key: string;
+            /** Comparable */
+            comparable: boolean;
+            /** Contact */
+            contact: number;
+            deposits: components["schemas"]["ProgressChange"];
+            intake: components["schemas"]["ProgressCounts"];
+            seats: components["schemas"]["ProgressSeats"] | null;
+            /** Unmarked */
+            unmarked: number;
+            visits: components["schemas"]["ProgressChange"];
+        };
+        /** ProgressChange */
+        ProgressChange: {
+            /** Current */
+            current: number;
+            /** Previous */
+            previous: number;
+        };
+        /** ProgressChannelRow */
+        ProgressChannelRow: {
+            /** Channel */
+            channel: string;
+            /** Deposits */
+            deposits: number;
+            /** Visits */
+            visits: number;
+        };
+        /** ProgressChannels */
+        ProgressChannels: {
+            /** Days */
+            days: number;
+            /** Rows */
+            rows: components["schemas"]["ProgressChannelRow"][];
+            /** Visits */
+            visits: number;
+        };
+        /**
+         * ProgressContact
+         * @description 還在考慮、現在該聯絡的家長：約好的時間到了（due），或參觀滿幾天還沒排聯絡時間（never，含取消預繳後還沒重新聯絡的）。
+         */
+        ProgressContact: {
+            /** Due */
+            due: number;
+            /** Due Since */
+            due_since: string | null;
+            /** Never */
+            never: number;
+            /** Never Since */
+            never_since: string | null;
+            /** Total */
+            total: number;
+        };
+        /**
+         * ProgressCounts
+         * @description 一筆訪視剛好在一種狀態：visits＝deposits＋withdrawn＋open＋dropped＋passed；enrolled 已含在 deposits。
+         */
+        ProgressCounts: {
+            /** Deposits */
+            deposits: number;
+            /** Dropped */
+            dropped: number;
+            /** Enrolled */
+            enrolled: number;
+            /** Open */
+            open: number;
+            /** Passed */
+            passed: number;
+            /** Visits */
+            visits: number;
+            /** Withdrawn */
+            withdrawn: number;
+        };
+        /** ProgressEarly */
+        ProgressEarly: {
+            /** Deposits */
+            deposits: number;
+            /** Visits */
+            visits: number;
+        };
+        /** ProgressGrade */
+        ProgressGrade: {
+            /** Deposits */
+            deposits: number;
+            /** Dropped */
+            dropped: number;
+            /** Enrolled */
+            enrolled: number;
+            /** Grade */
+            grade: string | null;
+            /** Open */
+            open: number;
+            /** Passed */
+            passed: number;
+            /** Visits */
+            visits: number;
+            /** Withdrawn */
+            withdrawn: number;
+        };
+        /** ProgressHappened */
+        ProgressHappened: {
+            /** Deposits */
+            deposits: number;
+            /** Enrollments */
+            enrollments: number;
+            /** Withdrawals */
+            withdrawals: number;
+        };
+        /**
+         * ProgressLastYear
+         * @description 去年同一個學期最後的新生數字（資料匯入的歷年註冊；沒匯入或欄位不全是 None）。
+         */
+        ProgressLastYear: {
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /** Deposits */
+            deposits: number;
+            /** Registered */
+            registered: number;
+            /** School Year */
+            school_year: number;
+            /** Semester */
+            semester: number;
+            /** Visits */
+            visits: number;
+        };
+        /**
+         * ProgressMissing
+         * @description 待處理的各有幾筆（completeness.py，訪視明細 missing 篩選同一組條件）。grade、category、guide、reason 只看近半年參觀的。
+         */
+        ProgressMissing: {
+            /** Category */
+            category: number;
+            /** Enroll */
+            enroll: number;
+            /** Follow Up */
+            follow_up: number;
+            /** Grade */
+            grade: number;
+            /** Guide */
+            guide: number;
+            /** Reason */
+            reason: number;
+            /** Term */
+            term: number;
+            /** Withdraw Reason */
+            withdraw_reason: number;
+        };
+        /**
+         * ProgressMonth
+         * @description 民國月份「115.09」。計數是那個月參觀的家長現在的狀態；happened 是那個月發生的件數。
+         */
+        ProgressMonth: {
+            /** Deposits */
+            deposits: number;
+            /** Dropped */
+            dropped: number;
+            early: components["schemas"]["ProgressEarly"] | null;
+            /** Enrolled */
+            enrolled: number;
+            happened: components["schemas"]["ProgressHappened"];
+            /** Month */
+            month: string;
+            /** Open */
+            open: number;
+            /** Passed */
+            passed: number;
+            /** Visits */
+            visits: number;
+            /** Withdrawn */
+            withdrawn: number;
+        };
+        /**
+         * ProgressRecent
+         * @description 近 days 天（含今天）與前 days 天各發生幾件：依參觀日、標記預繳那天、註冊日、退出那天。
+         */
+        ProgressRecent: {
+            /** Comparable */
+            comparable: boolean;
+            /**
+             * Date From
+             * Format: date
+             */
+            date_from: string;
+            /**
+             * Date To
+             * Format: date
+             */
+            date_to: string;
+            /** Days */
+            days: number;
+            deposits: components["schemas"]["ProgressChange"];
+            /** Deposits Without Date */
+            deposits_without_date: number;
+            enrollments: components["schemas"]["ProgressChange"];
+            /** Enrollments Without Date */
+            enrollments_without_date: number;
+            visits: components["schemas"]["ProgressChange"];
+            withdrawals: components["schemas"]["ProgressChange"];
+        };
+        /** ProgressSeatGrade */
+        ProgressSeatGrade: {
+            /** Estimate */
+            estimate: number;
+            /** Gap */
+            gap: number | null;
+            /** Grade */
+            grade: string;
+            /** Target */
+            target: number | null;
+        };
+        /**
+         * ProgressSeats
+         * @description 編班與缺額的預估人數對目標（roster/calc.py 同一支算法）。
+         */
+        ProgressSeats: {
+            /** Estimate */
+            estimate: number;
+            /** Gap */
+            gap: number | null;
+            /** Grades */
+            grades: components["schemas"]["ProgressSeatGrade"][];
+            /** Next Tier */
+            next_tier: string | null;
+            /** Next Tier Short */
+            next_tier_short: number | null;
+            /** Target */
+            target: number | null;
+        };
+        /** ProgressTerm */
+        ProgressTerm: {
+            /** Deposits */
+            deposits: number;
+            /** Dropped */
+            dropped: number;
+            /** Ended */
+            ended: boolean;
+            /** Enrolled */
+            enrolled: number;
+            /** Grades */
+            grades: components["schemas"]["ProgressGrade"][];
+            /** Open */
+            open: number;
+            /** Passed */
+            passed: number;
+            /** School Year */
+            school_year: number | null;
+            seats: components["schemas"]["ProgressSeats"] | null;
+            /** Semester */
+            semester: number | null;
+            /** Starts On */
+            starts_on: string | null;
+            /** Visits */
+            visits: number;
+            /** Withdrawn */
+            withdrawn: number;
+        };
+        /** ProgressTermKey */
+        ProgressTermKey: {
+            /** School Year */
+            school_year: number;
+            /** Semester */
+            semester: number;
         };
         /**
          * PublicBookingConfigOut
@@ -15035,8 +15537,9 @@ export interface operations {
     };
     get_admissions_compare_api_website_v1_admin_admissions_compare_get: {
         parameters: {
-            query: {
-                school_year: number;
+            query?: {
+                /** @description 入學學年；不帶＝不篩 */
+                school_year?: number | null;
                 semester?: number | null;
             };
             header?: {
@@ -15565,6 +16068,8 @@ export interface operations {
                 priority?: ("high" | "medium" | "low") | null;
                 overdue_days?: number | null;
                 cold_only?: boolean | null;
+                /** @description contact 該聯絡的、open 還在考慮、dropped 不用再追、passed 入學時間已過（2026-12-23） */
+                state?: ("contact" | "open" | "dropped" | "passed") | null;
                 page?: number;
                 page_size?: number;
             };
@@ -15609,6 +16114,8 @@ export interface operations {
                 priority?: ("high" | "medium" | "low") | null;
                 overdue_days?: number | null;
                 cold_only?: boolean | null;
+                /** @description contact 該聯絡的、open 還在考慮、dropped 不用再追、passed 入學時間已過（2026-12-23） */
+                state?: ("contact" | "open" | "dropped" | "passed") | null;
             };
             header?: {
                 "x-csrf-token"?: string | null;
@@ -15710,6 +16217,74 @@ export interface operations {
             };
         };
     };
+    get_admissions_progress_api_website_v1_admin_admissions_progress_get: {
+        parameters: {
+            query: {
+                campus_key: string;
+            };
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ivy_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdmissionsProgressOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_admissions_progress_campuses_api_website_v1_admin_admissions_progress_campuses_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ivy_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdmissionsProgressCampusesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_recruitment_visits_api_website_v1_admin_admissions_records_get: {
         parameters: {
             query: {
@@ -15746,6 +16321,10 @@ export interface operations {
                 village?: string | null;
                 /** @description no_village：未定位到里（有地址、但只到區、未定位、待比對或沒有比對結果；沒填地址與已匿名化的不算） */
                 geo?: "no_village" | null;
+                /** @description 要補的資料（2026-12-23，招生進度點過來）。近半年參觀、還沒填的欄位：grade 班別、category 來源分類、guide 帶參觀老師、reason 未預繳原因；不限參觀時間：term 入學學期沒填、enroll 已預繳而入學學期開始滿兩週還沒標記註冊、follow_up 已預繳而約好的聯絡時間到了、withdraw_reason 退出原因沒分類 */
+                missing?: ("term" | "grade" | "category" | "guide" | "reason" | "enroll" | "follow_up" | "withdraw_reason") | null;
+                /** @description 近 30 天（含今天）發生的（2026-12-23，招生進度的數字點過來）：visits 參觀、deposits 收到預繳（之後退出的也算）、enrollments 註冊 */
+                recent?: ("visits" | "deposits" | "enrollments") | null;
             };
             header?: {
                 /** @description 搜尋字（JSON 物件、百分比編碼），優先於同名的查詢參數；後台用它把個資移出網址 */
@@ -15853,6 +16432,10 @@ export interface operations {
                 village?: string | null;
                 /** @description no_village：未定位到里（有地址、但只到區、未定位、待比對或沒有比對結果；沒填地址與已匿名化的不算） */
                 geo?: "no_village" | null;
+                /** @description 要補的資料（2026-12-23，招生進度點過來）。近半年參觀、還沒填的欄位：grade 班別、category 來源分類、guide 帶參觀老師、reason 未預繳原因；不限參觀時間：term 入學學期沒填、enroll 已預繳而入學學期開始滿兩週還沒標記註冊、follow_up 已預繳而約好的聯絡時間到了、withdraw_reason 退出原因沒分類 */
+                missing?: ("term" | "grade" | "category" | "guide" | "reason" | "enroll" | "follow_up" | "withdraw_reason") | null;
+                /** @description 近 30 天（含今天）發生的（2026-12-23，招生進度的數字點過來）：visits 參觀、deposits 收到預繳（之後退出的也算）、enrollments 註冊 */
+                recent?: ("visits" | "deposits" | "enrollments") | null;
             };
             header?: {
                 /** @description 搜尋字（JSON 物件、百分比編碼），優先於同名的查詢參數；後台用它把個資移出網址 */

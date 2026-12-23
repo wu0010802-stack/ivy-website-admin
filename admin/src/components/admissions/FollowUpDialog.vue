@@ -69,11 +69,11 @@ async function submit() {
   pending.value = true
   try {
     const visit = await updateFollowUp(target.id, body)
-    if (followUpChanged.value) {
-      ElMessage.success(visit.follow_up_at ? `已排下次聯絡 ${followUpText(visit.follow_up_at)}` : '已改成不用再追')
-    } else {
-      ElMessage.success('已換追蹤負責人')
-    }
+    if (followUpChanged.value && visit.follow_up_at) ElMessage.success(`已排下次聯絡 ${followUpText(visit.follow_up_at)}`)
+    else if (followUpChanged.value && target.follow_up_at) ElMessage.success('已改成不用再追')
+    else if (ownerChanged.value) ElMessage.success('已換追蹤負責人')
+    // 本來就沒排、選「不排」：什麼都沒變，家長還在「該聯絡的」名單上，不能說「已改成不用再追」。
+    else ElMessage.info('沒有排下次聯絡')
     open.value = false
     emit('saved', visit)
   } catch (err) {

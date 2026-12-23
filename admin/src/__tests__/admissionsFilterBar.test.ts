@@ -54,19 +54,43 @@ describe('AdmissionsFilterBar：hideCampus／hideTerm', () => {
     expect(wrapper.find('#admissions-filters').exists()).toBe(false)
   })
 
-  it('手機摘要只列看得到的條件：hideTerm 只寫校區、hideCampus 只寫學年學期；展開後只有看得到的下拉', async () => {
+  it('手機只有校區一個條件（hideTerm）：直接放選單，不用先按「更改條件」；要選學年的才收成摘要（hideCampus 只寫學年學期）', async () => {
     stubNarrow()
     const hideTerm = await mountWith(AdmissionsFilterBar, { props: bar({ hideTerm: true }) })
-    expect(hideTerm.wrapper.get('.admissions__summary-text').text()).toBe('義華')
-    expect(hideTerm.wrapper.find('#admissions-filters').exists()).toBe(false)
-    await hideTerm.wrapper.get('.admissions__summary').trigger('click')
-    expect(hideTerm.wrapper.get('#admissions-filters').findAllComponents({ name: 'ElSelect' }).map((item: { props: (key: string) => unknown }) => item.props('ariaLabel'))).not.toContain('入學學年')
+    expect(hideTerm.wrapper.find('.admissions__summary').exists()).toBe(false)
+    expect(hideTerm.wrapper.get('#admissions-filters').classes()).toContain('admissions__filters--single')
+    expect(hideTerm.wrapper.findComponent({ name: 'CampusSelect' }).exists()).toBe(true)
+    expect(selectLabels(hideTerm.wrapper)).not.toContain('入學學年')
     cleanup()
 
     const hideCampus = await mountWith(AdmissionsFilterBar, { props: bar({ hideCampus: true }) })
     const text = hideCampus.wrapper.get('.admissions__summary-text').text()
-    expect(text).toContain('115 學年')
+    expect(text).toBe('入學 115 學年・上學期')
     expect(text).not.toContain('義華')
+  })
+})
+
+describe('AdmissionsFilterBar：「不限」是選單裡的選項（2026-12-23）', () => {
+  const select = (wrapper: Awaited<ReturnType<typeof mountWith>>['wrapper'], label: string) =>
+    wrapper.findAllComponents({ name: 'ElSelect' }).find((item) => item.props('ariaLabel') === label)!
+
+  it('學年第一項是「所有入學學年」、學期第一項是「整學年」（沒選學年時寫「不分學期」）；選了就交回 null', async () => {
+    const { wrapper } = await mountWith(AdmissionsFilterBar, { props: bar() })
+    const labels = (name: string) => select(wrapper, name).findAllComponents({ name: 'ElOption' }).map((option) => option.props('label'))
+    expect(labels('入學學年')[0]).toBe('所有入學學年')
+    expect(labels('入學學期')).toEqual(['整學年', '上學期', '下學期'])
+    select(wrapper, '入學學年').vm.$emit('update:modelValue', 'all')
+    select(wrapper, '入學學期').vm.$emit('update:modelValue', 'all')
+    expect(wrapper.emitted('update:schoolYear')).toEqual([[null]])
+    expect(wrapper.emitted('update:semester')).toEqual([[null]])
+    await wrapper.setProps({ schoolYear: null, semester: null })
+    expect(select(wrapper, '入學學年').props('modelValue')).toBe('all')
+    expect(labels('入學學期')[0]).toBe('不分學期')
+  })
+
+  it('不再有 ✕：清掉條件的意思寫在選項上', async () => {
+    const { wrapper } = await mountWith(AdmissionsFilterBar, { props: bar() })
+    expect(wrapper.findAllComponents({ name: 'ElSelect' }).filter((item) => ['入學學年', '入學學期'].includes(String(item.props('ariaLabel')))).map((item) => Boolean(item.props('clearable')))).toEqual([false, false])
   })
 })
 

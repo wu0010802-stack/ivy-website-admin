@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { rocMonth, taipeiToday, termLabel } from '../../admissions/academic'
-import { SEMESTER_LABELS } from '../../admissions/constants'
+import { rocMonth, shortDate, taipeiToday } from '../../admissions/academic'
+import { withEmptyMonths } from '../../admissions/monthGrade'
 import MonthlyTrendChart from './MonthlyTrendChart.vue'
 import StatsDimensionTable from './StatsDimensionTable.vue'
 import AnalyticsExplainer from '../analytics/AnalyticsExplainer.vue'
 import type { AdmissionsStats } from '../../api/types'
 import {
-  NO_VALUE, TREND_MARK, alertLevelLabel, barWidth, formatPoints, formatRate, rateLevel, trendLabel, trendOf,
+  NO_VALUE, SMALL_SAMPLE, TREND_MARK, alertLevelLabel, barWidth, formatPoints, formatRate, rateLevel, trendLabel, trendOf,
   type StatsColumn, type StatsTarget,
 } from '../../admissions/statsFormat'
 
@@ -19,33 +19,65 @@ import {
 // 2026-11-20（區塊順序與比率上色照園務不動）：參考月份只寫一處（標題列的選單）；補回園務本來就有的月度圖
 // （MonthlyTrendChart，放在「本範圍合計」前面，月度明細表與年度統計照舊在後）；「本範圍合計」分主次（六個常看的在上，其餘口徑收合）；
 // 警示依嚴重度排（高在前）。
+// 2026-12-23 改名「每月統計」（打開的第一頁換成招生進度），區塊、順序與上色不動，只改說法讓人不會看錯：
+// - 「本月」只在參考月份真的是這個月時才叫本月，不然寫月份。
+// - 卡片寫「這 7 位裡：預繳 3、註冊 0」，下面另寫這個月實際收到幾位預繳、幾位註冊（不管什麼時候來參觀）。
+// - 沒有人參觀的月份在走勢圖與月度表照列（0），不是消失。
+// - 月比改同期（2026-12-23 使用者裁定）：上個月只看到一個月前的今天，狀態也是那天的（後端照招生歷程還原）。
+//   原本拿整個上個月、現在的狀態來比，上個月的家長多了一個月可以決定，招生沒變差也幾乎一定是紅字。
 const props = defineProps<{ stats: AdmissionsStats; csvName?: (title: string) => string }>()
-const emit = defineEmits<{ navigate: [target: { tab: StatsTarget; filter: Record<string, string | number> }]; 'clear-term': [] }>()
-
-// 頁首的入學學年會讓「本月」只剩那一年才入學的訪視，數字和不限學年時差很多，漲跌方向也可能相反：口徑先說這一句（2026-12-22）。
-const termScope = computed(() => {
-  const { school_year: year, semester } = props.stats.filters
-  if (year) return `只算入學 ${termLabel(year, semester)}的訪視。`
-  return semester ? `只算${SEMESTER_LABELS[semester as 1 | 2]}入學的訪視。` : ''
-})
+const emit = defineEmits<{ navigate: [target: { tab: StatsTarget; filter: Record<string, string | number> }] }>()
 
 type Snapshot = AdmissionsStats['decision_summary']['current_month']
 type Target = { target_tab: StatsTarget; target_filter: Record<string, string | number> }
 
+// 參考月份就是目前這個月：本月還在進行中，數字之後還會增加。
+const monthInProgress = computed(() => props.stats.reference_month === rocMonth(taipeiToday()))
+const monthName = computed(() => (monthInProgress.value || !props.stats.reference_month ? '本月' : `${props.stats.reference_month.replace('.', ' 年 ')} 月`))
+/** 那個月實際收到的預繳、註冊（各年級統計表「那個月發生的」同一批數字）。 */
+const received = computed(() => {
+  const rows = props.stats.month_grade_rows.filter((row) => row.month === props.stats.reference_month)
+  return { deposit: rows.reduce((sum, row) => sum + row.deposit_received, 0), enrolled: rows.reduce((sum, row) => sum + row.enrolled_received, 0) }
+})
 const cards = computed<{ key: string; title: string; snapshot: Snapshot }[]>(() => [
-  { key: 'current_month', title: '本月', snapshot: props.stats.decision_summary.current_month },
+  { key: 'current_month', title: monthName.value, snapshot: props.stats.decision_summary.current_month },
   { key: 'rolling_30d', title: '近 30 天', snapshot: props.stats.decision_summary.rolling_30d },
   { key: 'rolling_90d', title: '近 90 天', snapshot: props.stats.decision_summary.rolling_90d },
   { key: 'ytd', title: '年度累計', snapshot: props.stats.decision_summary.ytd },
 ])
 
-// 參考月份就是目前這個月：本月還在進行中，數字之後還會增加。
-const monthInProgress = computed(() => props.stats.reference_month === rocMonth(taipeiToday()))
 const mom = computed(() => props.stats.month_over_month)
+const thisYear = () => rocMonth(taipeiToday()).split('.')[0]
+/** 不是今年的月份，日期一起寫年份：「114 年 11 月到 11/23」會被讀成去年的 11/23。 */
+const momUntil = computed(() => {
+  const { previous_month: previous, previous_until: until } = mom.value
+  if (!previous || !until) return ''
+  return previous.split('.')[0] === thisYear() ? shortDate(until) : until.replaceAll('-', '/')
+})
+const momBasis = computed(() => {
+  const { current_month: current, previous_month: previous, previous_until: until } = mom.value
+  if (!current || !previous || !until) return ''
+  const name = (month: string) => { const [year, number] = month.split('.'); return `${year === thisYear() ? '' : `${year} 年 `}${Number(number)} 月` }
+  const seen = monthInProgress.value ? '' : '參觀的'
+  // 3/31 只能比到 2/28、大月比小月也差一天：真的一樣才寫。
+  const sameDays = monthInProgress.value && until.slice(8) === taipeiToday().slice(8)
+  return `${name(current)}${seen}到今天，和 ${name(previous)}${seen}到 ${momUntil.value} 比${sameDays ? '，天數一樣' : ''}。`
+})
+/** 上月同期一位都還沒建檔（才剛開始用、後來回頭補的）：沒有可以比的，寫「—」；寫 0 會像從 0 長上來。 */
+const momBefore = (value: number) => (!mom.value.visit.previous && mom.value.previous_entered_later ? NO_VALUE : value)
+/** 比率旁邊寫人數：「3/16，上月同期 5/18」，只差一兩位時看得出來。 */
+const momCounts = (field: 'deposit' | 'enrolled') =>
+  `${mom.value[field].current}/${mom.value.visit.current}，上月同期 ${mom.value[field].previous}/${mom.value.visit.previous}`
+/** 有一邊不到 10 位就不上紅綠：月初兩三位家長，差一位就差幾十個百分點。 */
+const momTrend = (delta: number | null) => (Math.min(mom.value.visit.current, mom.value.visit.previous) < SMALL_SAMPLE ? 'none' : trendOf(delta))
 const funnel = computed(() => props.stats.funnel_snapshot)
 // 漏斗快照的比率與「本月」卡同源，讀後端已算好的值，避免前端五入與後端差 0.1。
 const rates = computed(() => props.stats.decision_summary.current_month)
-const badgeTrend = computed(() => trendOf(mom.value.visit_to_deposit_rate.delta))
+const badge = computed(() => {
+  const { delta } = mom.value.visit_to_deposit_rate
+  // 一樣就寫「持平」：「– 月比預繳率 0.0」看起來像負的（同 trendLabel）。
+  return { tone: momTrend(delta), text: delta === 0 ? '月比預繳率持平' : `${TREND_MARK[trendOf(delta)]} 月比預繳率 ${formatPoints(delta)}`.trim() }
+})
 
 // 「本範圍合計」是官網加的（園務沒有這塊）：十個數字原本同樣大小排成一片。常看的六個放上面，
 // 要先懂「轉其他學期」才讀得懂的四個收在「其他口徑」，各附一句算法。
@@ -66,7 +98,7 @@ const kpiMore = computed(() => {
     { label: '轉其他學期', value: String(kpi.transfer_term), sub: '' },
     { label: '有效預繳', value: String(kpi.effective_deposit), sub: '預繳且沒有轉其他學期' },
     { label: '預繳→註冊率', value: formatRate(kpi.deposit_to_enrolled_rate), sub: '' },
-    { label: '排除轉期→註冊率', value: formatRate(kpi.effective_to_enrolled_rate), sub: '註冊 ÷ 有效預繳' },
+    { label: '排除轉期→註冊率', value: formatRate(kpi.effective_to_enrolled_rate), sub: '有效預繳裡已註冊的' },
   ]
 })
 
@@ -86,6 +118,10 @@ const paceText = computed(() => {
   if (value.reason === 'insufficient_baseline') return `其他月份的預繳還不到 ${timing.value.min_events} 筆，先不比較預繳速度。`
   return ''
 })
+// 沒有警示不一定是沒事：資料不夠、還看不出快慢時要說，不然會被當成「正常」。
+const paceUnknown = computed(() => !pace.value.evaluable && pace.value.reason === 'insufficient_baseline')
+/** 參觀滿那麼多天的還不到這麼多位：推估的比率晃得很厲害。 */
+const TIMING_MIN = 20
 
 function go(item: Target) {
   emit('navigate', { tab: item.target_tab, filter: item.target_filter })
@@ -115,6 +151,11 @@ const YEARLY_COLUMNS: StatsColumn[] = [
   { key: 'visit_to_enrolled_rate', label: '參觀→註冊率', kind: 'rate' },
   { key: 'effective_to_enrolled_rate', label: '排除轉期→註冊率', kind: 'rate' },
 ]
+const EMPTY_ROW = {
+  visit: 0, deposit: 0, enrolled: 0, transfer_term: 0, pending_deposit: 0, effective_deposit: 0, effective_enrolled: 0,
+  visit_to_deposit_rate: null, visit_to_enrolled_rate: null, deposit_to_enrolled_rate: null, effective_to_enrolled_rate: null,
+}
+const monthlyRows = computed(() => withEmptyMonths(props.stats.monthly, (month) => ({ month, ...EMPTY_ROW })))
 const yearlyRows = computed(() => props.stats.by_year.map((row) => ({ ...row, label: `${row.year}年` })))
 </script>
 
@@ -127,7 +168,7 @@ const yearlyRows = computed(() => props.stats.by_year.map((row) => ({ ...row, la
           <slot name="reference-month">
             <span class="hint">參考月份：{{ stats.reference_month ?? '尚未指定' }}</span>
           </slot>
-          <span class="decision__badge" :class="`decision__badge--${badgeTrend}`">{{ badgeTrend === 'none' ? '' : `${TREND_MARK[badgeTrend]} ` }}月比預繳率 {{ formatPoints(mom.visit_to_deposit_rate.delta) }}</span>
+          <span class="decision__badge" :class="`decision__badge--${badge.tone}`">{{ badge.text }}</span>
         </div>
       </div>
       <div class="decision__cards">
@@ -147,10 +188,11 @@ const yearlyRows = computed(() => props.stats.by_year.map((row) => ({ ...row, la
               <dd class="num" :class="`rate--${rateLevel(card.snapshot.visit_to_enrolled_rate)}`">{{ formatRate(card.snapshot.visit_to_enrolled_rate) }}</dd>
             </div>
           </dl>
-          <p class="decision__foot">預繳 {{ card.snapshot.deposit }} · 註冊 {{ card.snapshot.enrolled }}</p>
+          <p class="decision__foot">這 {{ card.snapshot.visit }} 位裡：預繳 {{ card.snapshot.deposit }} · 註冊 {{ card.snapshot.enrolled }}</p>
+          <p v-if="card.key === 'current_month'" class="decision__received" data-test="month-received">{{ monthInProgress ? '這個月' : '那個月' }}收到預繳 {{ received.deposit }}、註冊 {{ received.enrolled }}（不管哪天來參觀）</p>
         </article>
       </div>
-      <p class="hint decision__basis"><template v-if="termScope"><strong>{{ termScope }}</strong><button type="button" class="decision__all" @click="emit('clear-term')">看所有學年</button></template>本月依參觀月份；近 30／90 天依建檔時間；年度累計是參考月份所在民國年，從 1 月累計到該月。</p>
+      <p class="hint decision__basis">每張卡數的是那段期間來參觀的孩子裡，現在有幾位預繳、註冊；剛參觀的還沒到會決定的時候，比率之後還會往上。年度累計從 1 月算到參考月份（民國年，不是學年）。</p>
     </section>
 
     <div class="overview__pair">
@@ -165,7 +207,7 @@ const yearlyRows = computed(() => props.stats.by_year.map((row) => ({ ...row, la
             </button>
           </li>
         </ul>
-        <p v-else class="overview__empty">目前沒有明顯異常</p>
+        <p v-else class="overview__empty">{{ paceUnknown ? '沒有其他異常；預繳速度的資料還不夠，看不出快慢' : '目前沒有明顯異常' }}</p>
         <AnalyticsExplainer summary="警示怎麼比預繳速度" class="overview__how" data-test="pace-explainer">
           <p>剛參觀的家長還沒到會預繳的時候，所以「本月預繳比過去慢」「來源結構失衡」是依過去的速度，算到今天應該有幾筆預繳再比較。</p>
         </AnalyticsExplainer>
@@ -186,7 +228,7 @@ const yearlyRows = computed(() => props.stats.by_year.map((row) => ({ ...row, la
 
     <div class="overview__pair">
       <section class="stats-card snapshot">
-        <h3>本月漏斗快照</h3>
+        <h3>{{ monthName }}漏斗快照</h3>
         <ol class="snapshot__steps">
           <li class="snapshot__step">
             <span>參觀</span>
@@ -216,25 +258,32 @@ const yearlyRows = computed(() => props.stats.by_year.map((row) => ({ ...row, la
       </section>
       <section class="stats-card mom">
         <h3>月比變化</h3>
-        <dl class="mom__list">
+        <!-- 放在比較的最前面：下面只和上個月比，這一句是和過去所有月份的預繳速度比。 -->
+        <p v-if="paceText" class="mom__pace" :class="{ 'mom__pace--slow': pace.slow }" data-test="deposit-pace">{{ paceText }}</p>
+        <p v-if="momBasis" class="hint mom__basis" data-test="mom-basis">{{ momBasis }}</p>
+        <dl class="mom__list" data-test="mom">
+          <div>
+            <dt>參觀人數</dt>
+            <dd class="num">{{ mom.visit.current }}（上月同期 {{ momBefore(mom.visit.previous) }}）</dd>
+          </div>
           <div>
             <dt>參觀→預繳率</dt>
-            <dd class="num" :class="`trend--${trendOf(mom.visit_to_deposit_rate.delta)}`">{{ trendLabel(mom.visit_to_deposit_rate.delta) }}</dd>
+            <dd class="num"><span :class="`trend--${momTrend(mom.visit_to_deposit_rate.delta)}`">{{ trendLabel(mom.visit_to_deposit_rate.delta) }}</span><small v-if="mom.visit_to_deposit_rate.delta !== null">{{ momCounts('deposit') }}</small></dd>
           </div>
           <div>
             <dt>參觀→註冊率</dt>
-            <dd class="num" :class="`trend--${trendOf(mom.visit_to_enrolled_rate.delta)}`">{{ trendLabel(mom.visit_to_enrolled_rate.delta) }}</dd>
+            <dd class="num"><span :class="`trend--${momTrend(mom.visit_to_enrolled_rate.delta)}`">{{ trendLabel(mom.visit_to_enrolled_rate.delta) }}</span><small v-if="mom.visit_to_enrolled_rate.delta !== null">{{ momCounts('enrolled') }}</small></dd>
           </div>
           <div>
             <dt>有效預繳</dt>
-            <dd class="num">{{ mom.effective_deposit.current }}（上月 {{ mom.effective_deposit.previous }}）</dd>
+            <dd class="num">{{ mom.effective_deposit.current }}（上月同期 {{ momBefore(mom.effective_deposit.previous) }}）</dd>
           </div>
           <div>
             <dt>對比月份</dt>
             <dd class="num">{{ mom.current_month ?? NO_VALUE }} / {{ mom.previous_month ?? NO_VALUE }}</dd>
           </div>
         </dl>
-        <p v-if="paceText" class="mom__pace" :class="{ 'mom__pace--slow': pace.slow }" data-test="deposit-pace">{{ paceText }}</p>
+        <p v-if="mom.previous_entered_later" class="hint mom__late" data-test="mom-late">上個月另有 {{ mom.previous_entered_later }} 位是 {{ momUntil }} 以後才建檔的，沒有算進上月同期。</p>
       </section>
     </div>
 
@@ -250,23 +299,24 @@ const yearlyRows = computed(() => props.stats.by_year.map((row) => ({ ...row, la
             <span class="pace__bar" aria-hidden="true">
               <span class="pace__fill" :style="{ width: barWidth(point.cumulative_rate ?? 0, timingMax) }" />
             </span>
-            <strong class="num">{{ formatRate(point.cumulative_rate) }}</strong>
+            <strong class="num" :class="{ 'pace__few': point.visits_reached < TIMING_MIN }">{{ formatRate(point.cumulative_rate) }}</strong>
             <span class="pace__reached">
-              {{ point.cumulative_rate === null ? `還沒有家長參觀滿 ${point.day} 天` : `參觀滿 ${point.day} 天：${point.visits_reached} 位` }}
+              {{ point.cumulative_rate === null ? `還沒有家長參觀滿 ${point.day} 天` : `參觀滿 ${point.day} 天：${point.visits_reached} 位${point.visits_reached < TIMING_MIN ? '，人數還少' : ''}` }}
             </span>
           </li>
         </ol>
-        <p class="hint">預繳時間是後台標記預繳的日期，補登的訪視天數會偏長；之後退出的也算預繳過。</p>
+        <p class="hint">比率是推估的：把還沒參觀滿那麼多天的家長也用到目前為止的部分算進來，所以和「預繳人數 ÷ 參觀人數」不會一樣。預繳時間是後台標記預繳的日期，之後退出的也算預繳過。</p>
       </template>
       <p v-else class="pace__empty">
         預繳過的家長還不到 {{ timing.min_events }} 位（目前 {{ timing.deposited }} 位），先不計算預繳速度。
       </p>
       <p v-if="timing.missing_time > 0" class="hint">另有 {{ timing.missing_time }} 筆已預繳但沒有預繳紀錄時間，不列入。</p>
+      <p v-if="timing.backfilled > 0" class="hint">另有 {{ timing.backfilled }} 筆是參觀一個多月後才補登的，看不出真正花了幾天，不列入。</p>
     </section>
 
-    <section v-if="stats.monthly.length > 1" class="stats-card" data-test="monthly-trend">
+    <section v-if="monthlyRows.length > 1" class="stats-card" data-test="monthly-trend">
       <h3>月度走勢</h3>
-      <MonthlyTrendChart :rows="stats.monthly" />
+      <MonthlyTrendChart :rows="monthlyRows" />
     </section>
 
     <section class="stats-card">
@@ -296,7 +346,7 @@ const yearlyRows = computed(() => props.stats.by_year.map((row) => ({ ...row, la
 
     <StatsDimensionTable
       title="月度明細表"
-      :rows="stats.monthly"
+      :rows="monthlyRows"
       :columns="MONTHLY_COLUMNS"
       row-key="month"
       empty-text="此區間尚無資料"
@@ -309,10 +359,10 @@ const yearlyRows = computed(() => props.stats.by_year.map((row) => ({ ...row, la
       row-key="year"
       empty-text="此區間尚無資料"
       :export-filename="csvName?.('年度統計')"
-      :caption="`${termScope}依參觀月份的民國年加總，不是入學學年。`"
+      caption="依參觀月份的民國年加總，不是入學學年。"
     />
     <p class="hint">
-      口徑：有效預繳＝預繳且沒有轉其他學期；排除轉期→註冊率＝註冊 ÷ 有效預繳；預繳未註冊＝已預繳、還沒註冊、也沒轉其他學期。分母是 0 的比率寫「—」。
+      口徑：有效預繳＝預繳且沒有轉其他學期；排除轉期→註冊率＝有效預繳裡已註冊的比率；預繳未註冊＝已預繳、還沒註冊、也沒轉其他學期。分母是 0 的比率寫「—」。
     </p>
   </div>
 </template>
@@ -384,21 +434,18 @@ const yearlyRows = computed(() => props.stats.by_year.map((row) => ({ ...row, la
   margin: 12px 0 0;
 }
 
-.decision__basis strong {
-  color: var(--ink);
-  font-weight: 600;
+.decision__received {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  line-height: 1.5;
 }
 
-.decision__all {
-  margin: 0 12px 0 4px;
-  padding: 2px 0;
-  border: 0;
-  background: none;
-  color: var(--admin-accent-hover);
-  font: inherit;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
+.pace__few {
+  color: var(--ink-3);
+  font-weight: 400;
 }
 
 .decision__cards {
@@ -459,6 +506,25 @@ const yearlyRows = computed(() => props.stats.by_year.map((row) => ({ ...row, la
 .mom__list dd {
   margin: 0;
   font-weight: 600;
+}
+
+.mom__basis {
+  margin: 0 0 8px;
+}
+
+.mom__late {
+  margin: 8px 0 0;
+}
+
+.mom__list dd {
+  text-align: right;
+}
+
+.mom__list dd small {
+  display: block;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  font-weight: 400;
 }
 
 .rate--high,
@@ -634,9 +700,9 @@ const yearlyRows = computed(() => props.stats.by_year.map((row) => ({ ...row, la
 }
 
 .mom__pace {
-  margin: 10px 0 0;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
+  margin: 0 0 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
   color: var(--ink-2);
   font-size: var(--text-sm);
 }

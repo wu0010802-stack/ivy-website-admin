@@ -25,7 +25,7 @@ import { lazyComponent } from '../../composables/lazyComponent'
 const RecordDialog = lazyComponent(() => import('./RecordDialog.vue'))
 
 // 漏斗看板（園務 FunnelBoard／FunnelColumn／FunnelSummaryBar）。以入學學年學期圈範圍：
-// 學年必填（API 需要），頁首選「不限學年」時用目前學年並說明（本檔調整第 18 條）；學期不選＝整學年。
+// 學年必填（API 需要），頁首選「所有入學學年」時用目前學年並說明（本檔調整第 18 條）；學期不選＝整學年。
 // 換欄一律先跳確認框（園務 needsDialog 等於所有合法轉換），所以不做樂觀移動：
 // 409 時重讀看板，卡片就停在伺服器的欄（Review Focus 3）。
 const props = defineProps<{ campusKey: string; schoolYear: number | null; semester: Semester | null }>()
@@ -230,7 +230,7 @@ function openEvents(card: BoardCard) {
             </span>
           </p>
         </template>
-        <p v-if="schoolYear === null" class="hint funnel__note">看板一次看一個學年：頁首選了「不限學年」，這裡先顯示 {{ defaultYear }} 學年。</p>
+        <p v-if="schoolYear === null" class="hint funnel__note">看板一次看一個學年：頁首選了「所有入學學年」，這裡先顯示 {{ defaultYear }} 學年。</p>
       </div>
       <div class="funnel__actions">
         <el-input v-model="query" class="funnel__search" clearable placeholder="找幼生姓名" aria-label="找幼生姓名" :prefix-icon="Search" />

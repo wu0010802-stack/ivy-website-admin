@@ -5,6 +5,8 @@ import { useDebouncedFn } from '../composables/useDebouncedFn'
 import { areaApiParams, areaQuery, parseAreaQuery } from './areaFilter'
 import { GRADES, NO_DEPOSIT_REASONS, withdrawFilterLabel } from './constants'
 import { FOLLOW_UP_SCOPE_LABELS, ownerLabel } from './followUp'
+import { MISSING_OPTIONS, isMissingField, type MissingField } from './missing'
+import { RECENT_LABELS, isRecentEvent, type RecentEvent } from './recent'
 import type { Semester } from './useAdmissionsFilters'
 
 // 訪視明細（RecordsTab）的篩選（2026-10-20 從 RecordsTab.vue 抽出，行為不變）：分頁內的篩選、
@@ -20,6 +22,10 @@ export interface RecordsFilterProps {
   visitRequestId: string
   area?: string
   withdrawCategory?: string
+  /** 待處理的是哪一項（網址 miss，2026-12-23 招生進度點過來）。 */
+  missing?: MissingField | ''
+  /** 近 30 天參觀、收到預繳或註冊的（網址 recent，同上）。 */
+  recent?: RecentEvent | ''
 }
 
 /** 網址上的條件由頁面持有：改的時候往上通知（對應 RecordsTab 的 update:* 與 clear-term）。 */
@@ -28,6 +34,8 @@ export interface RecordsFilterUpdates {
   visitRequestId: (value: string) => void
   area: (value: string) => void
   withdrawCategory: (value: string) => void
+  missing: (value: MissingField | '') => void
+  recent: (value: RecentEvent | '') => void
   clearTerm: () => void
 }
 
@@ -84,7 +92,7 @@ export function useRecordsFilters(
   const filtered = computed(() =>
     Boolean(
       props.month || props.visitRequestId || areaFilter.value || grade.value || source.value || referrer.value || hasDeposit.value || noDepositReason.value
-      || props.withdrawCategory || keyword.value || followUp.value || owner.value,
+      || props.withdrawCategory || props.missing || props.recent || keyword.value || followUp.value || owner.value,
     ),
   )
   // 「清除篩選」連學年學期一起清（同園務），所以有選學年或學期也算有篩選。
@@ -104,6 +112,8 @@ export function useRecordsFilters(
       has_deposit: hasDeposit.value === 'yes' ? true : hasDeposit.value === 'no' ? false : null,
       no_deposit_reason: noDepositReason.value || null,
       withdraw_reason_category: props.withdrawCategory || null,
+      missing: props.missing || null,
+      recent: props.recent || null,
       visit_request_id: props.visitRequestId || null,
       q: keyword.value || null,
       follow_up: followUp.value || null,
@@ -122,7 +132,8 @@ export function useRecordsFilters(
   // 區域用解析後的篩選：網址手改成認不得的寫法（視同沒篩）不會被當成條件變動而重讀、把頁碼拉回第一頁。
   const filterKey = computed(() => JSON.stringify([
     props.campusKey, props.schoolYear, props.semester, props.month, props.visitRequestId, areaFilter.value ? areaQuery(areaFilter.value) : '',
-    grade.value, source.value, referrer.value, hasDeposit.value, noDepositReason.value, props.withdrawCategory ?? '', keyword.value, followUp.value, owner.value,
+    grade.value, source.value, referrer.value, hasDeposit.value, noDepositReason.value, props.withdrawCategory ?? '', props.missing ?? '',
+    props.recent ?? '', keyword.value, followUp.value, owner.value,
   ]))
 
   // 寫進瀏覽歷程的內容；都是預設值就不寫。月份、區域、退出原因、vr 已經在網址上。
@@ -143,6 +154,14 @@ export function useRecordsFilters(
     updates.withdrawCategory(value ?? '')
   }
 
+  function setMissing(value: unknown) {
+    updates.missing(isMissingField(value) ? value : '')
+  }
+
+  function setRecent(value: unknown) {
+    updates.recent(isRecentEvent(value) ? value : '')
+  }
+
   function clearFilters() {
     grade.value = ''
     source.value = ''
@@ -158,6 +177,8 @@ export function useRecordsFilters(
     updates.visitRequestId('')
     updates.area('')
     updates.withdrawCategory('')
+    updates.missing('')
+    updates.recent('')
     updates.clearTerm()
   }
 
@@ -176,6 +197,8 @@ export function useRecordsFilters(
     put('owner', owner.value)
     put('area', areaFilter.value ? areaQuery(areaFilter.value) : '')
     put('withdraw', props.withdrawCategory)
+    put('missing', props.missing)
+    put('recent', props.recent)
     return out
   })
   function applySnapshot(view: Record<string, string>) {
@@ -195,6 +218,8 @@ export function useRecordsFilters(
     updates.month(view.month ?? '')
     updates.area(view.area ?? '')
     updates.withdrawCategory(view.withdraw ?? '')
+    setMissing(view.missing)
+    setRecent(view.recent)
   }
 
   // ---- 篩選收合（2026-10-05，比照第九輪案件列表）----
@@ -213,6 +238,8 @@ export function useRecordsFilters(
     if (referrer.value) list.push({ key: 'referrer', label: `家長介紹：${referrer.value}`, clear: () => { referrer.value = '' } })
     if (noDepositReason.value) list.push({ key: 'reason', label: `未預繳原因：${noDepositReason.value}`, clear: () => { noDepositReason.value = '' } })
     if (props.withdrawCategory) list.push({ key: 'withdraw', label: `退出原因：${withdrawFilterLabel(props.withdrawCategory)}`, clear: () => setWithdrawCategory('') })
+    if (props.missing) list.push({ key: 'missing', label: MISSING_OPTIONS[props.missing], clear: () => setMissing('') })
+    if (props.recent) list.push({ key: 'recent', label: RECENT_LABELS[props.recent], clear: () => setRecent('') })
     if (owner.value) {
       const name = OWNER_FILTER_LABELS[owner.value] ?? ownerLabel(owner.value, staff.value)
       list.push({ key: 'owner', label: `負責人：${name}`, clear: () => { owner.value = '' } })
@@ -223,7 +250,7 @@ export function useRecordsFilters(
 
   return {
     grade, source, referrer, hasDeposit, noDepositReason, followUp, owner, search, keyword, page, remembered, areaFilter,
-    filtered, hasFilters, currentFilters, filterKey, setMonth, setWithdrawCategory, clearFilters,
+    filtered, hasFilters, currentFilters, filterKey, setMonth, setWithdrawCategory, setMissing, setRecent, clearFilters,
     moreFiltersOpen, hiddenFilters, showChips, snapshot, applySnapshot,
   }
 }

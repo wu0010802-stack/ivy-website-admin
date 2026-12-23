@@ -78,6 +78,17 @@ def test_roc_month_and_date():
     assert not academic.ROC_MONTH_RE.match("115.13")
 
 
+@pytest.mark.parametrize(("day", "expected"), [
+    (date(2026, 12, 23), date(2026, 11, 23)),
+    (date(2027, 1, 5), date(2026, 12, 5)),
+    # 上個月沒有那一天：上個月最後一天。
+    (date(2027, 3, 31), date(2027, 2, 28)), (date(2028, 3, 30), date(2028, 2, 29)), (date(2026, 12, 31), date(2026, 11, 30)),
+    (date(2027, 2, 28), date(2027, 1, 28)), (date(2027, 3, 1), date(2027, 2, 1)),
+])
+def test_same_day_last_month(day, expected):
+    assert academic.same_day_last_month(day) == expected
+
+
 def test_shift_roc_month_crosses_years():
     assert academic.shift_roc_month("115.01", -1) == "114.12"
     assert academic.shift_roc_month("114.12", 1) == "115.01"

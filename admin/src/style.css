@@ -90,6 +90,12 @@
   /* 在籍學生（2026-10-15）：每格學生一個點，一律用操作藍（白邊、畫在最上層），班別用篩選切換、不另挑四色——
      地圖上已有四種幼兒園類型色、本機構金、托嬰洋紅、招生機會玫瑰，再加四色會和幼兒園圓點混在一起。 */
   --area-enrolled: var(--admin-accent);
+  /* 招生進度「每個月參觀的孩子，現在到哪一步」（2026-12-23）：同一個操作藍由深到淺是走得多遠（已註冊、已預繳、還在考慮），
+     沒有入學的退成灰。相鄰兩階深淺差得夠開，色弱模擬下也分得出來（ΔE 12 以上）；圖上另有間隙、圖例與數字表。 */
+  --progress-enrolled: color-mix(in oklab, var(--admin-accent-hover), var(--ink) 45%);
+  --progress-deposited: var(--admin-accent);
+  --progress-open: color-mix(in oklab, var(--admin-accent), var(--surface) 38%);
+  --progress-none: color-mix(in oklab, var(--line), var(--line-strong) 25%);
   /* 在建預售的建案位置（2026-10-20）：里的顏色已用掉操作藍與玫瑰，點用墨色加白邊，不另挑色相。 */
   --area-presale: var(--ink);
 

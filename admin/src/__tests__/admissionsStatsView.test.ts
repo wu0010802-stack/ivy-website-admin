@@ -6,19 +6,41 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter, type NavigationGuardWithThis } from 'vue-router'
 import AdmissionsStatsView from '../views/AdmissionsStatsView.vue'
 import StatsTab from '../components/admissions/StatsTab.vue'
+// 靜態匯入讓 lazyComponent 的動態 import 直接命中快取（同 admissionsView.test.ts 的 RecordsTab）。
+import '../components/admissions/JourneyTab.vue'
+import '../components/admissions/ads/AdsTab.vue'
+import '../components/admissions/area/AreaTab.vue'
+import '../components/admissions/imports/ImportsTab.vue'
+import '../components/admissions/potential/PotentialTab.vue'
+import '../components/admissions/stats/ComparePane.vue'
+import '../components/analytics/BookingStatsPane.vue'
 import { STATS_SUBS } from '../admissions/useAdmissionsFilters'
 import { authGuard, routes } from '../router'
 import { canListNavItem, canOpenPath, canSeeNavItem, NAV_GROUPS, navItem, navItemMatchScore, normalizeSearch } from '../router/nav'
 import { useAuthStore } from '../stores/auth'
 import { testUser } from './fixtures'
-import { areaCompare, campusAdmin, cleanup, journeyData, mockGet, mountWith, options, pathsTo, potentialData, queryOf, reception, superAdmin } from './admissionsTestKit'
+import { areaCompare, campusAdmin, cleanup, journeyData, mockGet, mountWith, options, pathsTo, potentialData, progressCampuses, progressData, queryOf, reception, superAdmin } from './admissionsTestKit'
 
+// 區域分析自己讀五支資料，這裡只看它有沒有拿到條件。
+vi.mock('../components/admissions/area/AreaTab.vue', async () => {
+  const { defineComponent, h } = await import('vue')
+  return {
+    __esModule: true,
+    default: defineComponent({
+      name: 'AreaTab',
+      props: ['campusKey', 'schoolYear', 'semester', 'csvName', 'emptyText', 'view'],
+      emits: ['open-records', 'update:view', 'period'],
+      setup: () => () => h('div', { class: 'area-tab-stub' }),
+    }),
+  }
+})
 vi.mock('../components/analytics/BookingStatsPane.vue', async () => {
   const { defineComponent, h } = await import('vue')
   return {
+    __esModule: true,
     default: defineComponent({
       name: 'BookingStatsPane',
-      props: ['campusKey', 'campusKeys'],
+      props: ['campusKey', 'campusKeys', 'filter'],
       setup: () => () => h('div', { class: 'booking-stats-stub' }),
     }),
   }
@@ -34,6 +56,9 @@ function freezeToday() {
 // options 預設照常回資料（開關開啟）；招生統計的讀取不在這裡驗，丟錯讓 StatsTab 停在錯誤狀態。
 const routesOn = {
   '/admin/admissions/options': options(),
+  '/admin/admissions/progress': progressData(),
+  '/admin/admissions/progress/campuses': progressCampuses(),
+  '/admin/admissions/no-deposit-records': { total: 0, page: 1, page_size: 50, summary: { high_potential_count: 0, overdue_followup_count: 0, cold_count: 0 }, states: { contact: 0, due: 0, never: 0, open: 0, dropped: 0, passed: 0 }, records: [] },
   '/admin/admissions/stats': () => {
     throw new Error('統計不在這支測試的範圍')
   },
@@ -61,10 +86,12 @@ describe('側欄與路由', () => {
   it('側欄搜尋：統計的說法找到招生統計，不再找到招生入學；漏斗、預繳仍是招生入學', () => {
     const stats = navItem('admissions-stats')!
     const admissions = navItem('admissions')!
-    for (const word of ['五校比較', '班別', '預約統計', '到場率', '區域分析', '統計分析']) {
+    for (const word of ['五校比較', '班別', '預約統計', '到場率', '區域分析', '統計分析', '離目標', '每月統計']) {
       expect(navItemMatchScore(stats, normalizeSearch(word)), word).toBeGreaterThan(0)
       expect(navItemMatchScore(admissions, normalizeSearch(word)), word).toBe(0)
     }
+    // 「招生進度」和「招生入學」有兩個字一樣：招生統計要排在前面。
+    expect(navItemMatchScore(stats, normalizeSearch('招生進度'))).toBeGreaterThan(navItemMatchScore(admissions, normalizeSearch('招生進度')))
     for (const word of ['漏斗', '預繳', '訪視明細']) expect(navItemMatchScore(admissions, normalizeSearch(word)), word).toBeGreaterThan(0)
   })
 
@@ -116,27 +143,46 @@ describe('招生統計頁：篩選與子分頁跟網址雙向同步', () => {
     mockGet(routesOn)
     const { wrapper } = await mountWith(AdmissionsStatsView, { path: statsPath('campus=renwu&sy=114&sem=2') })
     expect(wrapper.findComponent(StatsTab).props()).toEqual({
-      campusKey: 'renwu', schoolYear: 114, semester: 2, sub: 'overview', campusKeys: ['yihua', 'minghua', 'chongde', 'international', 'renwu'],
+      campusKey: 'renwu', schoolYear: 114, semester: 2, sub: 'progress', campusKeys: ['yihua', 'minghua', 'chongde', 'international', 'renwu'],
+      noDepositTab: 'contact', referenceMonth: '', booking: { period: 'all', from: '', to: '' },
       journey: { period: '90', from: '', to: '', source: 'all' },
-      areaView: { map: null, village: '', table: 'village', year: null },
+      areaView: { map: null, village: '', table: 'village', year: null }, arrival: 0,
     })
     expect(wrapper.findAll('.admissions__tabs')).toHaveLength(0)
   })
 
-  it('沒帶參數：第一個可見校區、目前學年、整學年、總覽；改條件用 replace 寫回網址，沒有 tab', async () => {
+  it('沒帶參數：第一個可見校區、招生進度、所有入學學年（2026-12-23）；改條件用 replace 寫回網址，沒有 tab', async () => {
     freezeToday()
     mockGet(routesOn)
     const { wrapper, router } = await mountWith(AdmissionsStatsView, { path: statsPath() })
     expect(router.currentRoute.value.query).toEqual({ campus: 'yihua' })
+    expect(wrapper.findComponent(StatsTab).props()).toMatchObject({ campusKey: 'yihua', schoolYear: null, semester: null, sub: 'progress' })
+    await router.push(statsPath('campus=yihua&sub=class'))
+    await flushPromises()
+    const push = vi.spyOn(router, 'push')
     const [, year, semester] = wrapper.findAllComponents({ name: 'ElSelect' })
-    year!.vm.$emit('update:modelValue', undefined)
+    // 沒選學年寫的是「所有入學學年」，不是空白；選了學年就把數字寫進網址（這一頁的預設是全部）。
+    expect(year!.props('modelValue')).toBe('all')
+    expect(year!.text()).toContain('所有入學學年')
+    year!.vm.$emit('update:modelValue', 115)
     semester!.vm.$emit('update:modelValue', 2)
     await flushPromises()
-    expect(router.currentRoute.value.query).toEqual({ campus: 'yihua', sy: 'all', sem: '2' })
-    expect(wrapper.findComponent(StatsTab).props()).toMatchObject({ campusKey: 'yihua', schoolYear: null, semester: 2 })
+    expect(router.currentRoute.value.query).toEqual({ campus: 'yihua', sub: 'class', sy: '115', sem: '2' })
+    expect(wrapper.findComponent(StatsTab).props()).toMatchObject({ campusKey: 'yihua', schoolYear: 115, semester: 2 })
     wrapper.findComponent({ name: 'CampusSelect' }).vm.$emit('update:modelValue', 'renwu')
     await flushPromises()
-    expect(router.currentRoute.value.query).toEqual({ campus: 'renwu', sy: 'all', sem: '2' })
+    expect(router.currentRoute.value.query).toEqual({ campus: 'renwu', sub: 'class', sy: '115', sem: '2' })
+    year!.vm.$emit('update:modelValue', 'all')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ campus: 'renwu', sub: 'class', sem: '2' })
+    expect(push).not.toHaveBeenCalled()
+  })
+
+  it('舊連結的 sy=all 照樣是所有學年，寫回網址時拿掉（預設值不寫）', async () => {
+    mockGet(routesOn)
+    const { wrapper, router } = await mountWith(AdmissionsStatsView, { path: statsPath('campus=yihua&sub=class&sy=all') })
+    expect(wrapper.findComponent(StatsTab).props('schoolYear')).toBeNull()
+    expect(router.currentRoute.value.query).toEqual({ campus: 'yihua', sub: 'class' })
   })
 
   it('網址被改（上一頁、從其他頁連進來）時畫面跟著換', async () => {
@@ -184,13 +230,14 @@ describe('「查看明細」到招生入學的訪視明細', () => {
     wrapper.findComponent(StatsTab).vm.$emit('open-records', { area: '三民區/本揚里' })
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/admissions')
-    expect(router.currentRoute.value.query).toEqual({ campus: 'yihua', tab: 'records', area: '三民區/本揚里' })
+    // 兩頁的預設學年不同：到招生入學一定寫出 sy，筆數才和剛才看的一樣。
+    expect(router.currentRoute.value.query).toEqual({ campus: 'yihua', sy: 'all', tab: 'records', area: '三民區/本揚里' })
     cleanup()
     mockGet(routesOn)
     const withdraw = await mountWith(AdmissionsStatsView, { path: statsPath('campus=yihua&sub=nodeposit') })
     withdraw.wrapper.findComponent(StatsTab).vm.$emit('open-records', { withdraw: 'unclassified' })
     await flushPromises()
-    expect(withdraw.router.currentRoute.value.query).toEqual({ campus: 'yihua', tab: 'records', wr: 'unclassified' })
+    expect(withdraw.router.currentRoute.value.query).toEqual({ campus: 'yihua', sy: 'all', tab: 'records', wr: 'unclassified' })
   })
 
   it('上一頁回到離開時的子分頁；不在招生統計時不理會網址（招生入學的 tab 不會被讀成統計的條件）', async () => {
@@ -216,7 +263,7 @@ describe('子分頁寫進網址（X2a 3A）', () => {
     expect(wrapper.findComponent(StatsTab).props('sub')).toBe('nodeposit')
   })
 
-  it('(b) 切子分頁用 replace 寫 sub；切回總覽不帶 sub', async () => {
+  it('(b) 切子分頁用 replace 寫 sub；切回招生進度不帶 sub，每月統計（原本的總覽）要寫', async () => {
     mockGet(routesOn)
     const { wrapper, router } = await mountWith(AdmissionsStatsView, { path: statsPath('campus=yihua') })
     const push = vi.spyOn(router, 'push')
@@ -227,26 +274,89 @@ describe('子分頁寫進網址（X2a 3A）', () => {
     expect(wrapper.findComponent(StatsTab).props('sub')).toBe('source')
     wrapper.findComponent(StatsTab).vm.$emit('update:sub', 'overview')
     await flushPromises()
+    expect(replace).toHaveBeenLastCalledWith({ query: { campus: 'yihua', sub: 'overview' } })
+    wrapper.findComponent(StatsTab).vm.$emit('update:sub', 'progress')
+    await flushPromises()
     expect(replace).toHaveBeenLastCalledWith({ query: { campus: 'yihua' } })
     expect(push).not.toHaveBeenCalled()
   })
 
-  it('(d) 不合法的 sub 與只有一校時的 sub=compare 退回總覽', async () => {
+  it('從警示、行動入口跳到另一個子分頁用 push：看完名單按上一頁回到剛才那一頁，不是離開招生統計', async () => {
+    mockGet(routesOn)
+    const { wrapper, router } = await mountWith(AdmissionsStatsView, { path: statsPath('campus=yihua&sub=overview') })
+    const push = vi.spyOn(router, 'push')
+    const tab = wrapper.findComponent(StatsTab)
+    tab.vm.$emit('jump', { sub: 'nodeposit', noDepositTab: 'open' })
+    // 先推網址、畫面再換：離開那一刻的捲動位置才記得到（反過來會記成 0）。
+    expect(tab.props('sub')).toBe('overview')
+    await flushPromises()
+    expect(tab.props()).toMatchObject({ sub: 'nodeposit', noDepositTab: 'open' })
+    expect(push).toHaveBeenCalledTimes(1)
+    expect(router.currentRoute.value.query).toEqual({ campus: 'yihua', sub: 'nodeposit', nd: 'open' })
+    // 只有那一次：之後改條件照舊用 replace。
+    tab.vm.$emit('update:noDepositTab', 'dropped')
+    await flushPromises()
+    expect(push).toHaveBeenCalledTimes(1)
+    expect(router.currentRoute.value.query).toEqual({ campus: 'yihua', sub: 'nodeposit', nd: 'dropped' })
+    router.back()
+    await flushPromises()
+    expect(wrapper.findComponent(StatsTab).props('sub')).toBe('overview')
+  })
+
+  it('nd（未預繳的哪一種）、rm（參考月份）、bp／bf／bt（預約成效的期間）讀得回來；離開那一頁或值不對就拿掉', async () => {
+    freezeToday()
+    mockGet(routesOn)
+    const { wrapper, router } = await mountWith(AdmissionsStatsView, { path: statsPath('campus=yihua&sub=nodeposit&nd=passed') })
+    const tab = () => wrapper.findComponent(StatsTab)
+    expect(tab().props('noDepositTab')).toBe('passed')
+    tab().vm.$emit('update:sub', 'source')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ campus: 'yihua', sub: 'source' })
+    expect(tab().props('noDepositTab')).toBe('contact')
+
+    await router.push(statsPath('campus=yihua&sub=overview&rm=115.08'))
+    await flushPromises()
+    expect(tab().props('referenceMonth')).toBe('115.08')
+    // 換校區：另一校不一定有那個月，回到最新。
+    wrapper.findComponent({ name: 'CampusSelect' }).vm.$emit('update:modelValue', 'renwu')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ campus: 'renwu', sub: 'overview' })
+    expect(tab().props('referenceMonth')).toBe('')
+
+    await router.push(statsPath('campus=renwu&sub=booking&bp=custom&bf=2026-07-01&bt=2026-09-30'))
+    await flushPromises()
+    expect(tab().props('booking')).toEqual({ period: 'custom', from: '2026-07-01', to: '2026-09-30' })
+    tab().vm.$emit('update:booking', { period: '30', from: '', to: '' })
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ campus: 'renwu', sub: 'booking', bp: '30' })
+
+    await router.push(statsPath('campus=yihua&sub=nodeposit&nd=hack&rm=115.13&bp=30'))
+    await flushPromises()
+    expect(tab().props()).toMatchObject({ noDepositTab: 'contact', referenceMonth: '' })
+    // 不在預約成效：期間不寫進網址，但不去動它（那一頁還掛著，換成預設會在背景白讀一輪）；從連結再進來照網址。
+    expect(router.currentRoute.value.query).toEqual({ campus: 'yihua', sub: 'nodeposit' })
+    expect(tab().props('booking')).toEqual({ period: '30', from: '', to: '' })
+    await router.push(statsPath('campus=yihua&sub=booking&bp=custom&bf=2026-13-45&bt=2026-02-30'))
+    await flushPromises()
+    expect(tab().props('booking')).toEqual({ period: 'all', from: '', to: '' })
+  })
+
+  it('(d) 不合法的 sub 與只有一校時的 sub=compare 退回招生進度', async () => {
     mockGet(routesOn)
     const bad = await mountWith(AdmissionsStatsView, { path: statsPath('campus=yihua&sub=hack') })
-    expect(bad.wrapper.findComponent(StatsTab).props('sub')).toBe('overview')
+    expect(bad.wrapper.findComponent(StatsTab).props('sub')).toBe('progress')
     expect(bad.router.currentRoute.value.query).toEqual({ campus: 'yihua' })
     cleanup()
     // 招生統計只開給總管理者（五校）；五校比較只有一校時不出現是 StatsTab 自己的規則，這裡仍守住。
     mockGet(routesOn)
     const single = testUser('campus_admin', { campus_keys: ['renwu'] })
     const compare = await mountWith(AdmissionsStatsView, { path: statsPath('campus=renwu&sub=compare'), user: single })
-    expect(compare.wrapper.findComponent(StatsTab).props('sub')).toBe('overview')
+    expect(compare.wrapper.findComponent(StatsTab).props('sub')).toBe('progress')
     expect(compare.router.currentRoute.value.query).toEqual({ campus: 'renwu' })
   })
 
   it('(g) 區域分析排在接待之後、未預繳之前；sub=area 跟其他子分頁一樣用 replace 寫進網址', async () => {
-    expect(STATS_SUBS).toEqual(['overview', 'class', 'source', 'staff', 'area', 'nodeposit', 'compare', 'booking', 'journey', 'potential', 'imports', 'ads'])
+    expect(STATS_SUBS).toEqual(['progress', 'overview', 'class', 'source', 'staff', 'area', 'nodeposit', 'compare', 'booking', 'journey', 'potential', 'imports', 'ads'])
     mockGet(routesOn)
     const { wrapper, router } = await mountWith(AdmissionsStatsView, { path: statsPath('campus=yihua') })
     const replace = vi.spyOn(router, 'replace')
@@ -312,10 +422,13 @@ describe('子分頁寫進網址（X2a 3A）', () => {
   it('五校周邊環境點校區名：切到那一校的區域分析（campus、sub=area 寫進網址）', async () => {
     mockGet({ ...routesOn, '/admin/admissions/compare': { as_of: '2026-10-01T04:00:00Z', school_year: 115, semester: 1, seat_semester: 1, rows: [] }, '/admin/admissions/area/compare': areaCompare() })
     const { wrapper, router } = await mountWith(AdmissionsStatsView, { path: statsPath('campus=yihua&sub=compare') })
+    const push = vi.spyOn(router, 'push')
     wrapper.findComponent(StatsTab).vm.$emit('open-area', 'minghua')
     await flushPromises()
-    expect(router.currentRoute.value.query).toMatchObject({ campus: 'minghua', sub: 'area' })
-    expect(wrapper.findComponent(StatsTab).props('sub')).toBe('area')
+    expect(router.currentRoute.value.query).toEqual({ campus: 'minghua', sub: 'area' })
+    expect(wrapper.findComponent(StatsTab).props()).toMatchObject({ sub: 'area', campusKey: 'minghua' })
+    // 加一筆瀏覽歷程：按上一頁回到五校比較。
+    expect(push).toHaveBeenCalledTimes(1)
   })
 
   // 區域分析工作台（2026-10-16）：map／village／table 只在 sub=area 有意義，寫法見 admissions/areaView.ts。
@@ -326,8 +439,8 @@ describe('子分頁寫進網址（X2a 3A）', () => {
     })
     expect(wrapper.findComponent(StatsTab).props('areaView')).toEqual({ map: 'trend', village: '64000050015', table: 'school', year: null })
     expect(router.currentRoute.value.query).toEqual({ campus: 'yihua', sub: 'area', map: 'trend', village: '64000050015', table: 'school' })
-    const push = vi.spyOn(router, 'push')
     const replace = vi.spyOn(router, 'replace')
+    const push = vi.spyOn(router, 'push')
     wrapper.findComponent(StatsTab).vm.$emit('update:areaView', { map: 'peers', village: '', table: 'village', year: null })
     await flushPromises()
     expect(replace).toHaveBeenLastCalledWith({ query: { campus: 'yihua', sub: 'area', map: 'peers' } })
@@ -473,6 +586,7 @@ describe('頁首篩選的作用範圍與手機摘要', () => {
     })
     const { wrapper } = await mountWith(AdmissionsStatsView, { path: statsPath('campus=yihua&sy=114&sem=2') })
     const expected: Record<string, { campus: boolean; year: boolean; semester: boolean }> = {
+      progress: { campus: true, year: false, semester: false },
       overview: { campus: true, year: true, semester: true },
       class: { campus: true, year: true, semester: true },
       source: { campus: true, year: true, semester: true },
@@ -526,18 +640,22 @@ describe('頁首篩選的作用範圍與手機摘要', () => {
     })
   })
 
-  it('手機摘要只列看得到的條件：參觀預約只寫「義華」，總覽寫校區與學年學期', async () => {
+  it('手機：只有校區一個條件的分頁（招生進度、預約成效）直接放選單；要選學年的才收成一顆摘要', async () => {
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }))
     freezeToday()
     mockGet(routesOn)
     try {
-      const { wrapper } = await mountWith(AdmissionsStatsView, { path: statsPath('campus=yihua&sub=booking') })
-      expect(wrapper.get('.admissions__summary').text()).toContain('義華')
-      expect(wrapper.get('.admissions__summary-text').text()).toBe('義華')
-      expect(wrapper.get('.admissions__summary-text').text()).not.toContain('不分學年學期')
+      const { wrapper } = await mountWith(AdmissionsStatsView, { path: statsPath('campus=yihua') })
+      expect(wrapper.find('.admissions__summary').exists()).toBe(false)
+      expect(shown(wrapper)).toEqual({ campus: true, year: false, semester: false })
       wrapper.findComponent(StatsTab).vm.$emit('update:sub', 'overview')
       await flushPromises()
-      expect(wrapper.get('.admissions__summary-text').text()).toContain('115 學年')
+      expect(wrapper.get('.admissions__summary-text').text()).toBe('義華・所有入學學年')
+      expect(shown(wrapper)).toEqual({ campus: false, year: false, semester: false })
+      await wrapper.get('.admissions__summary').trigger('click')
+      wrapper.findAllComponents({ name: 'ElSelect' }).find((item) => item.props('ariaLabel') === '入學學年')!.vm.$emit('update:modelValue', 115)
+      await flushPromises()
+      expect(wrapper.get('.admissions__summary-text').text()).toBe('義華・入學 115 學年・整學年')
     } finally {
       vi.unstubAllGlobals()
     }

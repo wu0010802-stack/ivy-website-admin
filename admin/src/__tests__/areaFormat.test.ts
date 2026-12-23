@@ -183,8 +183,11 @@ describe('區域分析的窄型別', () => {
 })
 
 describe('招生機會的文字（2026-10-13 規格 7）', () => {
-  it('照附近應有：四捨五入成整數「約 N 位」，0 寫「不到 1 位」，沒有附近平均寫「—」；千分位', () => {
-    expect([6.4, 6.5, 0.4, 0, null, 1234.2].map(expectedText)).toEqual(['約 6 位', '約 7 位', '不到 1 位', '不到 1 位', '—', '約 1,234 位'])
+  it('照附近應有：四捨五入成整數「約 N 位」，不到 1 位就寫「不到 1 位」，沒有附近平均寫「—」；千分位', () => {
+    expect([6.4, 6.5, 1.4, 0.7, 0.4, 0, null, 1234.2].map((value) => expectedText(value)))
+      .toEqual(['約 6 位', '約 7 位', '約 1 位', '不到 1 位', '不到 1 位', '不到 1 位', '—', '約 1,234 位'])
+    // 後端用沒捨入的數字判斷：0.96 傳過來是 1.0，旁邊寫著「應來的人太少」，不能同時寫「約 1 位」。
+    expect(expectedText(1, 'few_children')).toBe('不到 1 位')
   })
 
   it('判讀：明顯偏少寫少了幾位（至少 1 位），其餘各一句', () => {
@@ -192,7 +195,8 @@ describe('招生機會的文字（2026-10-13 規格 7）', () => {
     expect(signalText({ signal: 'below', shortfall: 0.3 })).toBe('少了約 1 位')
     expect(signalText({ signal: 'above', shortfall: -5 })).toBe('比附近多')
     expect(signalText({ signal: 'typical', shortfall: 1 })).toBe('差不多')
-    expect(signalText({ signal: 'few_children', shortfall: 0.6 })).toBe('孩子少，看不出來')
+    // 條件是照附近的參觀率換算不到 1 位，孩子不少、附近本來就少人來的里也是：不能說「孩子少」（2026-12-23 使用者裁定）。
+    expect(signalText({ signal: 'few_children', shortfall: 0.6 })).toBe('應來的人太少，看不出來')
     expect(signalText({ signal: 'not_judged', shortfall: 3 })).toBe('還不判斷')
   })
 

@@ -4,7 +4,10 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime, timedelta, timezone
 
+import pytest
+
 from app.admissions import deposit_pace, stats
+from app.admissions.facts import load_facts
 from app.admissions.academic import roc_month
 from app.admissions.models import RecruitmentEventLog, RecruitmentVisit
 from app.admissions.stats import _base_filters
@@ -63,10 +66,10 @@ def seed_june_baseline(db, *, source: str | None = None, deposits: int = 12, tot
 
 
 async def load(db, campus_key="chongde"):
-    return await deposit_pace.load_visits(db, _base_filters(campus_key, None, None))
+    return deposit_pace.visits_of(await load_facts(db, _base_filters(campus_key, None, None)))
 
 
-async def test_load_visits_definitions(db_session):
+async def test_visits_of_definitions(db_session):
     """規格 §4.2、§4.3（Review Focus 4）。"""
     d = date(2026, 9, 1)
     a = deposited_after(db_session, visit_date=d, days=2)                                     # 一般預繳
@@ -99,7 +102,7 @@ async def test_load_visits_definitions(db_session):
     timing = deposit_pace.deposit_timing(list(rows.values()), TODAY)
     # 列入曲線：a b c anon again（missing 沒時間、future 在未來都不列）→ 5 筆，其中預繳 4（a b anon again）。
     assert timing == {
-        "status": "insufficient", "visits": 5, "deposited": 4, "missing_time": 1, "min_events": 10,
+        "status": "insufficient", "visits": 5, "deposited": 4, "missing_time": 1, "backfilled": 0, "min_events": 10,
         "checkpoints": [], "half_by_day": None,
     }
 
@@ -239,12 +242,56 @@ async def test_funnel_drop_raised_when_truly_slow(db_session):
     result = await query(db_session)
 
     assert result["alerts"][0] == {
-        "code": "FUNNEL_DROP", "level": "warning", "title": "本月預繳比過去慢",
+        # 今天是 10-01，最新有人參觀的是上個月：寫月份，不叫「本月」。
+        "code": "FUNNEL_DROP", "level": "warning", "title": "115.09 預繳比過去慢",
         "message": "115.09 參觀的 15 位家長，依過去的預繳速度到今天應有約 6.0 筆預繳，實際預繳過 1 筆（含之後退出）。",
         "target_tab": "records", "target_filter": {"month": "115.09"},
     }
     assert result["deposit_pace"]["slow"] is True
     assert result["deposit_timing"]["status"] == "ok"
+
+
+async def test_last_full_month_is_checked_while_this_month_is_young(db_session):
+    """本月才參觀幾天、看不出快慢時，上一個整月慢了也要說（2026-12-23）；本月自己就慢的話只說本月。"""
+    seed_june_baseline(db_session)
+    for _ in range(14):
+        add_visit(db_session, visit_date=date(2026, 9, 11))
+    deposited_after(db_session, visit_date=date(2026, 9, 11), days=2)
+    add_visit(db_session, visit_date=date(2026, 10, 1))
+    await db_session.commit()
+
+    result = await query(db_session)
+    assert (result["reference_month"], result["deposit_pace"]["slow"]) == ("115.10", False)
+    [alert] = [alert for alert in result["alerts"] if alert["code"] == "FUNNEL_DROP"]
+    assert (alert["title"], alert["target_filter"]) == ("上個月預繳比過去慢", {"month": "115.09"})
+    assert alert["message"].startswith("115.09 參觀的 15 位家長")
+    # 自己選了過去的月份：只看選的那個月，不再往前一個月找。
+    picked = await query(db_session, reference_month="115.06")
+    assert [alert["code"] for alert in picked["alerts"]] == []
+
+
+async def test_backfilled_visits_do_not_slow_the_curve(db_session):
+    """今天補登一批去年的舊訪視（一起標了預繳）：整筆不列入，曲線與本月的比較都不變。"""
+    seed_june_baseline(db_session)
+    for _ in range(15):
+        add_visit(db_session, visit_date=date(2026, 9, 11))
+    await db_session.commit()
+    before = await query(db_session)
+
+    for index in range(20):
+        old = add_visit(db_session, visit_date=date(2026, 3, 2), has_deposit=index < 10, created_at=NOW)
+        if index < 10:
+            add_event(db_session, old, NOW)
+    # 晚 30 天以內建檔的照算。
+    add_visit(db_session, visit_date=date(2026, 9, 1), created_at=NOW)
+    await db_session.commit()
+    after = await query(db_session)
+
+    assert (before["deposit_timing"]["backfilled"], after["deposit_timing"]["backfilled"]) == (0, 20)
+    assert after["deposit_timing"]["visits"] == before["deposit_timing"]["visits"] + 1
+    assert after["deposit_timing"]["missing_time"] == 0
+    assert after["deposit_pace"]["slow"] is before["deposit_pace"]["slow"] is True
+    assert after["deposit_pace"]["expected"] >= before["deposit_pace"]["expected"]
 
 
 async def test_funnel_drop_skipped_with_insufficient_baseline(db_session):
@@ -274,7 +321,7 @@ async def test_pace_uses_selected_reference_month(db_session):
     assert (pace["month"], pace["evaluable"], pace["visits"], pace["observed"]) == ("115.06", True, 30, 12)
 
 
-def seed_source_scenario(db, *, fb_visit_date: date, fb_deposits: int) -> None:
+def seed_source_scenario(db, *, fb_visit_date: date, fb_deposits: int, slow_source: str | None = "FB 廣告") -> None:
     """近 90 天窗口內（created_at ≥ 07-03）：親友介紹 07-10 參觀 30 筆（第 1..12 天各預繳 1 筆，累積第 1 天 3.3%、
     第 12 天起 40%）；FB 廣告 25 筆，建檔＝參觀日，其中 fb_deposits 筆在參觀隔天預繳。FB 占 25/55＝45.5%（≥ 40%）。
     比較組＝同一窗口內的其他來源（親友介紹）。"""
@@ -285,9 +332,9 @@ def seed_source_scenario(db, *, fb_visit_date: date, fb_deposits: int) -> None:
         add_visit(db, visit_date=july, source="親友介紹")
     for index in range(25):
         if index < fb_deposits:
-            deposited_after(db, visit_date=fb_visit_date, days=1, source="FB 廣告")
+            deposited_after(db, visit_date=fb_visit_date, days=1, source=slow_source)
         else:
-            add_visit(db, visit_date=fb_visit_date, source="FB 廣告")
+            add_visit(db, visit_date=fb_visit_date, source=slow_source)
 
 
 async def test_source_imbalance_not_raised_for_new_source(db_session):
@@ -311,11 +358,27 @@ async def test_source_imbalance_raised_when_source_is_slow(db_session):
     imbalance = next(alert for alert in result["alerts"] if alert["code"] == "SOURCE_IMBALANCE")
     assert imbalance == {
         "code": "SOURCE_IMBALANCE", "level": "info", "title": "來源結構失衡",
-        "message": "FB 廣告 近 90 天占比 45.5%，依其他來源的預繳速度應有約 10.0 筆預繳，實際預繳過 1 筆（含之後退出）。",
-        "target_tab": "source", "target_filter": {"source": "FB 廣告"},
+        "message": "網路上看到 近 90 天占比 45.5%，依其他來源的預繳速度應有約 10.0 筆預繳，實際預繳過 1 筆（含之後退出）。",
+        "target_tab": "source", "target_filter": {"source": "網路上看到"},
     }
     review = next(action for action in result["top_action_queue"] if action["code"] == "REVIEW_SOURCE")
-    assert review["description"] == "FB 廣告 近 90 天占比 45.5%，預繳比其他來源慢，先看這個來源的後續追蹤。"
+    assert review["description"] == "網路上看到 近 90 天占比 45.5%，預繳比其他來源慢，先看這個來源的後續追蹤。"
+
+
+@pytest.mark.parametrize("slow_source", ["電視節目", None])
+async def test_source_imbalance_skips_what_is_not_a_channel(db_session, slow_source):
+    """一樣慢，但是「其他」或沒填：不是一個管道，沒有「這個來源」可以去看。"""
+    seed_source_scenario(db_session, fb_visit_date=date(2026, 9, 1), fb_deposits=1, slow_source=slow_source)
+    await db_session.commit()
+    assert "SOURCE_IMBALANCE" not in [alert["code"] for alert in (await query(db_session))["alerts"]]
+
+
+@pytest.mark.parametrize(("days", "raised"), [(89, True), (90, False)])
+async def test_source_imbalance_looks_back_ninety_days(db_session, days, raised):
+    """窗口含今天共 90 天：89 天前參觀的算、90 天前的不算。"""
+    seed_source_scenario(db_session, fb_visit_date=TODAY - timedelta(days=days), fb_deposits=1)
+    await db_session.commit()
+    assert ("SOURCE_IMBALANCE" in [alert["code"] for alert in (await query(db_session))["alerts"]]) is raised
 
 
 async def test_source_imbalance_compares_within_same_window(db_session):

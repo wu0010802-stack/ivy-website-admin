@@ -1,8 +1,10 @@
 """群組指令的報表類回覆（2026-11-25，docs/specs/2026-11-25-line-group-commands-design.md §2–§7）：
 待追蹤的名單、名額、休假日、待辦、統計、額度。
 
-全是唯讀查詢，條件一律取自後台已有的那一份（待標記、待追蹤、待人工處理、預約結果、名額占用），
-群組看到的數字才會和後台相同。回覆只有數字、校名、日期與家長稱呼；不放電話、Email、孩子資料。
+全是唯讀查詢，條件一律取自後台已有的那一份（待標記、待追蹤、待人工處理、預約結果、名額占用、收到預繳），
+群組看到的數字才會和後台相同。「收到預繳」是那段期間標記預繳的，同後台「招生進度」（facts.happened_condition，2026-12-23
+使用者裁定）；原本數那段期間送單的預約裡已經預繳的，家長要先來參觀、再過一陣子才決定，所以一直接近 0。
+回覆只有數字、校名、日期與家長稱呼；不放電話、Email、孩子資料。
 呼叫端（line_group_commands）負責授權（群組服務哪些校區、是不是總部群組）與限流。"""
 
 from __future__ import annotations
@@ -14,7 +16,7 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.admissions import follow_up
+from app.admissions import facts, follow_up
 from app.admissions.models import RecruitmentVisit
 from app.booking import exclusion, pending_kinds, slot_service
 from app.booking.attention import needs_attention_condition
@@ -23,7 +25,7 @@ from app.campuses.models import CAMPUS_KEYS, Campus
 from app.common.timezones import OPERATING_TZ, local_day_bounds_utc, now_utc, today_local
 from app.config import Settings
 from app.notifications import line_accounts
-from app.notifications.line_flex import FollowUpRow
+from app.notifications.line_flex import DEPOSIT_NOTE, FollowUpRow
 from app.operations import booking_outcomes_service
 from app.operations.analytics_service import FunnelRange
 from app.operations.models import AnalyticsEvent, AnalyticsEventType
@@ -299,17 +301,17 @@ def stats_range(period: str, today: date) -> tuple[date, date]:
 async def stats_text(
     db: AsyncSession, campuses: list[str], names: dict[str, str], period: str, now: datetime | None = None
 ) -> str:
-    """同後台成效統計「預約結果」（booking_outcomes：依預約送出日、排除測試／重複），加上這批預約裡預繳過的筆數。"""
+    """同後台成效統計「預約結果」（booking_outcomes：依預約送出日、排除測試／重複），加上那段期間收到的預繳。"""
     current = now or now_utc()
     start, end = stats_range(period, today_local(current))
     window = FunnelRange(start, end)
     outcomes = await booking_outcomes_service.booking_outcomes(db, campuses, window, current)
-    deposited = await booking_outcomes_service.deposited_cases(db, campuses, window)
+    deposited = await facts.count_happened(db, campuses, "deposits", start, end)
 
     def line(label: str, row: dict, deposits: int) -> str:
         return (
             f"{label}　預約 {row['cases']}｜到場 {row['completed']}｜未到場 {row['no_show']}｜取消 {row['cancelled']}"
-            f"｜待標記 {row['awaiting_attendance']}｜尚未參觀 {row['upcoming']}｜預繳 {deposits}"
+            f"｜待標記 {row['awaiting_attendance']}｜尚未參觀 {row['upcoming']}｜收到預繳 {deposits}"
         )
 
     lines = [f"{_STATS_TITLES[period]}（{_md(start)}–{_md(end)}，依預約送出日）"]
@@ -324,6 +326,7 @@ async def stats_text(
         lines.append("到場率 —（還沒有標記到場或未到場的）")
     else:
         lines.append(f"到場率 {rate['value']:g}%（到場 {rate['numerator']} ÷ 已標記 {rate['denominator']}）")
+    lines.append(DEPOSIT_NOTE)
     return _capped(lines)
 
 
@@ -371,37 +374,27 @@ def weekly_range(today: date) -> tuple[date, date]:
 async def weekly_report_text(
     db: AsyncSession, campuses: list[str], names: dict[str, str], now: datetime | None = None
 ) -> str:
-    """上週統計（同 stats_text 的口徑），預約與預繳加上與前一週的差，再加一段依參觀日的到場。"""
+    """上週送出的預約（同 stats_text 的口徑，加上與前一週的差）、上週實際來參觀的（依參觀日）、上週收到的預繳。"""
     current = now or now_utc()
     start, end = weekly_range(today_local(current))
-    before = FunnelRange(start - timedelta(days=7), end - timedelta(days=7))
-    window = FunnelRange(start, end)
-    outcomes = await booking_outcomes_service.booking_outcomes(db, campuses, window, current)
-    previous = await booking_outcomes_service.booking_outcomes(db, campuses, before, current)
-    deposited = await booking_outcomes_service.deposited_cases(db, campuses, window)
-    deposited_before = await booking_outcomes_service.deposited_cases(db, campuses, before)
+    before_start, before_end = start - timedelta(days=7), end - timedelta(days=7)
+    outcomes = await booking_outcomes_service.booking_outcomes(db, campuses, FunnelRange(start, end), current)
+    previous = await booking_outcomes_service.booking_outcomes(db, campuses, FunnelRange(before_start, before_end), current)
     cases_before = {row["campus_key"]: row["cases"] for row in previous["campuses"]}
 
-    def line(label: str, row: dict, was: int, deposits: int, deposits_was: int) -> str:
+    def line(label: str, row: dict, was: int) -> str:
         return (
             f"{label}　預約 {row['cases']}{_delta(row['cases'], was, '前一週')}｜到場 {row['completed']}"
             f"｜未到場 {row['no_show']}｜取消 {row['cancelled']}｜待標記 {row['awaiting_attendance']}"
-            f"｜尚未參觀 {row['upcoming']}｜預繳 {deposits}{_delta(deposits, deposits_was, '前一週')}"
+            f"｜尚未參觀 {row['upcoming']}"
         )
 
     lines = [f"週報（{_md(start)}–{_md(end)}）", "【上週送出的預約】"]
     for row in outcomes["campuses"]:
         key = row["campus_key"]
-        lines.append(
-            line(names.get(key, key), row, cases_before.get(key, 0), deposited.get(key, 0), deposited_before.get(key, 0))
-        )
+        lines.append(line(names.get(key, key), row, cases_before.get(key, 0)))
     if len(campuses) > 1:
-        lines.append(
-            line(
-                "合計", outcomes["totals"], previous["totals"]["cases"],
-                sum(deposited.values()), sum(deposited_before.values()),
-            )
-        )
+        lines.append(line("合計", outcomes["totals"], previous["totals"]["cases"]))
     visited = await visited_counts(db, campuses, start, end)
     lines.append("【上週實際來參觀的（依參觀日）】")
     for key in campuses:
@@ -414,6 +407,15 @@ async def weekly_report_text(
         completed = sum(row["completed"] for row in visited.values())
         no_show = sum(row["no_show"] for row in visited.values())
         lines.append(f"合計　到場 {completed}｜未到場 {no_show}｜到場率 {_rate_text(completed, no_show)}")
+    deposited = await facts.count_happened(db, campuses, "deposits", start, end)
+    deposited_before = await facts.count_happened(db, campuses, "deposits", before_start, before_end)
+    lines.append("【上週收到的預繳（依標記預繳那天）】")
+    for key in campuses:
+        deposits = deposited.get(key, 0)
+        lines.append(f"{names.get(key, key)}　{deposits} 筆{_delta(deposits, deposited_before.get(key, 0), '前一週')}")
+    if len(campuses) > 1:
+        deposits = sum(deposited.values())
+        lines.append(f"合計　{deposits} 筆{_delta(deposits, sum(deposited_before.values()), '前一週')}")
     return _capped(lines)
 
 
@@ -427,7 +429,7 @@ class MonthlyCampus:
 
 @dataclass(frozen=True)
 class MonthlyReport:
-    """月報卡片的資料（上個月，依預約送出日；到場率＝到場 ÷ 已標記，同後台）。"""
+    """月報卡片的資料（上個月，依預約送出日；到場率＝到場 ÷ 已標記，同後台）。deposits 是上個月收到的預繳。"""
 
     month: int
     cases: int
@@ -453,8 +455,8 @@ async def monthly_report(
     window, before = FunnelRange(start, end), FunnelRange(before_start, before_end)
     outcomes = await booking_outcomes_service.booking_outcomes(db, campuses, window, current)
     previous = await booking_outcomes_service.booking_outcomes(db, campuses, before, current)
-    deposited = await booking_outcomes_service.deposited_cases(db, campuses, window)
-    deposited_before = await booking_outcomes_service.deposited_cases(db, campuses, before)
+    deposited = await facts.count_happened(db, campuses, "deposits", start, end)
+    deposited_before = await facts.count_happened(db, campuses, "deposits", before_start, before_end)
     totals, totals_before = outcomes["totals"], previous["totals"]
     deposits = sum(deposited.values())
     return MonthlyReport(
@@ -570,7 +572,7 @@ def report_period(code: str, start: date) -> tuple[date, date] | None:
 
 @dataclass(frozen=True)
 class CampusDetail:
-    """一校一期的明細（依預約送出日、排除測試／重複）。各欄位的 (字面, 筆數) 只列非 0 的。
+    """一校一期的明細（依預約送出日、排除測試／重複；deposits 是那段期間收到的預繳）。各欄位的 (字面, 筆數) 只列非 0 的。
     名單是「家長稱呼（參觀日）」，各最多 DETAIL_NAMES_MAX 位；總數看 no_show、awaiting。"""
 
     name: str
@@ -614,7 +616,7 @@ async def campus_detail(
     scope = [VisitRequest.campus_key == campus_key, *window.on(VisitRequest.created_at), exclusion.not_excluded()]
     outcomes = await booking_outcomes_service.booking_outcomes(db, [campus_key], window, current)
     row = outcomes["campuses"][0]
-    deposits = (await booking_outcomes_service.deposited_cases(db, [campus_key], window)).get(campus_key, 0)
+    deposits = (await facts.count_happened(db, [campus_key], "deposits", start, end)).get(campus_key, 0)
 
     by_channel = await _grouped(db, select(VisitRequest.source, func.count()).where(*scope).group_by(VisitRequest.source))
     channels = [(label, by_channel[code]) for code, label in SOURCE_LABELS.items() if by_channel.get(code)]

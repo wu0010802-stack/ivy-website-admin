@@ -5,13 +5,16 @@ import { api } from './client'
 import { searchHeaders } from './searchHeader'
 import { searchTerm } from './visitListQuery'
 import type {
-  AdConversionStatus, AdRoi, AdSpendEntry, AdSpendList, AdSpendPlatform, MetaCampaigns, AdmissionsArea, AdmissionsCompare, AdmissionsJourney, AdmissionsOptions, AdmissionsStaff, AdmissionsStats, AreaBabycare, AreaChanges, AreaChildrenHistory, AreaCompare, AreaEnrolled, AreaKindergartenRecords, AreaKindergartens, AreaOpportunity, AreaPeerFees, AreaPresale, AreaTrends, ContactLog, ContactLogCreate,
+  AdConversionStatus, AdRoi, AdSpendEntry, AdSpendList, AdSpendPlatform, MetaCampaigns, AdmissionsArea, AdmissionsCompare, AdmissionsJourney, AdmissionsOptions, AdmissionsProgress, AdmissionsProgressCampuses, AdmissionsStaff, AdmissionsStats, AreaBabycare, AreaChanges, AreaChildrenHistory, AreaCompare, AreaEnrolled, AreaKindergartenRecords, AreaKindergartens, AreaOpportunity, AreaPeerFees, AreaPresale, AreaTrends, ContactLog, ContactLogCreate,
   ContactLogResult, EnrolledApplyResult, EnrolledClearResult, EnrolledImportPayload, EnrolledPreview, EnrolledPreviewRequest, EnrollmentHistoryPayload,
   FollowUpUpdate, FunnelBoard, HistoryApplyResult, HistoryPreview, HistoryPreviewRequest, ImportStatus, NoDepositRecords, Potential, RecruitmentEvent, RecruitmentVisit,
   RecruitmentVisitCreate, RecruitmentVisitUpdate, SeatRequest, SeatResult, TransitionRequest, VillageBoundaries,
 } from './types'
 import type { Stage } from '../admissions/constants'
 import type { JourneySource } from '../admissions/journeyFormat'
+import type { MissingField } from '../admissions/missing'
+import type { RecentEvent } from '../admissions/recent'
+import type { NoDepositState } from '../admissions/waiting'
 
 /** 訪視明細的篩選（後端 RecruitmentVisitFilters）。空字串與 null 不送。 */
 export type RecordFilters = {
@@ -36,6 +39,9 @@ export type RecordFilters = {
   district?: string | null
   village?: string | null
   geo?: 'no_village' | null
+  // 招生進度點過來的（2026-12-23）：待處理的是哪一項；近 30 天參觀、收到預繳或註冊的。
+  missing?: MissingField | null
+  recent?: RecentEvent | null
 }
 
 export type FollowUpScope = 'due' | 'upcoming' | 'unscheduled'
@@ -140,7 +146,18 @@ export function getStats(params: {
   return api.get<AdmissionsStats>(`/admin/admissions/stats?${toQuery(params)}`)
 }
 
-/** 未預繳明細（園務 /no-deposit-analysis）。priority 為 null＝全部潛力；overdue_days、cold_only 為 null＝不限。 */
+/** 招生進度（2026-12-23）：不分入學學年學期。 */
+export function getProgress(campusKey: string): Promise<AdmissionsProgress> {
+  return api.get<AdmissionsProgress>(`/admin/admissions/progress?${toQuery({ campus_key: campusKey })}`)
+}
+
+/** 各校一列（2026-12-23）：後端只回授權範圍內的校區。 */
+export function getProgressCampuses(): Promise<AdmissionsProgressCampuses> {
+  return api.get<AdmissionsProgressCampuses>('/admin/admissions/progress/campuses')
+}
+
+/** 未預繳明細（園務 /no-deposit-analysis）。priority 為 null＝全部潛力；overdue_days、cold_only 為 null＝不限；
+ *  state 為 null＝全部（2026-12-23：該聯絡的、還在考慮、不用再追、入學時間已過）。 */
 export function getNoDepositRecords(params: {
   campus_key: string
   school_year: number | null
@@ -150,6 +167,7 @@ export function getNoDepositRecords(params: {
   priority: 'high' | 'medium' | 'low' | null
   overdue_days: number | null
   cold_only: boolean | null
+  state?: NoDepositState | null
   page: number
   page_size: number
 }): Promise<NoDepositRecords> {
@@ -163,9 +181,10 @@ export function noDepositExportPath(params: NoDepositFilters): string {
   return `/admin/admissions/no-deposit-records/export?${toQuery(params)}`
 }
 
-/** 五校比較（規格 9.3）：後端只回授權範圍內的校區；學年必填，學期不帶＝整學年。 */
-export function getCompare(schoolYear: number, semester?: number | null): Promise<AdmissionsCompare> {
-  return api.get<AdmissionsCompare>(`/admin/admissions/compare?${toQuery({ school_year: schoolYear, semester })}`)
+/** 五校比較（規格 9.3）：後端只回授權範圍內的校區；學年不帶＝所有入學學年（2026-12-23），學期不帶＝整學年。 */
+export function getCompare(schoolYear: number | null, semester?: number | null): Promise<AdmissionsCompare> {
+  const query = toQuery({ school_year: schoolYear, semester })
+  return api.get<AdmissionsCompare>(`/admin/admissions/compare${query ? `?${query}` : ''}`)
 }
 
 /** 區域分析（2026-10-08 規格 8.1）：口徑同 /stats（校區＋入學學年學期，null＝不篩）。 */

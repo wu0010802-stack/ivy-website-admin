@@ -49,7 +49,10 @@ import {
 } from './labels'
 import { CANCEL_REASON_LABELS } from './analyticsLabels'
 import { NO_DEPOSIT_REASONS } from '../admissions/constants'
+import { MISSING_OPTIONS } from '../admissions/missing'
+import { RECENT_LABELS } from '../admissions/recent'
 import { SOURCE_CATEGORY_CHOICES } from '../admissions/sourceCategories'
+import { WAITING_STATE_LABELS } from '../admissions/waiting'
 
 // 數字欄位補上單位，不讓人猜「24」是小時還是天。
 const AUDIT_FIELD_UNITS: Record<string, string> = {
@@ -480,6 +483,10 @@ const AUDIT_METADATA_FORMATTERS: Record<string, AuditFormatter> = {
   priority: (v) => `篩選轉換潛力：${({ high: '高', medium: '中', low: '低' } as Record<string, string>)[String(v)] ?? String(v)}`,
   overdue_days: (v) => `只匯出參觀滿 ${countOf(v)} 天仍未預繳`,
   cold_only: (v) => (v ? '只匯出冷名單' : null),
+  // 未預繳名單匯出的是哪一種（2026-12-23）；訪視明細匯出「待處理」的哪一項、近 30 天的哪一種。
+  waiting_state: (v) => `只匯出：${(WAITING_STATE_LABELS as Record<string, string>)[String(v)] ?? String(v)}`,
+  missing_field: (v) => `待處理：${(MISSING_OPTIONS as Record<string, string>)[String(v)] ?? String(v)}`,
+  recent_event: (v) => `只匯出：${(RECENT_LABELS as Record<string, string>)[String(v)] ?? String(v)}`,
   // 後端用「+」串起同時套用的條件（district+village）；舊紀錄只有單一值。
   area: (v) => `篩選區域：${String(v).split('+').map((part) => ({ district: '指定行政區', village: '指定里', no_village: '未定位到里' } as Record<string, string>)[part] ?? part).join('、')}`,
   // 參觀後追蹤（不記聯絡內容，只記方式與結果）
@@ -648,6 +655,8 @@ const AUDIT_SEARCH_TABLES: readonly Record<string, string>[] = [
   RECRUITMENT_ORIGIN_LABELS,
   RECRUITMENT_FIELD_LABELS,
   CONTACT_CHANNEL_LABELS,
+  // 未預繳名單匯出的是哪一種（2026-12-23）。「要補的資料」的代碼（grade、reason…）太常見，展開會撈到一堆無關的紀錄，不放。
+  WAITING_STATE_LABELS, RECENT_LABELS,
   // LINE 群組：通知種類設定、在群組填的招生結果欄位與來源分類（2026-11-17）。
   LINE_GROUP_KIND_LABELS,
   LINE_RECRUITMENT_FIELD_LABELS,

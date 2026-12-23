@@ -61,10 +61,10 @@ const share = (part: number, whole: number) => (whole ? `${Math.round((part / wh
     <el-skeleton v-else-if="!data" :rows="2" animated />
     <template v-else>
       <p v-if="!configured.length && !rows.length" class="hint" data-test="ads-conversions-off">
-        還沒有設定任何平台的伺服器端金鑰，到場與預繳不會回傳給廣告平台（設定步驟見部署說明「到場與預繳回傳廣告平台」）。
+        到場與預繳還沒有回傳給任何廣告平台，要用的話請協助維護官網的人設定。
       </p>
       <template v-else>
-        <div class="ads-scroll">
+        <div class="ads-scroll" role="region" tabindex="0" aria-label="回傳廣告平台（可左右捲動）">
           <table class="ads-table" data-test="ads-conversions">
             <thead>
               <tr>

@@ -5,13 +5,11 @@ from __future__ import annotations
 
 import json
 import re
-import uuid
 from datetime import date, datetime, time, timedelta, timezone
 
 import pytest
 from sqlalchemy import update
 
-from app.admissions.models import RecruitmentVisit
 from app.booking.models import VisitException, VisitSlot
 from app.common.timezones import OPERATING_TZ, today_local
 from app.notifications import line_group_actions as actions
@@ -19,6 +17,7 @@ from app.notifications import line_group_commands as commands
 from app.notifications import line_group_reports as reports
 from app.notifications.line_group_commands import Command, _addressed, parse
 from tests import test_line_group_recruitment as rec
+from tests.admissions_helpers import ADMISSIONS, transition
 from tests.test_line_group_attend import _case, _postback, _press
 from tests.test_line_group_commands import HQ_GROUP, MEMBER, YIHUA_GROUP, _group_event, _world
 from tests.test_line_integrations_20261116 import _webhook, fake_line  # noqa: F401  (fixtures)
@@ -336,9 +335,8 @@ def test_stats_ranges():
 async def test_stats_are_hq_only_and_match_booking_outcomes(app, fake_line, admin_client, public_client):
     await rec._all_groups(app)
     _receipt, rv_id = await rec._attended(app, admin_client, public_client, fake_line)
-    async with app.state.session_factory() as db:
-        await db.execute(update(RecruitmentVisit).where(RecruitmentVisit.id == uuid.UUID(rv_id)).values(has_deposit=True))
-        await db.commit()
+    record = (await admin_client.get(f"{ADMISSIONS}/records/{rv_id}")).json()
+    await transition(admin_client, record, "deposited")
     await _case(app, admin_client, public_client, "minghua", when="future")
     for group in (YIHUA_GROUP, rec.MINGHUA_GROUP):
         assert _text(await _ask(app, fake_line, "本週統計", group)) == commands.HQ_ONLY_TEXT
@@ -348,16 +346,16 @@ async def test_stats_are_hq_only_and_match_booking_outcomes(app, fake_line, admi
     monday = today - timedelta(days=today.weekday())
     lines = _text(await _ask(app, fake_line, "本週統計")).split("\n")
     assert lines[0] == f"本週統計（{monday.month}/{monday.day}–{today.month}/{today.day}，依預約送出日）"
-    assert lines[1] == "義華校　預約 1｜到場 1｜未到場 0｜取消 0｜待標記 0｜尚未參觀 0｜預繳 1"
-    assert lines[2] == "明華校　預約 1｜到場 0｜未到場 0｜取消 0｜待標記 0｜尚未參觀 1｜預繳 0"
+    assert lines[1] == "義華校　預約 1｜到場 1｜未到場 0｜取消 0｜待標記 0｜尚未參觀 0｜收到預繳 1"
+    assert lines[2] == "明華校　預約 1｜到場 0｜未到場 0｜取消 0｜待標記 0｜尚未參觀 1｜收到預繳 0"
     assert [line.split("　")[0] for line in lines[1:6]] == ["義華校", "明華校", "崇德校", "國際校", "仁武校"]
-    assert lines[6] == "合計　預約 2｜到場 1｜未到場 0｜取消 0｜待標記 0｜尚未參觀 1｜預繳 1"
-    assert lines[7] == "到場率 100%（到場 1 ÷ 已標記 1）"
+    assert lines[6] == "合計　預約 2｜到場 1｜未到場 0｜取消 0｜待標記 0｜尚未參觀 1｜收到預繳 1"
+    assert lines[7:] == ["到場率 100%（到場 1 ÷ 已標記 1）", "收到預繳看標記預繳那天，不管哪天預約、參觀。"]
 
     only = _text(await _ask(app, fake_line, "義華 本月統計")).split("\n")
     assert only[0].startswith("本月統計（") and only[1].startswith("義華校　預約 1｜") and "合計" not in "\n".join(only)
     last_week = _text(await _ask(app, fake_line, "上週統計"))
-    assert "合計　預約 0｜" in last_week and last_week.endswith("到場率 —（還沒有標記到場或未到場的）")
+    assert "合計　預約 0｜" in last_week and "到場率 —（還沒有標記到場或未到場的）\n收到預繳看標記預繳那天" in last_week
 
 
 # --- 額度（§7，只有總部群組） -----------------------------------------------------------------------

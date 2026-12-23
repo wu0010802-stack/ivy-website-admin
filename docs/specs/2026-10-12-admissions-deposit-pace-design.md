@@ -112,7 +112,7 @@
 - 偏慢才發警示。代碼、等級（warning）、`target_tab`（records）、`target_filter`（month）不變。
 - 標題改為「本月預繳比過去慢」；訊息「`{月份}` 參觀的 `{n}` 位家長，依過去的預繳速度到今天應有約 `{expected:.1f}` 筆預繳，實際預繳過 `{observed}` 筆（含之後退出）。」
 - **不再比參觀轉註冊**：註冊集中在開學前，逐月比沒有意義。原本「月比下降 10 個百分點以上」的規則與 `FUNNEL_DROP_THRESHOLD` 一併拿掉。
-- 月比（`month_over_month`）本身的數字照舊回傳與顯示。
+- 月比（`month_over_month`）本身的數字照舊回傳與顯示。（2026-12-23 起上個月只看到一個月前的今天，見 `2026-12-23-admissions-progress-design.md` §4。）
 
 ### 6.3 「來源結構失衡」（`SOURCE_IMBALANCE`）
 

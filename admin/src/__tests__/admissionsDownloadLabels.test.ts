@@ -5,6 +5,9 @@ import { describe, expect, it } from 'vitest'
 import { WITHDRAWN_FROM_LABELS, stageMeta } from '../admissions/constants'
 import { auditMetadataSummary } from '../api/auditLabels'
 import { SOURCE_CATEGORY_CHOICES, sourceCategoryLabel } from '../admissions/sourceCategories'
+import { MISSING_FIELDS, MISSING_LABELS, MISSING_NOTICES, MISSING_OPTIONS } from '../admissions/missing'
+import { RECENT_EVENTS, RECENT_LABELS, RECENT_NOTICES } from '../admissions/recent'
+import { WAITING_LABELS } from '../admissions/waiting'
 
 const sources = import.meta.glob('../../../backend/app/admissions/download.py', {
   query: '?raw',
@@ -45,6 +48,26 @@ describe('CSV 的階段文字和後台 stageMeta 一致', () => {
   it('沒有 withdrawn_from 的退出當成從預繳退', () => {
     const python = Object.fromEntries(pyDict('WITHDRAWN_FROM_LABELS'))
     expect(stageMeta({ stage: 'withdrawn', withdrawn_at: '2026-09-09T00:00:00Z', withdrawn_from: null }).label).toBe(`已${python.deposited}`)
+  })
+})
+
+describe('未預繳名單的「現在」欄和畫面的分頁一致（2026-12-23）', () => {
+  it('三種狀態的代碼、文字、順序都同 WAITING_LABELS；操作紀錄寫匯出的是哪一種', () => {
+    expect(pyDict('WAITING_LABELS')).toEqual(Object.entries(WAITING_LABELS))
+    const action = 'recruitment_visit.export_no_deposit'
+    expect(auditMetadataSummary({ row_count: 3, waiting_state: 'contact' }, action)).toContain('只匯出：該聯絡的')
+    expect(auditMetadataSummary({ row_count: 3, waiting_state: 'dropped' }, action)).toContain('只匯出：不用再追')
+  })
+
+  it('待處理的、近 30 天的：每一項都有標籤、選項、說明，操作紀錄寫得出是哪一項', () => {
+    for (const field of MISSING_FIELDS) {
+      expect(MISSING_LABELS[field] && MISSING_NOTICES[field], field).toBeTruthy()
+      expect(auditMetadataSummary({ row_count: 3, missing_field: field }, 'recruitment_visit.export')).toContain(`待處理：${MISSING_OPTIONS[field]}`)
+    }
+    for (const event of RECENT_EVENTS) {
+      expect(RECENT_NOTICES[event], event).toBeTruthy()
+      expect(auditMetadataSummary({ row_count: 3, recent_event: event }, 'recruitment_visit.export')).toContain(`只匯出：${RECENT_LABELS[event]}`)
+    }
   })
 })
 
