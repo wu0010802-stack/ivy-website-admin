@@ -69,6 +69,41 @@ describe('換到另一頁、換了校區之後停在哪裡', () => {
   })
 })
 
+// 頁首底下黏著的那一塊（桌機是導覽列、900px 以下是 48px 的一條）會蓋住捲過去的東西；
+// 區域分析在手機選里後，卡片標題曾整行被蓋住（2026-12-23）。
+describe('捲過去、聚焦時讓開黏住的那一塊', () => {
+  it('導覽列多高由頁面量，條件折行變高時跟著變', async () => {
+    mockGet({ '/admin/admissions/progress': progressData(), '/admin/admissions/progress/campuses': progressCampuses() })
+    const watched: { run: () => void; target?: Element }[] = []
+    vi.stubGlobal('ResizeObserver', class {
+      private entry: { run: () => void; target?: Element }
+      constructor(callback: () => void) { watched.push(this.entry = { run: callback }) }
+      observe(target: Element) { this.entry.target = target }
+      unobserve() {}
+      disconnect() { this.entry.target = undefined }
+    })
+    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(157)
+    const { wrapper } = await mountWith(StatsTab, { props: props() })
+    const nav = watched.find((entry) => entry.target?.classList.contains('stats-nav'))!
+    const root = wrapper.get('.stats').element as HTMLElement
+    nav.run()
+    expect(root.style.getPropertyValue('--stats-nav-h')).toBe('157px')
+    height.mockReturnValue(104)
+    nav.run()
+    expect(root.style.getPropertyValue('--stats-nav-h')).toBe('104px')
+    height.mockRestore()
+    wrapper.unmount()
+    expect(nav.target).toBeUndefined()
+  })
+
+  it('招生統計各頁要讓開多少都從 --stats-stuck 算，不寫死', () => {
+    const files = import.meta.glob('../components/admissions/**/*.vue', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+    const margins = Object.entries(files).flatMap(([file, source]) => [...source.matchAll(/scroll-margin-top:\s*([^;]+);/g)].map((match) => `${file} ${match[1]}`))
+    expect(margins.length).toBeGreaterThan(0)
+    expect(margins.filter((item) => !item.includes('var(--stats-stuck'))).toEqual([])
+  })
+})
+
 describe('讀屏與鍵盤', () => {
   it('招生統計還在讀：分頁不指到還沒畫出來的內容，骨架有角色與名稱；讀好才指過去', async () => {
     const slow = deferred<unknown>()

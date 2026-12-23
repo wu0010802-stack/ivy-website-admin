@@ -568,6 +568,23 @@ describe('區域分析：選取的里', () => {
     })
   })
 
+  it.each([[-120, true], [177, false], [400, false]] as const)(
+    '1024px：從排行選里時，卡片頂端在 %ipx（黏住的那一塊到 177px）→ 捲回來：%s',
+    async (top, scrolls) => {
+      await withViewport(1024, async (scroll) => {
+        const { wrapper } = await mountTab()
+        const pane = side(wrapper).element as HTMLElement
+        vi.spyOn(pane, 'getBoundingClientRect').mockReturnValue({ top } as DOMRect)
+        const read = window.getComputedStyle.bind(window)
+        vi.stubGlobal('getComputedStyle', (element: Element) => (element === pane ? { scrollMarginTop: '177px' } : read(element)))
+        await rankingItems(wrapper)[0]!.trigger('click')
+        await flushPromises()
+        expect(scroll.mock.calls).toEqual(scrolls ? [[{ block: 'start' }]] : [])
+        expect(document.activeElement).toBe(cardTitle(wrapper).element)
+      })
+    },
+  )
+
   it('剛好 720px 是手機（block start）、1199px 仍是單欄（nearest）、1200px 並排不捲', async () => {
     await withViewport(720, async (scroll) => {
       const { wrapper } = await mountTab()

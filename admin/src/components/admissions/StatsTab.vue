@@ -143,6 +143,7 @@ function onTabKey(event: KeyboardEvent) {
 
 // ---- 換分頁從開頭看起；按上一頁回來的，回到剛才的位置（2026-12-23，同成效統計）----
 // 原本停在同樣的捲動位置：未預繳名單捲到 2,000px 再按「參觀預約」，會落在新頁面的半路，標題與期間都看不到。
+const root = useTemplateRef<HTMLElement>('root')
 const nav = useTemplateRef<HTMLElement>('nav')
 const start = useTemplateRef<HTMLElement>('start')
 const START_GAP = 20
@@ -179,7 +180,17 @@ onMounted(() => {
   }, { rootMargin: `-${topHeight() + 8}px 0px 0px` })
   watcher.observe(nav.value)
 })
-onBeforeUnmount(() => watcher?.disconnect())
+// 導覽列多高由頁面量（內容區窄的時候條件會折到第二行，約 104 → 157px），寫成樣式變數給 --stats-stuck 用。
+let navSize: ResizeObserver | null = null
+onMounted(() => {
+  if (typeof ResizeObserver === 'undefined' || !nav.value) return
+  navSize = new ResizeObserver(() => root.value?.style.setProperty('--stats-nav-h', `${nav.value?.offsetHeight ?? 0}px`))
+  navSize.observe(nav.value)
+})
+onBeforeUnmount(() => {
+  watcher?.disconnect()
+  navSize?.disconnect()
+})
 const compact = computed(() => narrow.value && passed.value)
 
 // ---- 招生統計（/stats）----
@@ -376,7 +387,7 @@ function openWithdrawRecords(row: { code: string }) {
 </script>
 
 <template>
-  <section class="stats" aria-label="統計分析">
+  <section ref="root" class="stats" aria-label="統計分析">
     <div ref="nav" class="stats-nav">
       <div class="stats-nav__row">
         <div class="stats-nav__groups">
@@ -660,8 +671,17 @@ function openWithdrawRecords(row: { code: string }) {
 
 <style src="./stats/statsPrint.css"></style>
 <style scoped>
+/* --stats-stuck：黏在頁首下面的那一塊有多高。桌機是整條導覽列（上面量好的 --stats-nav-h），900px 以下是 48px 的那一條。
+   這幾頁裡捲過去、聚焦時要讓開的高度都用它，不各自寫數字：區域分析在手機選里後，卡片標題曾整行被那一條蓋住（2026-12-23）。 */
 .stats {
+  --stats-stuck: var(--stats-nav-h, 116px);
   min-width: 0;
+}
+
+@media (max-width: 900px) {
+  .stats {
+    --stats-stuck: 48px;
+  }
 }
 
 /* 導覽列黏在頁首下面：分類、頁首條件、分頁列同一塊，捲到頁面中段也換得了分頁。
@@ -837,24 +857,15 @@ function openWithdrawRecords(row: { code: string }) {
   }
 }
 
-/* 分頁內容可以用鍵盤聚焦（tabpanel）：滑鼠點到不畫框，按 Tab 進來才有；捲動時多留黏住的導覽列高度，上緣才不會被蓋住。 */
-.stats-panes > [role='tabpanel'] {
-  scroll-margin-top: calc(var(--top-h) + 120px);
-}
-
+/* 分頁內容可以用鍵盤聚焦（tabpanel）：滑鼠點到不畫框，按 Tab 進來才有。 */
 .stats-panes > [role='tabpanel']:focus {
   outline: none;
 }
 
 /* 往回按 Shift+Tab 時，焦點落在黏住的導覽列後面就看不到了（同成效統計）。 */
+.stats-panes > [role='tabpanel'],
 .stats-panes :deep(:focus-visible) {
-  scroll-margin-top: calc(var(--top-h) + 116px);
-}
-
-@media (max-width: 900px) {
-  .stats-panes :deep(:focus-visible) {
-    scroll-margin-top: calc(var(--top-h) + 60px);
-  }
+  scroll-margin-top: calc(var(--top-h) + var(--stats-stuck) + 12px);
 }
 
 .stats-panes > [role='tabpanel']:focus-visible {

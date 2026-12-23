@@ -744,8 +744,9 @@ test('390px：選里後卡片在地圖下方並捲到標題、移動地圖照舊
       return cardBox.top >= canvasBox.bottom - 1
     })
     expect(below, '卡片應該接在地圖下方').toBe(true)
-    // 標題捲到視窗上緣附近，不是留在畫面外，也沒有被黏在頂端的後台頂端列蓋住：
-    // 標題中心點上最上層的元素就是標題（或它的子孫）。
+    // 標題捲到視窗上緣附近，不是留在畫面外，也沒有被黏在頂端的後台頂端列、還有它下面那一條（換分頁、校區）蓋住：
+    // 標題中心點上最上層的元素就是標題（或它的子孫）。那一條捲過導覽列才淡入，等它停好再量，不然會趕在它前面就過。
+    await expect(page.locator('[data-test="stats-compact"]')).toHaveCSS('opacity', '1')
     await expect
       .poll(async () =>
         title.evaluate((element) => {

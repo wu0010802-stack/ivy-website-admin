@@ -428,6 +428,15 @@ const sideEl = ref<HTMLElement | null>(null)
 // 從地圖點的里才由右欄的 aria-live 報「已選取…」；從排行或表格選的是把焦點移到卡片標題，不重複報。
 const announce = ref(false)
 
+/** 單欄時（≤1199px）讓卡片的標題看得到：手機捲到卡片頂端；721–1199px 頂端已經在頁首、導覽列後面的也是
+ *  （捲到排行中段才選的），其他照 otherwise，沒給就不動。 */
+function showCard(otherwise?: 'nearest') {
+  const pane = sideEl.value
+  if (!stacked.value || !pane) return
+  const covered = pane.getBoundingClientRect().top < Number.parseFloat(getComputedStyle(pane).scrollMarginTop)
+  const block = narrow.value || covered ? 'start' : otherwise
+  if (block) pane.scrollIntoView({ block })
+}
 /**
  * 點地圖上的里：寫進 view，右欄換成里卡片；不搶焦點、不移地圖。單欄時（≤1199px）卡片在地圖下方，畫出來後捲過去（規格 §3.2、W14）：
  * 手機（≤720px）捲到卡片頂端（block start）；721–1199px 地圖還佔著大半個畫面，只在卡片不在視野裡時才捲（block nearest），地圖留在視野裡。
@@ -436,17 +445,16 @@ const announce = ref(false)
 async function selectFromMap({ code }: { code: string }) {
   announce.value = true
   if (code !== view.value.village) patchView({ village: code })
-  if (!stacked.value) return
   await nextTick()
-  sideEl.value?.scrollIntoView({ block: narrow.value ? 'start' : 'nearest' })
+  showCard('nearest')
 }
-/** 從右欄排行或各里表選里：地圖移到那個里（不在視野裡才移），焦點移到卡片標題；手機把卡片捲上來（卡片在地圖下方）。 */
+/** 從右欄排行或各里表選里：地圖移到那個里（不在視野裡才移），焦點移到卡片標題，標題要看得到（showCard）。 */
 async function selectFromList(code: string) {
   announce.value = false
   patchView({ village: code })
   mapApi.value?.focusVillage(code)
   await sidePane.value?.focusCard()
-  if (narrow.value) sideEl.value?.scrollIntoView({ block: 'start' })
+  showCard()
 }
 /** 關掉里卡片（×、Esc）：回到排行；焦點留在右欄（卡片卸載後焦點不掉到 body）。 */
 async function closeCard() {
@@ -787,8 +795,8 @@ const footer = computed(() =>
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   background: var(--surface);
-  /* 手機選了里捲到這裡：留出後台頂端列的高度，卡片標題不被蓋住。 */
-  scroll-margin-top: calc(var(--top-h) + 16px);
+  /* 手機選了里捲到這裡：讓開頁首與黏在它下面的那一條，卡片標題不被蓋住。 */
+  scroll-margin-top: calc(var(--top-h) + var(--stats-stuck, 0px) + 16px);
 }
 
 .area-grade {

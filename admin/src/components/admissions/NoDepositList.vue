@@ -390,13 +390,7 @@ async function onStale() {
   justify-self: start;
   max-width: 100%;
   margin-bottom: 0;
-  scroll-margin-top: calc(var(--top-h) + 116px);
-}
-
-@media (max-width: 900px) {
-  .nd-tabs {
-    scroll-margin-top: calc(var(--top-h) + 60px);
-  }
+  scroll-margin-top: calc(var(--top-h) + var(--stats-stuck, 0px) + 12px);
 }
 
 .nd-help {
