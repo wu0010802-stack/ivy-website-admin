@@ -14,6 +14,18 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
 - 後台：<https://www.ivykidschool.com/admin/>
 - Railway 網址：<https://web-production-04caa.up.railway.app/>（部署 smoke 與過渡期使用，robots 全擋；轉址與收尾見 `docs/website-admin/migration-checklist.md`「切換後待辦」）
 
+## 2026-12-23 後台 UI/UX 優化（PR #201，main `46be9582`；已部署）
+
+內容見根目錄 README 同日段落。沒有 migration、沒有新的環境變數，不需先備份；API 只多回傳欄位。
+
+使用者同意後以 merge commit 合併。main 的 CI 與部署（[run 51239283463](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/51239283463)）第一次就全綠，從開始到部署完成約 10 分鐘：後台 4,467 項、後端 6,441 項、官網 2,700 項、端到端 323 項通過，0 失敗。
+
+- **PR 的 CI 跑了三輪**：第一輪端到端有兩支紅（案件預覽在 1280、1440），原因是預覽頂端那一行的外框 44px 含 1px 底線、內側只有 43px，行高卻設 44px：macOS 的字型剛好在測試容許值內，CI 的 Linux 字型就超過。改成用排版置中，不靠行高撐滿。第二輪全綠。合併前複審再修三個問題（見 README），第三輪全綠才合併。
+- **正式站唯讀檢查**（部署前後同一支腳本，只發 GET、不登入，擋掉統計與第三方）：`/release.json` 的 base_commit 是 `46be9582e877bc787d8822438f530acd0bfb6ac0`；`/api/website/v1/health` 與公開內容正常；五校預約設定和部署前相同；三支後台 API 沒登入都回 401；後台登入頁的截圖和部署前逐像素相同，143 個 JS、65 個 CSS 分塊都能載入，這次新增的四個字串都在。
+- 官網 10 個網址在 1440、390 沒有 JS 錯誤、預期外的 4xx／5xx 或水平溢出（`/news` 轉回首頁、`/anniversary` 是 404，後台關閉中）。
+- **換版時 API 短暫中斷**：每 15 秒看一次，只有 11:45:06 那次回 502，下一次就恢復。api 掛 volume，舊版要先停、新版才起；以前的部署也有同樣的短暫中斷。
+- **沒驗證**：登入正式後台、用真實資料看過一遍；iPhone、iPad、Windows 實機。
+
 ## 2026-12-22 iPhone 與 Safari 不再白抓標題字型分片（PR #198，main `d36ae97a`；已部署）
 
 內容見根目錄 README 同日段落。只重組字型 CSS，字型檔沒有變；沒有 migration，不需先備份。
