@@ -182,21 +182,19 @@ describe('訪視明細的區域與退出原因篩選（統計的「查看明細�
     expect(bad.router.currentRoute.value.query).toEqual({ campus: 'yihua', tab: 'records' })
   })
 
-  it('(h) 訪視明細的 area：整區、單一里、未定位都讀得回來並留在網址；寫法不合的值（多一層、里名不對、空段）被清掉', async () => {
-    for (const area of ['三民區', '三民區/本揚里', 'no_village']) {
-      mockGet({ ...routesOn, '/admin/admissions/records': [] })
-      const good = await mountWith(AdmissionsView, { path: `/admissions?campus=yihua&tab=records&area=${encodeURIComponent(area)}` })
-      expect(good.wrapper.findComponent(RecordsTab).props('area')).toBe(area)
-      expect(good.router.currentRoute.value.query).toEqual({ campus: 'yihua', tab: 'records', area })
-      cleanup()
-    }
-    for (const area of ['a/b/c', '三民區/abc', '三民區/', '/本揚里']) {
-      mockGet({ ...routesOn, '/admin/admissions/records': [] })
-      const bad = await mountWith(AdmissionsView, { path: `/admissions?campus=yihua&tab=records&area=${encodeURIComponent(area)}` })
-      expect(bad.wrapper.findComponent(RecordsTab).props('area')).toBe('')
-      expect(bad.router.currentRoute.value.query).toEqual({ campus: 'yihua', tab: 'records' })
-      cleanup()
-    }
+  // 一種網址一個測試：每次都要把整頁掛載一次，七種放在同一個測試裡，機器忙的時候會超過 5 秒上限。
+  it.each(['三民區', '三民區/本揚里', 'no_village'])('(h) 訪視明細的 area 讀得回來並留在網址：%s', async (area) => {
+    mockGet({ ...routesOn, '/admin/admissions/records': [] })
+    const { wrapper, router } = await mountWith(AdmissionsView, { path: `/admissions?campus=yihua&tab=records&area=${encodeURIComponent(area)}` })
+    expect(wrapper.findComponent(RecordsTab).props('area')).toBe(area)
+    expect(router.currentRoute.value.query).toEqual({ campus: 'yihua', tab: 'records', area })
+  })
+
+  it.each(['a/b/c', '三民區/abc', '三民區/', '/本揚里'])('(h) 寫法不合的 area（多一層、里名不對、空段）被清掉：%s', async (area) => {
+    mockGet({ ...routesOn, '/admin/admissions/records': [] })
+    const { wrapper, router } = await mountWith(AdmissionsView, { path: `/admissions?campus=yihua&tab=records&area=${encodeURIComponent(area)}` })
+    expect(wrapper.findComponent(RecordsTab).props('area')).toBe('')
+    expect(router.currentRoute.value.query).toEqual({ campus: 'yihua', tab: 'records' })
   })
 
   it('(h2) 訪視明細按「不限區域」：網址拿掉 area、重讀的明細不再帶 district／village；按「不限這筆預約」只清 vr', async () => {
