@@ -5,6 +5,7 @@ import RecordDialog from '../components/admissions/RecordDialog.vue'
 import EventsDrawer from '../components/admissions/EventsDrawer.vue'
 import { ApiError } from '../api/client'
 import { cleanup, mockGet, mockPatch, mockPost, mountWith, options, visit } from './admissionsTestKit'
+import { BIRTHDAY_PLACEHOLDER } from '../utils/birthday'
 
 afterEach(cleanup)
 
@@ -49,7 +50,7 @@ describe('新增訪視（規格 6.1 第 3 點）', () => {
     expect(bodyText()).toContain('還不能儲存：還沒填幼生姓名、生日')
 
     typeInto(field('input[aria-label="幼生姓名"]'), '陳小寶')
-    byPlaceholder(wrapper, 'ElDatePicker', '選擇生日').vm.$emit('update:modelValue', '2023-03-02')
+    byPlaceholder(wrapper, 'ElDatePicker', BIRTHDAY_PLACEHOLDER).vm.$emit('update:modelValue', '2023-03-02')
     await flushPromises()
     const grade = byPlaceholder(wrapper, 'ElSelect', '請選擇班別')
     expect(grade.props('modelValue')).toBe('小班')
@@ -73,7 +74,7 @@ describe('新增訪視（規格 6.1 第 3 點）', () => {
     for (const key of ['has_deposit', 'enrolled', 'enrolled_on', 'withdrawn_at', 'provisional_grade', 'month', 'seq_no', 'tour_guide_user_id', 'geocoding_consent_at']) {
       expect(body, key).not.toHaveProperty(key)
     }
-    expect(success).toHaveBeenCalledWith('已儲存，可繼續新增下一筆')
+    expect(success).toHaveBeenCalledWith('已新增 陳小寶（入學 116 上學期），可以繼續新增下一筆')
     expect(wrapper.emitted('saved')).toHaveLength(1)
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
     expect(field<HTMLInputElement>('input[aria-label="幼生姓名"]').value).toBe('')
@@ -89,7 +90,7 @@ describe('新增訪視（規格 6.1 第 3 點）', () => {
 
     typeInto(field('input[aria-label="幼生姓名"]'), '陳小寶')
     typeInto(field('input[aria-label="英文名字"]'), ' Celeste ')
-    byPlaceholder(wrapper, 'ElDatePicker', '選擇生日').vm.$emit('update:modelValue', '2023-03-02')
+    byPlaceholder(wrapper, 'ElDatePicker', BIRTHDAY_PLACEHOLDER).vm.$emit('update:modelValue', '2023-03-02')
     typeInto(field('input[aria-label="父親職業"]'), '軍')
     typeInto(field('input[aria-label="母親職業"]'), '教師')
     tourGuides(wrapper).vm.$emit('update:modelValue', ['Marvyna'])
@@ -122,7 +123,7 @@ describe('新增訪視（規格 6.1 第 3 點）', () => {
     expect(optionLabels(select)).toEqual(['Marvyna', '林老師', '王老師', '陳老師'])
 
     typeInto(field('input[aria-label="幼生姓名"]'), '陳小寶')
-    byPlaceholder(wrapper, 'ElDatePicker', '選擇生日').vm.$emit('update:modelValue', '2023-03-02')
+    byPlaceholder(wrapper, 'ElDatePicker', BIRTHDAY_PLACEHOLDER).vm.$emit('update:modelValue', '2023-03-02')
     await flushPromises()
     bodyButton('儲存')!.click()
     await flushPromises()
@@ -132,7 +133,7 @@ describe('新增訪視（規格 6.1 第 3 點）', () => {
   it('帶參觀老師串起來超過 50 字不能儲存，頁尾寫原因', async () => {
     const { wrapper } = await openDialog({ mode: 'add', record: null })
     typeInto(field('input[aria-label="幼生姓名"]'), '陳小寶')
-    byPlaceholder(wrapper, 'ElDatePicker', '選擇生日').vm.$emit('update:modelValue', '2023-03-02')
+    byPlaceholder(wrapper, 'ElDatePicker', BIRTHDAY_PLACEHOLDER).vm.$emit('update:modelValue', '2023-03-02')
     tourGuides(wrapper).vm.$emit('update:modelValue', Array.from({ length: 9 }, (_, index) => `第${index + 1}位帶參觀老師`))
     await flushPromises()
     expect(bodyText()).toContain('還不能儲存：帶參觀老師合計超過 50 字')
@@ -155,7 +156,7 @@ describe('新增訪視（規格 6.1 第 3 點）', () => {
     // 聯絡人與電話歸在「聯絡與來源」；電話範例寫在輸入框裡。
     const contact = [...document.body.querySelectorAll('.record-dialog__group')][1]!
     expect(contact.querySelector('[aria-label="聯絡人姓名"]')).not.toBeNull()
-    expect(field<HTMLInputElement>('input[aria-label="電話"]').placeholder).toBe('例：0912-345-678')
+    expect(field<HTMLInputElement>('input[aria-label="電話"]').placeholder).toBe('例：0912345678')
     expect(field<HTMLInputElement>('input[aria-label="家長介紹"]').placeholder).toBe('哪位家長介紹來的，例如：王小美媽媽')
     expect(bodyText()).not.toContain('介紹者')
     expect(bodyText()).not.toContain('接待人員')
@@ -178,7 +179,7 @@ describe('新增訪視（規格 6.1 第 3 點）', () => {
     const grade = byPlaceholder(wrapper, 'ElSelect', '請選擇班別')
     grade.vm.$emit('update:modelValue', '大班')
     grade.vm.$emit('change', '大班')
-    byPlaceholder(wrapper, 'ElDatePicker', '選擇生日').vm.$emit('update:modelValue', '2023-03-02')
+    byPlaceholder(wrapper, 'ElDatePicker', BIRTHDAY_PLACEHOLDER).vm.$emit('update:modelValue', '2023-03-02')
     await flushPromises()
     expect(grade.props('modelValue')).toBe('大班')
     expect(bodyText()).not.toContain('自動判定')
@@ -192,12 +193,83 @@ describe('新增訪視（規格 6.1 第 3 點）', () => {
     })
     const { wrapper } = await openDialog({ mode: 'add', record: null })
     typeInto(field('input[aria-label="幼生姓名"]'), '陳小寶')
-    byPlaceholder(wrapper, 'ElDatePicker', '選擇生日').vm.$emit('update:modelValue', '2023-03-02')
+    byPlaceholder(wrapper, 'ElDatePicker', BIRTHDAY_PLACEHOLDER).vm.$emit('update:modelValue', '2023-03-02')
     await flushPromises()
     bodyButton('儲存')!.click()
     await flushPromises()
     expect(bodyText()).toContain('年級只能是幼幼班、小班、中班、大班')
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+  })
+})
+
+// 招生入學頁首預設只看一個入學學年：明年才入學的，存好之後不會出現在清單裡。
+describe('存好之後講清楚存到哪個學期（2026-12-22）', () => {
+  async function create(scope: unknown, term: { year: number; semester: 1 | 2 }) {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-10-01T09:00:00+08:00'))
+    mockPost({ '/admin/admissions/records': (_path: string, body?: unknown) => visit({ ...(body as object), id: 'v-new' }) })
+    const { wrapper } = await openDialog({ mode: 'add', record: null, ...(scope === undefined ? {} : { scope }) })
+    typeInto(field('input[aria-label="幼生姓名"]'), '陳小寶')
+    byPlaceholder(wrapper, 'ElDatePicker', BIRTHDAY_PLACEHOLDER).vm.$emit('update:modelValue', '2023-03-02')
+    byPlaceholder(wrapper, 'ElSelect', '學年').vm.$emit('update:modelValue', term.year)
+    wrapper.findAllComponents({ name: 'ElRadioGroup' }).find((group) => group.props('ariaLabel') === '入學學期')!.vm.$emit('update:modelValue', term.semester)
+    await flushPromises()
+    bodyButton('儲存')!.click()
+    await flushPromises()
+    return wrapper
+  }
+  const toast = () => [...document.body.querySelectorAll('.el-message')].at(-1)!
+
+  it('在目前看的範圍裡：寫出姓名與入學學期，不帶連結', async () => {
+    await create({ schoolYear: 115, semester: null }, { year: 115, semester: 2 })
+    expect(toast().textContent).toContain('已新增 陳小寶（入學 115 下學期）')
+    expect(toast().querySelector('a')).toBeNull()
+  })
+
+  it('不在目前看的學年：帶一個連結，按了交給頁面換學年', async () => {
+    const wrapper = await create({ schoolYear: 115, semester: null }, { year: 116, semester: 1 })
+    expect(toast().textContent).toContain('已新增 陳小寶（入學 116 上學期）')
+    const link = toast().querySelector<HTMLAnchorElement>('a')!
+    expect(link.textContent).toBe('改看 116 學年')
+    link.click()
+    expect(wrapper.emitted('view-term')).toEqual([[{ schoolYear: 116, semester: null }]])
+  })
+
+  it('只看某一學期時，同學年另一學期也不在清單裡：連結帶學期', async () => {
+    const wrapper = await create({ schoolYear: 115, semester: 1 }, { year: 115, semester: 2 })
+    const link = toast().querySelector<HTMLAnchorElement>('a')!
+    expect(link.textContent).toBe('改看 115 下學期')
+    link.click()
+    expect(wrapper.emitted('view-term')).toEqual([[{ schoolYear: 115, semester: 2 }]])
+  })
+
+  it('把入學學年改到別的學年也一樣：那一列會從清單消失，要說存到哪裡、帶一個連結過去', async () => {
+    mockPatch({ '/admin/admissions/records/v-1': (_path: string, body?: unknown) => visit({ ...(body as object), version: 5 }) })
+    const { wrapper } = await openDialog({ mode: 'edit', record: visit({ target_school_year: 115, target_semester: 1, version: 4 }), scope: { schoolYear: 115, semester: null } })
+    byPlaceholder(wrapper, 'ElSelect', '學年').vm.$emit('update:modelValue', 116)
+    await flushPromises()
+    bodyButton('儲存')!.click()
+    await flushPromises()
+    expect(toast().textContent).toContain('已更新 王小安（入學 116 上學期）')
+    toast().querySelector<HTMLAnchorElement>('a')!.click()
+    expect(wrapper.emitted('view-term')).toEqual([[{ schoolYear: 116, semester: null }]])
+  })
+
+  it('提示還在時就換到別的分頁：跟著收掉，不留一個按了沒反應的連結', async () => {
+    const wrapper = await create({ schoolYear: 115, semester: null }, { year: 116, semester: 1 })
+    vi.useRealTimers()
+    expect(document.body.querySelector('.record-dialog-go')).not.toBeNull()
+    wrapper.unmount()
+    await vi.waitFor(() => expect(document.body.querySelector('.record-dialog-go')).toBeNull())
+  })
+
+  it('不限學年、或打開它的頁面沒有學期條件：不帶連結', async () => {
+    await create({ schoolYear: null, semester: null }, { year: 116, semester: 1 })
+    expect(toast().querySelector('a')).toBeNull()
+    cleanup()
+    await create(undefined, { year: 116, semester: 1 })
+    expect(toast().textContent).toContain('已新增 陳小寶（入學 116 上學期）')
+    expect(toast().querySelector('a')).toBeNull()
   })
 })
 

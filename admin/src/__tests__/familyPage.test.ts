@@ -169,10 +169,14 @@ describe('招生入口與返回（第 6 節）', () => {
     expect(visitRequestPath(null, canAll)).toBeNull()
     expect(visitRequestPath('vr-1', noBooking)).toBeNull()
   })
-  it('上一頁是招生入學、案件列表或其他', () => {
+  it('上一頁是招生入學、案件列表、總覽、參觀場次、站內通知或其他', () => {
     expect(detailOrigin('/admissions?campus=yihua&tab=funnel')).toBe('admissions')
     expect(detailOrigin('/visit-requests?group=past')).toBe('visit-list')
+    expect(detailOrigin('/')).toBe('dashboard')
+    expect(detailOrigin('/visit-calendar?campus=yihua&day=2026-12-23')).toBe('calendar')
+    expect(detailOrigin('/notifications')).toBe('notifications')
     expect(detailOrigin('/visit-requests/abc')).toBe('other')
+    expect(detailOrigin('/login?redirect=/visit-requests/abc')).toBe('other')
     expect(detailOrigin(undefined)).toBe('other')
   })
 })

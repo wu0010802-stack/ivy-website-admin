@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { ApiError } from '../api/client'
 import { apiErrorMessage } from '../api/errors'
 import { authenticator, deletePasskey, finishRegistration, listPasskeys, PasskeyError, startRegistration } from '../api/passkey'
 import type { PasskeyOut } from '../api/types'
+import { focusField } from '../composables/focusField'
 import { notifyError } from '../composables/notify'
 import { ReauthCancelled, useRememberedReauth } from '../composables/useRememberedReauth'
 import { useAuthStore } from '../stores/auth'
@@ -22,11 +23,6 @@ const removingId = ref<string | null>(null)
 const supported = authenticator.supported()
 const { reauth, run, submit: submitReauth, cancel: cancelReauth } = useRememberedReauth()
 const reauthInput = ref<{ focus: () => void } | null>(null)
-watch(() => reauth.open, async (open) => {
-  if (!open) return
-  await nextTick()
-  reauthInput.value?.focus()
-})
 
 const dateFormat = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', year: 'numeric', month: 'numeric', day: 'numeric' })
 const day = (iso: string | null | undefined) => (iso ? dateFormat.format(new Date(iso)) : '')
@@ -137,6 +133,7 @@ async function remove(item: PasskeyOut) {
     <el-dialog
       v-model="reauth.open" title="確認是你本人" width="min(420px, 100%)" append-to-body
       :show-close="!reauth.submitting" :close-on-click-modal="false" :close-on-press-escape="!reauth.submitting" :before-close="cancelReauth"
+      @opened="focusField(reauthInput)"
     >
       <form class="passkeys__reauth" data-test="passkey-reauth-form" @submit.prevent="submitReauth">
         <p>{{ reauth.message }}</p>

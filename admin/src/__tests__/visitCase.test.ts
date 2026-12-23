@@ -567,8 +567,9 @@ describe('2026-09-28 案件明細與補登對話框（B2）', () => {
       await flushPromises()
       const [message, title, options] = prompt.mock.calls[0]!
       expect(title).toBe('取消這筆預約？')
-      // 危險確認框：確定鈕危險色、不自動聚焦（第七輪規則，取消預約也適用）。
-      expect(options).toMatchObject({ confirmButtonText: '取消預約', confirmButtonClass: 'el-button--danger', autofocus: false })
+      // 危險確認框：確定鈕危險色、焦點不放在上面（第七輪規則）。有輸入欄的框自動聚焦是放進輸入欄，
+      // 用多行欄位，打完原因按 Enter 才不會直接取消預約（2026-12-22）。
+      expect(options).toMatchObject({ confirmButtonText: '取消預約', confirmButtonClass: 'el-button--danger', inputType: 'textarea', autofocus: true, closeOnClickModal: false })
       expect(String(message)).toContain('名額會釋出')
       expect(String(message)).not.toContain('還沒排場次')
       expect(String(message)).not.toContain('不會通知家長')
@@ -664,7 +665,7 @@ describe('2026-09-28 案件明細與補登對話框（B2）', () => {
       expect(missingText()).toBe('還不能送出：還沒填參觀場次；手機號碼格式不對')
       fill('0912345678', '0912345678')
       await nextTick()
-      wrapper.findAllComponents({ name: 'ElSelect' }).find(select => select.props('placeholder') === '選擇場次')!.vm.$emit('update:modelValue', 'slot-f')
+      wrapper.findAllComponents({ name: 'ElSelect' }).find(select => select.props('placeholder')?.startsWith('選擇場次'))!.vm.$emit('update:modelValue', 'slot-f')
       await nextTick()
       expect(missingText()).toBe('')
     })
@@ -711,7 +712,7 @@ describe('2026-09-28 案件明細與補登對話框（B2）', () => {
         slot({ id: 'started', slot_date: '2020-01-01', start_time: '10:00:00', end_time: '11:00:00' }),
         slot({ ...future }),
       ])
-      const select = wrapper.findAllComponents({ name: 'ElSelect' }).find((s) => s.props('placeholder') === '選擇場次')!
+      const select = wrapper.findAllComponents({ name: 'ElSelect' }).find((s) => s.props('placeholder')?.startsWith('選擇場次'))!
       const options = select.findAllComponents({ name: 'ElOption' }).map((o) => [o.props('value'), o.props('label')])
       expect(options).toEqual([['slot-f', '2099/10/01（週四）10:00–11:00，剩 2 組']])
       wrapper.unmount(); wrappers.length = 0; vi.restoreAllMocks(); document.body.innerHTML = ''

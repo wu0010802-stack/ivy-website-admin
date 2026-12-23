@@ -30,7 +30,7 @@ onMounted(editor.load)
 
 <template>
   <ContentEditor :editor="editor">
-    <template #lead>首頁第二屏的理念介紹。標題會用大字顯示，內文分段請用空一行。</template>
+    <template #lead>首頁第二屏的理念介紹，標題會用大字顯示。</template>
 
     <el-form v-readonly-values="editor.readOnly.value" label-position="top" :disabled="editor.readOnly.value" @submit.prevent>
       <el-form-item label="標題">
@@ -44,6 +44,7 @@ onMounted(editor.load)
       <el-form-item label="內文">
         <el-input v-model="editor.form.value.body_text" type="textarea" :autosize="{ minRows: 6, maxRows: 16 }" />
         <LengthHint :value="editor.form.value.body_text" rule="aboutBody" />
+        <span class="field-help">分段請空一行。</span>
       </el-form-item>
       <el-form-item label="照片">
         <MediaSlotField

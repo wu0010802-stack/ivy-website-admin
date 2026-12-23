@@ -102,7 +102,7 @@ async function setOwner(ownerId: string | null) {
     </dl>
     <el-button v-if="editable" type="primary" :plain="!primary" class="family-actions__record" @click="openContact">記錄聯絡</el-button>
     <div v-if="(editable && tracking) || moveOptions.length" class="family-actions__row">
-      <el-button v-if="editable && tracking" @click="openFollowUp">{{ visit.follow_up_at ? '改期／負責人' : '排下次聯絡' }}</el-button>
+      <el-button v-if="editable && tracking" @click="openFollowUp">{{ visit.follow_up_at ? '改下次聯絡／負責人' : '排下次聯絡' }}</el-button>
       <el-dropdown v-if="moveOptions.length" trigger="click" :persistent="false" popper-class="family-move-menu" @command="(to: Stage) => openTransition(to)">
         <el-button class="family-actions__move">移到…<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
         <template #dropdown>

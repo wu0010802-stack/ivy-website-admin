@@ -71,6 +71,14 @@ function parseBody(text: string): { payload: unknown; json: boolean } {
   }
 }
 
+// 部署或重啟時官網代理連不到後端，自己回的 502／504 也是 JSON（statusCode、message: 'fetch failed'）。那是給程式看的
+// 英文，不是後端寫給人看的：當成不是 JSON、不留內容，每一頁就會用自己的中文說法。
+function errorBody(payload: unknown, json: boolean): { detail: unknown; json: boolean } {
+  if (!payload || typeof payload !== 'object') return { detail: payload, json }
+  if ('detail' in payload) return { detail: payload.detail, json }
+  return 'statusCode' in payload ? { detail: {}, json: false } : { detail: payload, json }
+}
+
 async function request<T>(
   path: string,
   options: { method?: string; body?: unknown; mutating?: boolean; headers?: Record<string, string> } = {},
@@ -92,12 +100,9 @@ async function request<T>(
   const { payload, json } = parseBody(await response.text())
 
   if (!response.ok) {
-    const detail =
-      payload && typeof payload === 'object' && 'detail' in payload
-        ? (payload as { detail: unknown }).detail
-        : payload
-    handleAuthFailure(path, response.status, detail)
-    throw new ApiError(response.status, detail, json)
+    const error = errorBody(payload, json)
+    handleAuthFailure(path, response.status, error.detail)
+    throw new ApiError(response.status, error.detail, error.json)
   }
 
   return payload as T
@@ -117,12 +122,9 @@ async function upload<T>(path: string, method: string, formData: FormData): Prom
   const { payload, json } = parseBody(await response.text())
 
   if (!response.ok) {
-    const detail =
-      payload && typeof payload === 'object' && 'detail' in payload
-        ? (payload as { detail: unknown }).detail
-        : payload
-    handleAuthFailure(path, response.status, detail)
-    throw new ApiError(response.status, detail, json)
+    const error = errorBody(payload, json)
+    handleAuthFailure(path, response.status, error.detail)
+    throw new ApiError(response.status, error.detail, error.json)
   }
 
   return payload as T

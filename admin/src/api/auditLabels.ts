@@ -550,6 +550,15 @@ function otherDetail(key: string, value: unknown): string {
   return `${key}：${text.length > 120 ? `${text.slice(0, 120)}…` : text}`
 }
 
+// 改每週場次時，已經有家長、所以維持原樣的那幾天（slot_sync.kept_booked_dates，2026-12-22 起才記）。
+const KEPT_DATES_SHOWN = 12
+function keptDatesText(slotSync: unknown): string {
+  const dates = slotSync && typeof slotSync === 'object' ? (slotSync as Partial<SlotSyncResult>).kept_booked_dates : null
+  if (!Array.isArray(dates) || !dates.length) return ''
+  const days = dates.slice(0, KEPT_DATES_SHOWN).map(date => String(date).slice(5).replace('-', '/')).join('、')
+  return dates.length > KEPT_DATES_SHOWN ? `${days} 等 ${dates.length} 天` : days
+}
+
 export interface AuditDetails {
   /** 翻好的中文細節，一項一句。 */
   lines: string[]
@@ -589,6 +598,8 @@ export function auditMetadataDetails(metadata: Record<string, unknown> | null | 
   if (changes) lines.push(`修改：${changes}`)
   const slotSync = m.slot_sync && typeof m.slot_sync === 'object' ? slotSyncLines(m.slot_sync as Partial<SlotSyncResult>) : []
   if (slotSync.length) lines.push(`場次：${slotSync.join('、')}`)
+  const keptDates = keptDatesText(m.slot_sync)
+  if (keptDates) lines.push(`維持原樣的日期：${keptDates}`)
   return { lines, others }
 }
 
@@ -656,16 +667,27 @@ const AUDIT_SEARCH_TABLES: readonly Record<string, string>[] = [
 /** 和後端 audit_service.MAX_SEARCH_TERMS 一致。 */
 export const AUDIT_SEARCH_MAX_TERMS = 30
 
+// 園方的說法 → 紀錄裡的叫法：按鈕寫「沒來」「更改密碼」，紀錄寫的是「未到場」「變更自己的密碼」（2026-12-22）。
+const AUDIT_SEARCH_ALIASES: Readonly<Record<string, string>> = {
+  沒來: '未到場',
+  到了: '已到場',
+  改場次: '改期',
+  換場次: '改期',
+  首頁標語: '首頁大圖標語',
+  換密碼: '變更自己的密碼',
+  更改密碼: '變更自己的密碼',
+}
+
 /** 搜尋字 → 送給後端的詞（原字在第一個，最多 30 個）。空白回空陣列。 */
 export function auditSearchTerms(keyword: string): string[] {
   const word = keyword.trim().slice(0, 100)
   if (!word) return []
-  const needle = word.toLocaleLowerCase()
+  const needles = [word, AUDIT_SEARCH_ALIASES[word] ?? word].map(text => text.toLocaleLowerCase())
   const terms = [word]
   for (const table of AUDIT_SEARCH_TABLES) {
     for (const [code, label] of Object.entries(table)) {
       if (terms.length >= AUDIT_SEARCH_MAX_TERMS) return terms
-      if (label.toLocaleLowerCase().includes(needle) && !terms.includes(code)) terms.push(code)
+      if (needles.some(needle => label.toLocaleLowerCase().includes(needle)) && !terms.includes(code)) terms.push(code)
     }
   }
   return terms

@@ -337,7 +337,7 @@ describe('廣告名單', () => {
     await button(wrapper, '轉成參觀案件')!.trigger('click')
     await flushPromises()
     expect(document.body.querySelector<HTMLInputElement>('input[placeholder="例如：王媽媽"]')!.value).toBe('王媽媽')
-    wrapper.findAllComponents({ name: 'ElSelect' }).find((select) => select.props('placeholder') === '選擇場次')!.vm.$emit('update:modelValue', 'slot-1')
+    wrapper.findAllComponents({ name: 'ElSelect' }).find((select) => select.props('placeholder')?.startsWith('選擇場次'))!.vm.$emit('update:modelValue', 'slot-1')
     await flushPromises()
     get.mockClear()
     ;[...document.body.querySelectorAll('button')].find((b) => b.textContent?.trim() === '補登案件')!.click()

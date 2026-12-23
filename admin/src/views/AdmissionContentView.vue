@@ -5,9 +5,11 @@ import { Delete, Plus } from '@element-plus/icons-vue'
 import { useContentItem } from '../composables/useContentItem'
 import { useTitleFontCoverage } from '../composables/useTitleFontCoverage'
 import { moveKeepingFocus } from '../composables/moveKeepingFocus'
+import { removeKeepingFocus } from '../composables/removeKeepingFocus'
 import { revealListItem } from '../composables/newsContent'
 import type { AdmissionContentPayload, AdmissionPhasePayload, AdmissionRefundPayload, AdmissionStepPayload, AdmissionSubsidyPayload } from '../api/types'
 import ContentEditor from '../components/ContentEditor.vue'
+import RemoveItemButton from '../components/RemoveItemButton.vue'
 import { vReadonlyValues } from '../composables/readonlyValues'
 import { WEBSITE_ASSET_BASE } from '../config'
 
@@ -31,7 +33,7 @@ const missingGlyphs = useTitleFontCoverage()
 const form = editor.form
 const navSections = computed<EditorSection[]>(() => [
   { id: 'section-admission-steps', label: '入學流程', note: `${form.value.steps.length} 步`, fields: ['notice', 'intro', 'steps'] },
-  { id: 'section-admission-phases', label: '新生入園須知', note: `${form.value.phases.length} 個階段`, fields: ['phases', 'uniform_note', 'uniform_week', 'pickup_notes', 'registration_notes'] },
+  { id: 'section-admission-phases', label: '新生入園須知', note: `${form.value.phases.length} 段`, fields: ['phases', 'uniform_note', 'uniform_week', 'pickup_notes', 'registration_notes'] },
   { id: 'section-admission-fees', label: '收退費辦法', fields: ['fee_intro', 'subsidies', 'allowance_title', 'allowance_note', 'allowance', 'refunds'] },
 ])
 // 草稿預覽讀的是最新「已儲存」的版本，未儲存的修改看不到。
@@ -58,6 +60,19 @@ const refundsList = useTemplateRef<HTMLElement>('refundsList')
 
 function move<T>(list: T[], index: number, delta: number, root: HTMLElement | null) {
   void moveKeepingFocus(list, index, delta, root)
+}
+
+function removeRow<T>(list: T[], index: number, root: HTMLElement | null) {
+  void removeKeepingFocus(list, index, root)
+}
+
+// 有打過字才問；補助的單位是新增時就帶入的，不算。
+function hasText(...values: string[]): boolean {
+  return values.some((value) => value.trim())
+}
+
+function refundFilled(refund: AdmissionRefundPayload): boolean {
+  return hasText(refund.title, refund.note, ...refund.groups.flatMap((group) => [group.label, ...group.lines]))
 }
 
 // 新增的一項加在清單最後（新增鈕也在清單下方），加完捲過去並聚焦第一個欄位。
@@ -88,9 +103,10 @@ onMounted(editor.load)
 <template>
   <ContentEditor :editor="editor" :sections="navSections">
     <template #lead>
-      官網「入學資訊」頁（/admission）的內容：入學流程、新生入園須知、補助與退費規定。
+      官網 <code>/admission</code> 入學資訊頁的文字。<strong>金額與規定請先向各校確認再發布。</strong>
+    </template>
+    <template #lead-more>
       各區大標與「分班對照」的計算規則固定在官網上，這裡不用填。
-      <strong>金額與規定請先向各校確認再發布。</strong>
       儲存草稿後可以先<a :href="draftPreviewUrl" target="_blank" rel="noopener">開草稿預覽 ↗</a>看效果（只有登入的管理者看得到）。
     </template>
 
@@ -114,7 +130,7 @@ onMounted(editor.load)
           <span class="list-actions">
             <el-button text size="small" :disabled="index === 0" :data-move-row="index" data-move-dir="-1" :aria-label="`上移「${step.title || `第 ${index + 1} 步`}」`" @click="move(form.steps, index, -1, stepsList)">上移</el-button>
             <el-button text size="small" :disabled="index === form.steps.length - 1" :data-move-row="index" data-move-dir="1" :aria-label="`下移「${step.title || `第 ${index + 1} 步`}」`" @click="move(form.steps, index, 1, stepsList)">下移</el-button>
-            <el-button text size="small" type="danger" :icon="Delete" :disabled="form.steps.length <= 1" @click="remove(form.steps, index)">移除</el-button>
+            <RemoveItemButton :name="step.title || `第 ${index + 1} 步`" note="時間點和說明要重新填。" :filled="hasText(step.when, step.title, step.text)" :disabled="form.steps.length <= 1" @remove="removeRow(form.steps, index, stepsList)" />
           </span>
         </div>
         <div class="field-row">
@@ -147,7 +163,7 @@ onMounted(editor.load)
           <span class="list-actions">
             <el-button text size="small" :disabled="index === 0" :data-move-row="index" data-move-dir="-1" :aria-label="`上移「${phase.title || `第 ${index + 1} 個階段`}」`" @click="move(form.phases, index, -1, phasesList)">上移</el-button>
             <el-button text size="small" :disabled="index === form.phases.length - 1" :data-move-row="index" data-move-dir="1" :aria-label="`下移「${phase.title || `第 ${index + 1} 個階段`}」`" @click="move(form.phases, index, 1, phasesList)">下移</el-button>
-            <el-button text size="small" type="danger" :icon="Delete" @click="remove(form.phases, index)">移除</el-button>
+            <RemoveItemButton :name="phase.title || `第 ${index + 1} 個階段`" note="必備品和提醒要重新填。" :filled="hasText(phase.tag, phase.title, ...phase.items, ...phase.tips)" @remove="removeRow(form.phases, index, phasesList)" />
           </span>
         </div>
         <div class="field-row">
@@ -210,7 +226,7 @@ onMounted(editor.load)
           <span class="list-actions">
             <el-button text size="small" :disabled="index === 0" :data-move-row="index" data-move-dir="-1" :aria-label="`上移「${s.who || `第 ${index + 1} 項補助`}」`" @click="move(form.subsidies, index, -1, subsidiesList)">上移</el-button>
             <el-button text size="small" :disabled="index === form.subsidies.length - 1" :data-move-row="index" data-move-dir="1" :aria-label="`下移「${s.who || `第 ${index + 1} 項補助`}」`" @click="move(form.subsidies, index, 1, subsidiesList)">下移</el-button>
-            <el-button text size="small" type="danger" :icon="Delete" @click="remove(form.subsidies, index)">移除</el-button>
+            <RemoveItemButton :name="s.who || `第 ${index + 1} 項補助`" note="金額和條件要重新填。" :filled="hasText(s.who, s.amount, s.by)" @remove="removeRow(form.subsidies, index, subsidiesList)" />
           </span>
         </div>
         <div class="field-row">
@@ -246,7 +262,7 @@ onMounted(editor.load)
           <span class="list-actions">
             <el-button text size="small" :disabled="index === 0" :data-move-row="index" data-move-dir="-1" :aria-label="`上移「${refund.title || `第 ${index + 1} 種情況`}」`" @click="move(form.refunds, index, -1, refundsList)">上移</el-button>
             <el-button text size="small" :disabled="index === form.refunds.length - 1" :data-move-row="index" data-move-dir="1" :aria-label="`下移「${refund.title || `第 ${index + 1} 種情況`}」`" @click="move(form.refunds, index, 1, refundsList)">下移</el-button>
-            <el-button text size="small" type="danger" :icon="Delete" @click="remove(form.refunds, index)">移除</el-button>
+            <RemoveItemButton :name="refund.title || `第 ${index + 1} 種情況`" note="各項規定要重新填。" :filled="refundFilled(refund)" @remove="removeRow(form.refunds, index, refundsList)" />
           </span>
         </div>
         <el-form-item label="情況（官網上可點開的那一列）">

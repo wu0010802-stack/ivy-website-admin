@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive } from 'vue'
 import type { Roster, RosterStudent } from '../../../api/roster'
-import { GRADE_ORDER, markOf, pendingStudents, rocDate } from '../../../admissions/roster'
+import { GRADE_ORDER, markOf, noticeText, pendingStudents, rocDate } from '../../../admissions/roster'
 
 // 預繳名單（2026-11-15，規格 §8.2）：三組（Y 上、Y 下、Y+1 上）× 四個年級，另有「已離園、已退預繳」清單。
 // 缺入學學期的預繳生另列一組，不會憑空消失。點姓名開同一個選單。
@@ -76,6 +76,7 @@ function restore(student: RosterStudent) {
                 <span v-if="group.showClass && student.is_underage" class="roster-tag is-underage">不足齡</span>
                 <span v-if="group.showClass" class="roster-tag">{{ classCode(student) }}</span>
                 <span class="roster-stu__since">{{ dateOf(student) }}</span>
+                <span v-if="noticeText(student)" class="roster-stu__notice"><span class="roster-label">{{ noticeText(student) }}</span></span>
               </button>
             </li>
             <li v-if="!col.list.length" class="roster-dep__empty">—</li>
@@ -104,6 +105,7 @@ function restore(student: RosterStudent) {
   </div>
 </template>
 
+<style src="./rosterLabel.css"></style>
 <style scoped>
 .roster-deps__bar {
   display: flex;
@@ -179,7 +181,8 @@ function restore(student: RosterStudent) {
 
 .roster-stu {
   display: flex;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 0 6px;
   align-items: center;
   width: 100%;
   min-height: 30px;
@@ -215,6 +218,12 @@ function restore(student: RosterStudent) {
 .roster-stu__since {
   color: var(--ink-3);
   font-size: var(--text-xs);
+}
+
+/* 換到姓名下一行，不擠掉姓名；左邊讓過序號。 */
+.roster-stu__notice {
+  flex: 0 0 100%;
+  padding: 0 0 4px 22px;
 }
 
 .roster-tag {

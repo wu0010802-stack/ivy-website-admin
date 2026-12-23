@@ -20,7 +20,8 @@ const props = defineProps<{
   // 參觀預約、預約全程、招生潛力不分入學學年學期。值保留，切回用得到的分頁還在。
   hideCampus?: boolean
   hideTerm?: boolean
-  // 放在招生統計黏住的導覽列裡：欄名不佔一行（下拉本身有 aria-label），整列只有一個控制項的高度。
+  // 和分頁同一列（招生統計黏住的導覽列、招生入學的寬畫面）：欄名不佔一行（下拉本身有 aria-label），
+  // 整列只有一個控制項的高度。學年自己寫「入學 115 學年」，沒有欄名也不會看成參觀的年份。
   compact?: boolean
 }>()
 const emit = defineEmits<{
@@ -79,9 +80,10 @@ const filterSummary = computed(() => {
         clearable
         placeholder="不限學年"
         aria-label="入學學年"
+        class="admissions__year"
         @update:model-value="emit('update:schoolYear', $event ?? null)"
       >
-        <el-option v-for="year in yearOptions" :key="year" :label="`${year} 學年`" :value="year" />
+        <el-option v-for="year in yearOptions" :key="year" :label="compact ? `入學 ${year} 學年` : `${year} 學年`" :value="year" />
       </el-select>
     </div>
     <div v-if="showTerm && !hideSemester" class="filter-field">
@@ -115,6 +117,10 @@ const filterSummary = computed(() => {
 
 .admissions__filters--compact .el-select {
   width: 124px;
+}
+
+.admissions__filters--compact .admissions__year {
+  width: 148px;
 }
 
 .admissions__summary {

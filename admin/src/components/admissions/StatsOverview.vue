@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { rocMonth, taipeiToday } from '../../admissions/academic'
+import { rocMonth, taipeiToday, termLabel } from '../../admissions/academic'
+import { SEMESTER_LABELS } from '../../admissions/constants'
 import MonthlyTrendChart from './MonthlyTrendChart.vue'
 import StatsDimensionTable from './StatsDimensionTable.vue'
 import AnalyticsExplainer from '../analytics/AnalyticsExplainer.vue'
@@ -19,7 +20,14 @@ import {
 // （MonthlyTrendChart，放在「本範圍合計」前面，月度明細表與年度統計照舊在後）；「本範圍合計」分主次（六個常看的在上，其餘口徑收合）；
 // 警示依嚴重度排（高在前）。
 const props = defineProps<{ stats: AdmissionsStats; csvName?: (title: string) => string }>()
-const emit = defineEmits<{ navigate: [target: { tab: StatsTarget; filter: Record<string, string | number> }] }>()
+const emit = defineEmits<{ navigate: [target: { tab: StatsTarget; filter: Record<string, string | number> }]; 'clear-term': [] }>()
+
+// 頁首的入學學年會讓「本月」只剩那一年才入學的訪視，數字和不限學年時差很多，漲跌方向也可能相反：口徑先說這一句（2026-12-22）。
+const termScope = computed(() => {
+  const { school_year: year, semester } = props.stats.filters
+  if (year) return `只算入學 ${termLabel(year, semester)}的訪視。`
+  return semester ? `只算${SEMESTER_LABELS[semester as 1 | 2]}入學的訪視。` : ''
+})
 
 type Snapshot = AdmissionsStats['decision_summary']['current_month']
 type Target = { target_tab: StatsTarget; target_filter: Record<string, string | number> }
@@ -142,7 +150,7 @@ const yearlyRows = computed(() => props.stats.by_year.map((row) => ({ ...row, la
           <p class="decision__foot">預繳 {{ card.snapshot.deposit }} · 註冊 {{ card.snapshot.enrolled }}</p>
         </article>
       </div>
-      <p class="hint decision__basis">本月依參觀月份；近 30／90 天依建檔時間；年度累計是參考月份所在民國年，從 1 月累計到該月。</p>
+      <p class="hint decision__basis"><template v-if="termScope"><strong>{{ termScope }}</strong><button type="button" class="decision__all" @click="emit('clear-term')">看所有學年</button></template>本月依參觀月份；近 30／90 天依建檔時間；年度累計是參考月份所在民國年，從 1 月累計到該月。</p>
     </section>
 
     <div class="overview__pair">
@@ -301,7 +309,7 @@ const yearlyRows = computed(() => props.stats.by_year.map((row) => ({ ...row, la
       row-key="year"
       empty-text="此區間尚無資料"
       :export-filename="csvName?.('年度統計')"
-      caption="依參觀月份的民國年加總，不是入學學年。"
+      :caption="`${termScope}依參觀月份的民國年加總，不是入學學年。`"
     />
     <p class="hint">
       口徑：有效預繳＝預繳且沒有轉其他學期；排除轉期→註冊率＝註冊 ÷ 有效預繳；預繳未註冊＝已預繳、還沒註冊、也沒轉其他學期。分母是 0 的比率寫「—」。
@@ -374,6 +382,23 @@ const yearlyRows = computed(() => props.stats.by_year.map((row) => ({ ...row, la
 
 .decision__basis {
   margin: 12px 0 0;
+}
+
+.decision__basis strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.decision__all {
+  margin: 0 12px 0 4px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--admin-accent-hover);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
 }
 
 .decision__cards {
@@ -689,6 +714,12 @@ const yearlyRows = computed(() => props.stats.by_year.map((row) => ({ ...row, la
 
   .overview__pair {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 720px), (pointer: coarse) {
+  .decision__all {
+    min-height: var(--control-h);
   }
 }
 </style>

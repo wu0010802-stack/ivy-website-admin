@@ -490,4 +490,13 @@ describe('右側官網預覽欄', () => {
     expect(editorSource).toMatch(/\.editor \{[^}]*--editor-actions-h: calc\(var\(--control-h\) \+ 49px\);/)
     expect(editorSource).toMatch(/\.editor__actions \{[^}]*margin-top: 16px;[^}]*padding: 16px 0 max\(16px, env\(safe-area-inset-bottom\)\);/)
   })
+
+  it('矮的筆電（高 760 以下）狀態卡與動作列收成 8px 留白，估算高度跟著變', () => {
+    const start = editorSource.indexOf('@media (min-width: 1280px) and (max-height: 760px) {')
+    expect(start).toBeGreaterThan(editorSource.indexOf('.editor__actions {'))
+    const short = editorSource.slice(start, editorSource.indexOf('\n}', start))
+    expect(short).toContain('.editor { --editor-actions-h: calc(var(--control-h) + 33px); }')
+    expect(short).toMatch(/\.editor__status \{[^}]*padding-block: 8px;/)
+    expect(short).toMatch(/\.editor__actions \{[^}]*padding: 8px 0 max\(8px, env\(safe-area-inset-bottom\)\);/)
+  })
 })

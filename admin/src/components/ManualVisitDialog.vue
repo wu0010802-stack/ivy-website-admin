@@ -3,12 +3,18 @@ import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { notifyWarning } from '../composables/notify'
 import { api, ApiError } from '../api/client'
+import { apiErrorCode, apiErrorMessage } from '../api/errors'
 import type { MetaLeadOut, VisitRequestDetailOut, VisitRequestManualCreate, VisitSlotOut } from '../api/types'
-import { MANUAL_VISIT_SOURCES, PARTY_SIZE_OPTIONS, VISIT_SOURCE_LABELS, expectedStartStaffOptions, formatSlotWhen, slotStarted } from '../api/labels'
+import { MANUAL_VISIT_SOURCES, PARTY_SIZE_OPTIONS, VISIT_SOURCE_LABELS, campusLabel, expectedStartStaffOptions, formatSlotWhen, slotStarted } from '../api/labels'
+import { rocDate } from '../admissions/academic'
+import { BIRTHDAY_PLACEHOLDER, birthdayDisabled, birthdayStart } from '../utils/birthday'
 import { questionLabel } from '../utils/metaLeads'
-import { groupSlotsByDay, slotChoiceTime } from '../utils/sessions'
 import { staffSlotsRange, taipeiDay } from '../utils/visitSchedule'
 import CampusSelect from './CampusSelect.vue'
+import DateInput from './DateInput.vue'
+import SlotSelect from './visit/SlotSelect.vue'
+import { focusField } from '../composables/focusField'
+import { usePhoneBookings } from '../composables/usePhoneBookings'
 import { useRequestSequence } from '../composables/useRequestSequence'
 
 // 人工補登：家長打電話、傳 LINE、直接到園或從外部網站來的參觀需求。
@@ -16,6 +22,8 @@ import { useRequestSequence } from '../composables/useRequestSequence'
 const props = defineProps<{
   campusKeys: readonly string[]
   defaultCampus?: string
+  /** 從月曆某一場補登：場次讀回來就選好這一場（這時已經額滿或停止申請，就照常自己選） */
+  defaultSlotId?: string
   /** 結案後重新預約：帶入舊案資料，新案會關聯舊案（跨校需總管理者） */
   relatedFrom?: VisitRequestDetailOut | null
   /** 從「廣告名單」轉成案件：帶入名單資料，送出時一起帶 meta_lead_id，校區鎖在名單所屬那一校 */
@@ -26,9 +34,12 @@ const emit = defineEmits<{ created: [request: VisitRequestDetailOut] }>()
 
 type ManualSource = VisitRequestManualCreate['source']
 
+// 負責兩校以上、又還沒選定哪一校時留空（2026-12-22）：先帶第一校的話，沒注意就會把家長排進別校。
+const multiCampus = computed(() => props.campusKeys.length > 1)
+
 function blank() {
   return {
-    campus_key: props.defaultCampus || props.campusKeys[0] || '',
+    campus_key: props.defaultCampus || (multiCampus.value ? '' : props.campusKeys[0] ?? ''),
     source: 'phone' as ManualSource,
     parent_name: '',
     phone: '',
@@ -53,6 +64,8 @@ const slotsError = ref(false)
 // （選了會把家長排進別校的場次）。換校當下先清空，讀到之前選單沒有舊校的場次可選。
 // 要宣告在 open 的 immediate watch 之前：對話框載入時已是打開的，watch 當下就會呼叫 loadSlots。
 const slotRequests = useRequestSequence()
+// 從月曆帶進來、還沒套用的那一場：只在打開後第一次讀到場次時選一次，之後選哪一場都由人決定。
+let presetSlot = ''
 // 該校有沒有設定寄信（預約設定 parent_email_enabled）；null＝讀不到（例如沒有權限）或還在讀。
 const emailEnabled = ref<boolean | null>(null)
 const submitting = ref(false)
@@ -109,6 +122,7 @@ watch(open, (value) => {
   initial.value = JSON.stringify(form)
   error.value = null
   idempotencyKey = newKey()
+  presetSlot = props.defaultSlotId ?? ''
   void loadSlots()
   void loadEmailEnabled()
 }, { immediate: true })
@@ -145,6 +159,8 @@ const chosenSlot = computed(() => openSlots.value.find((s) => s.id === form.slot
 // 預計入學時間的選項依台北今天算；重新預約帶入的舊值不在範圍內也列出來，不會被悄悄換掉。
 const startOptions = computed(() => expectedStartStaffOptions(taipeiDay(Date.now()), form.expected_start))
 const slotOptionLabel = (slot: VisitSlotOut) => `${formatSlotWhen(slot)}，剩 ${slot.capacity - slot.booked_count} 組`
+// 負責兩校以上時，選好的場次與完成的訊息都帶校名。
+const campusNote = computed(() => (multiCampus.value && form.campus_key ? `（${campusLabel(form.campus_key)}校）` : ''))
 
 // 內容一改就換 key：改過的表單是新的一次送出，不能被當成重播而撞 409。
 watch(form, () => { if (!submitting.value) idempotencyKey = newKey() }, { deep: true })
@@ -152,13 +168,24 @@ watch(form, () => { if (!submitting.value) idempotencyKey = newKey() }, { deep: 
 async function loadSlots() {
   const request = slotRequests.begin()
   slots.value = []
-  if (!form.campus_key) return
-  slotsLoading.value = true
+  // 還沒選校區就沒有東西要讀；前一次打開時讀到一半的那次不會再回來收尾，這裡要一起放掉。
+  slotsLoading.value = Boolean(form.campus_key)
   slotsError.value = false
+  if (!form.campus_key) return
   try {
     const params = new URLSearchParams({ campus_key: form.campus_key, ...staffSlotsRange() })
     const loaded = await api.get<VisitSlotOut[]>(`/admin/slots?${params}`)
-    if (slotRequests.isCurrent(request)) slots.value = loaded
+    if (!slotRequests.isCurrent(request)) return
+    slots.value = loaded
+    // 剛才選的那一場已經額滿或停了（送出被擋下後重讀）：清掉重選，不然再按一次還是同樣的錯誤。
+    if (form.slot_id && !openSlots.value.some((s) => s.id === form.slot_id)) form.slot_id = ''
+    if (presetSlot && !form.slot_id && openSlots.value.some((s) => s.id === presetSlot)) {
+      // 帶進來的不算使用者改過：關掉時不必再問要不要放棄。
+      const untouched = !dirty.value
+      form.slot_id = presetSlot
+      if (untouched) initial.value = JSON.stringify(form)
+    }
+    presetSlot = ''
   } catch {
     if (!slotRequests.isCurrent(request)) return
     slots.value = []
@@ -172,6 +199,10 @@ async function loadSlots() {
 const openSlots = computed(() => slots.value.filter((s) => !s.closed && s.booked_count < s.capacity && !slotStarted(s)))
 const phoneDigits = computed(() => form.phone.replace(/[\s\-－]/g, ''))
 const phoneValid = computed(() => /^09\d{8}$/.test(phoneDigits.value))
+// 同一支手機已經有預約：先寫出來；選到同一場時送出前再問一次，不擋。
+const phoneBookings = usePhoneBookings(computed(() => (open.value && phoneValid.value ? phoneDigits.value : '')))
+const bookedWho = (booking: VisitRequestDetailOut) => [multiCampus.value ? `${campusLabel(booking.campus_key)}校` : '', booking.parent_name].filter(Boolean).join('・')
+const bookedSameSlot = computed(() => phoneBookings.value.find((booking) => booking.slot_id === form.slot_id))
 const canSubmit = computed(
   () => Boolean(form.campus_key && form.parent_name.trim() && phoneValid.value && form.slot_id),
 )
@@ -216,29 +247,38 @@ async function beforeClose(done: () => void) {
 function requestClose() {
   void beforeClose(() => { open.value = false })
 }
-
-function disableFuture(date: Date): boolean {
-  return date.getTime() > Date.now()
+// 去看已經有的那筆預約：這張表單就不填了，有打字照樣先問。
+function leaveFor(navigate: () => unknown) {
+  void beforeClose(() => {
+    open.value = false
+    void navigate()
+  })
 }
 
-function messageOf(err: unknown): string {
-  if (err instanceof ApiError) {
-    const d = err.detail
-    // 代理回的 HTML／英文原文（err.json 為 false）不直接顯示。
-    if (typeof d === 'string' && d && err.json) return d
-    if (Array.isArray(d)) {
-      const msgs = d
-        .map((e) => (e && typeof e === 'object' && 'msg' in e ? String((e as { msg: unknown }).msg) : ''))
-        .filter(Boolean)
-        .map((m) => m.replace(/^Value error,\s*/, ''))
-      if (msgs.length) return msgs.join('；')
-    }
-    if (d && typeof d === 'object' && 'message' in d) return String((d as { message: unknown }).message)
-    const code = d && typeof d === 'object' && 'code' in d ? String((d as { code: unknown }).code) : ''
-    if (code === 'META_LEAD_STATUS') return '這筆廣告名單已經轉成案件了，請重新整理廣告名單'
-    if (code === 'META_LEAD_CAMPUS') return '這筆廣告名單不是這一校的，請在名單所屬的校區補登'
+// 打開後游標停在第一個還沒填的必填欄位；重新預約、廣告名單已經帶入家長資料，就停在場次。
+const parentInput = ref<{ focus: () => void } | null>(null)
+const slotSelect = ref<{ focus: () => void } | null>(null)
+const campusField = ref<HTMLElement | null>(null)
+function focusFirst() {
+  if (!form.campus_key) focusField(campusField.value?.querySelector('input'))
+  else focusField(form.parent_name ? slotSelect.value : parentInput.value)
+}
+
+const META_LEAD_ERRORS: Record<string, string> = {
+  META_LEAD_STATUS: '這筆廣告名單已經轉成案件了，請重新整理廣告名單',
+  META_LEAD_CAMPUS: '這筆廣告名單不是這一校的，請在名單所屬的校區補登',
+}
+
+// 同一支手機、同一場已經有一筆：多半是重複補登，但也可能是另一個孩子，問過再送。
+async function confirmSameSlot(booking: VisitRequestDetailOut): Promise<boolean> {
+  try {
+    await ElMessageBox.confirm(`${booking.parent_name}已經用這支手機約了這一場。再補登一筆會多佔一組名額。`, '還要再補登一筆？', {
+      confirmButtonText: '仍要補登', cancelButtonText: '先不要', type: 'warning', closeOnClickModal: false,
+    })
+    return true
+  } catch {
+    return false
   }
-  return '補登失敗，請稍後再試'
 }
 
 async function submit() {
@@ -246,7 +286,8 @@ async function submit() {
     notifyWarning('請選擇參觀場次')
     return
   }
-  if (!canSubmit.value) return
+  if (!canSubmit.value || submitting.value) return
+  if (bookedSameSlot.value && !(await confirmSameSlot(bookedSameSlot.value))) return
   submitting.value = true
   error.value = null
   const body: VisitRequestManualCreate = {
@@ -273,11 +314,11 @@ async function submit() {
     const created = await api.post<VisitRequestDetailOut>('/admin/visit-requests', body, {
       headers: { 'Idempotency-Key': idempotencyKey },
     })
-    ElMessage.success(`已補登，參觀時間 ${formatSlotWhen(created.slot)}`)
+    ElMessage.success(`已補登，參觀時間 ${formatSlotWhen(created.slot)}${campusNote.value}`)
     open.value = false
     emit('created', created)
   } catch (err) {
-    error.value = messageOf(err)
+    error.value = apiErrorMessage(err, META_LEAD_ERRORS[apiErrorCode(err) ?? ''] ?? '補登失敗，請稍後再試')
     if (err instanceof ApiError && err.status === 409) void loadSlots()
   } finally {
     submitting.value = false
@@ -286,10 +327,10 @@ async function submit() {
 </script>
 
 <template>
-  <!-- 內容區自己捲動、底部（送出列）固定在對話框下緣，欄位再多也不用捲到最底才找得到。 -->
+  <!-- dialog-fit（style.css）：內容區自己捲動、送出列固定在對話框下緣，欄位再多也不用捲到最底才找得到。 -->
   <el-dialog
     v-model="open"
-    class="manual-dialog"
+    class="manual-dialog dialog-fit"
     :title="relatedFrom ? '重新預約（另建新案）' : metaLead ? '廣告名單轉成參觀案件' : '補登參觀案件'"
     width="min(560px, calc(100vw - 32px))"
     top="5vh"
@@ -298,14 +339,16 @@ async function submit() {
     :close-on-press-escape="!submitting"
     :show-close="!submitting"
     :before-close="beforeClose"
+    destroy-on-close
+    @opened="focusFirst"
   >
     <p class="hint manual__lead">{{ relatedFrom ? '舊案保持結案，新案會記下是從哪一筆重新預約。換到別校需要總管理者。' : metaLead ? '已帶入家長在 Meta 表單填的資料，選好參觀場次就能建立案件。建立後這筆名單會移到「已轉案件」，個資改在案件裡看。' : '家長打電話、傳 LINE 或直接到園詢問時，在這裡登錄，之後就跟官網送來的案件一起追蹤。' }}</p>
 
     <el-alert v-if="error" type="error" :closable="false" show-icon :title="error" class="manual__alert" />
 
     <el-form label-position="top" :disabled="submitting" @submit.prevent="submit">
-      <el-form-item label="校區" required>
-        <CampusSelect v-model="form.campus_key" :keys="campusChoices" />
+      <el-form-item v-if="multiCampus" label="校區" required>
+        <div ref="campusField" class="manual__campus"><CampusSelect v-model="form.campus_key" :keys="campusChoices" /></div>
       </el-form-item>
       <el-form-item label="家長從哪裡聯絡" required>
         <el-radio-group v-model="form.source" class="manual__sources">
@@ -315,25 +358,31 @@ async function submit() {
 
       <div class="manual__row">
         <el-form-item label="家長稱呼" required>
-          <el-input v-model="form.parent_name" maxlength="64" placeholder="例如：王媽媽" />
+          <el-input ref="parentInput" v-model="form.parent_name" maxlength="64" placeholder="例如：王媽媽" />
         </el-form-item>
         <el-form-item label="手機" required :error="form.phone && !phoneValid ? '請輸入 09 開頭的 10 碼手機' : ''">
           <el-input v-model="form.phone" inputmode="tel" placeholder="0912345678" />
         </el-form-item>
+        <!-- 報讀區一直留在頁面上，提示出現時才會念出來。 -->
+        <div class="manual__booked" role="status">
+          <el-alert v-for="booking in phoneBookings" :key="booking.id" type="warning" show-icon :closable="false">
+            <template #title>
+              這支手機已經預約 {{ formatSlotWhen(booking.slot) }}（{{ bookedWho(booking) }}）
+              <router-link v-slot="{ href, navigate }" custom :to="`/visit-requests/${booking.id}`"><a :href="href" @click.exact.prevent="leaveFor(navigate)">看這筆預約</a></router-link>
+            </template>
+          </el-alert>
+        </div>
       </div>
 
       <!-- 當場談好時間是送出前最重要的決定，排在必填欄位後面，選填的孩子資料再往下。 -->
       <el-form-item label="參觀場次" required>
-        <el-select v-model="form.slot_id" :loading="slotsLoading" placeholder="選擇場次" filterable style="width: 100%">
-          <el-option-group v-for="group in groupSlotsByDay(openSlots)" :key="group.day" :label="group.label">
-            <el-option v-for="slot in group.slots" :key="slot.id" :value="slot.id" :label="slotOptionLabel(slot)">{{ slotChoiceTime(slot) }}</el-option>
-          </el-option-group>
-        </el-select>
-        <span v-if="slotsError" class="field-help">
+        <SlotSelect ref="slotSelect" v-model="form.slot_id" :slots="openSlots" :all="slots" :loading="slotsLoading" :disabled="!form.campus_key" placeholder="選擇場次" label="參觀場次" />
+        <span v-if="!form.campus_key" class="field-help">先選校區，再選那一校的場次。</span>
+        <span v-else-if="slotsError" class="field-help">
           讀不到這個校區的場次。<el-button link type="primary" @click="loadSlots">重新讀取</el-button>
         </span>
         <span v-else-if="!slotsLoading && openSlots.length === 0" class="field-help">開放預約的期間內沒有可以排入的場次，請先到「參觀場次」開放場次。</span>
-        <span v-else-if="chosenSlot" class="field-help">已選：{{ slotOptionLabel(chosenSlot) }}。送出後案件直接成為「預約正常」。</span>
+        <span v-else-if="chosenSlot" class="field-help">已選：{{ slotOptionLabel(chosenSlot) }}{{ campusNote }}。送出後案件直接成為「預約正常」。</span>
         <span v-else class="field-help">送出後案件直接成為「預約正常」。</span>
       </el-form-item>
 
@@ -342,7 +391,8 @@ async function submit() {
           <el-input v-model="form.child_name" maxlength="64" />
         </el-form-item>
         <el-form-item label="孩子生日">
-          <el-date-picker v-model="form.child_birthdate" type="date" value-format="YYYY-MM-DD" :disabled-date="disableFuture" style="width: 100%" />
+          <DateInput v-model="form.child_birthdate" :disabled-date="birthdayDisabled" :default-value="birthdayStart()" :placeholder="BIRTHDAY_PLACEHOLDER" />
+          <span v-if="form.child_birthdate" class="field-help num">民國：{{ rocDate(form.child_birthdate) }}</span>
         </el-form-item>
       </div>
 
@@ -394,6 +444,10 @@ async function submit() {
 .manual__alert { margin-bottom: 16px; }
 .manual__row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
 .manual__last { margin-bottom: 0; }
+.manual__campus { width: 100%; }
+/* 接在手機欄下面，整列寬：一行就寫得完哪一天、哪一位。 */
+.manual__booked { grid-column: 1 / -1; display: grid; gap: 8px; }
+.manual__booked:not(:empty) { margin: -8px 0 20px; }
 .manual__footer { display: grid; gap: 10px; width: 100%; text-align: left; }
 .manual__submit { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; }
 .manual__missing { flex: 1 1 200px; margin: 0; color: var(--ink-3); font-size: var(--text-sm); line-height: 1.5; text-wrap: pretty; }
@@ -412,35 +466,5 @@ async function submit() {
 }
 @media (max-width: 720px) {
   .manual__missing { font-size: var(--text-base); }
-}
-</style>
-
-<style>
-/* 對話框本體是 Element Plus 產生、掛在 body 下，scoped 樣式碰不到，用自己的 class 限定。 */
-.manual-dialog.el-dialog {
-  display: flex;
-  flex-direction: column;
-  max-height: calc(100svh - 10vh);
-  margin-bottom: 5vh;
-}
-
-.manual-dialog .el-dialog__body {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.manual-dialog .el-dialog__footer {
-  flex: none;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
-}
-
-@media (max-width: 720px) {
-  .manual-dialog.el-dialog {
-    max-height: calc(100svh - 12svh);
-    margin-bottom: 4svh;
-  }
 }
 </style>

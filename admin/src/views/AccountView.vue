@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { focusField } from '../composables/focusField'
 import { notifyError } from '../composables/notify'
 import PageHeader from '../components/PageHeader.vue'
 import ChangePasswordDialog from '../components/ChangePasswordDialog.vue'
@@ -79,14 +80,12 @@ const reauth = reactive({
 })
 const reauthInput = ref<{ focus: () => void } | null>(null)
 
-async function openReauth(action: ReauthAction, message: string) {
+function openReauth(action: ReauthAction, message: string) {
   reauth.action = action
   reauth.message = message
   reauth.password = ''
   reauth.error = ''
   reauth.open = true
-  await nextTick()
-  reauthInput.value?.focus()
 }
 
 function closeReauth() {
@@ -101,7 +100,7 @@ function handleReauthError(action: ReauthAction, err: unknown, withPassword: boo
   if (message) {
     // 已經帶了密碼還是 403：密碼不對，留在對話框讓本人重打。
     if (withPassword && reauth.open) reauth.error = message
-    else void openReauth(action, message)
+    else openReauth(action, message)
     return true
   }
   if (err instanceof ApiError && err.status === 429) {
@@ -487,6 +486,7 @@ async function unlink(body?: ReauthBody) {
       :show-close="!reauth.submitting"
       :close-on-click-modal="!reauth.submitting"
       :close-on-press-escape="!reauth.submitting"
+      @opened="focusField(reauthInput)"
       @closed="closeReauth"
     >
       <form class="account__reauth" data-test="reauth-form" @submit.prevent="submitReauth">

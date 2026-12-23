@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { useRouter, type RouteLocationRaw } from 'vue-router'
 import type { VisitRequestDetailOut } from '../../api/types'
-import { VISIT_EXCLUDE_REASON_LABELS, campusLabel, contactTimeLabel, formatShortDateTime, formatTime, visitDisplay, visitSourceLabel } from '../../api/labels'
+import { VISIT_EXCLUDE_REASON_LABELS, campusLabel, contactTimeLabel, formatShortDateTime, formatTime, manualSourceLabel, visitDisplay } from '../../api/labels'
 import { attendanceDue, type AttendanceKind } from '../../composables/visitAttendance'
 import { followUpDue, shortDay, taipeiDay, VISIT_PHASE_LABELS, visitPhase } from '../../utils/visitSchedule'
 
@@ -33,8 +33,9 @@ const router = useRouter()
 const phase = computed(() => visitPhase(props.row, props.now))
 const stateLabel = computed(() => (phase.value === 'cancelled' ? visitDisplay(props.row).sub || '已取消' : VISIT_PHASE_LABELS[phase.value]))
 const showAttendance = computed(() => props.canHandle && attendanceDue(props.row, props.now))
-const showFill = computed(() => props.canFillAdmissions && props.row.status === 'completed')
-const manualSource = computed(() => (props.row.source && props.row.source !== 'web' ? `${visitSourceLabel(props.row.source)}補登` : ''))
+// 填過的不再提醒（2026-12-22）：不然已到場的每一列都掛著同一顆鈕，分不出誰的還沒填。null＝還沒有招生訪視，點了會帶去建立。
+const showFill = computed(() => props.canFillAdmissions && props.row.status === 'completed' && props.row.admissions_filled !== true)
+const manualSource = computed(() => manualSourceLabel(props.row.source))
 const followDue = computed(() => followUpDue(props.row, props.now))
 // 提早到場、約之後日子的案件釋出了場次（沒有場次），列表的 visited_on 是到場當天：寫「提早到場」，不寫「沒有場次」。
 const visitedEarlyOn = computed(() => (props.row.slot ? null : props.row.visited_on ?? null))
@@ -43,6 +44,8 @@ const timeMain = computed(() => {
   if (!slot) return visitedEarlyOn.value ? '提早到場' : '沒有場次'
   return props.dayOnly ? formatTime(slot.start_time) : shortDay(slot.slot_date, taipeiDay(props.now))
 })
+// 「12/24（週四）」放不下時只在括號前換行：日期與週幾各是一段（.visit-row__unit）。
+const timeUnits = computed(() => timeMain.value.split(/(?=（)/))
 const timeSub = computed(() => {
   const slot = props.row.slot
   // 今天／明天／昨天的組標題已經寫了日期，其餘的組才在第二行補到場日（同有場次的列）。
@@ -96,7 +99,7 @@ function onRowAuxClick(event: MouseEvent) {
     <router-link v-slot="{ href, navigate }" :to="to" custom>
       <a :href="href" class="visit-row__main" :aria-current="selected ? 'true' : undefined" @click="onLinkClick($event, navigate)">
         <span class="visit-row__time">
-          <b class="num">{{ timeMain }}</b>
+          <b class="num"><span v-for="unit in timeUnits" :key="unit" class="visit-row__unit">{{ unit }}</span></b>
           <small v-if="timeSub" class="num">{{ timeSub }}</small>
           <small v-if="stateLabel" class="visit-row__state" :data-phase="phase">{{ stateLabel }}</small>
         </span>
@@ -107,7 +110,7 @@ function onRowAuxClick(event: MouseEvent) {
             <span v-if="multiCampus" class="visit-row__campus-inline">{{ campusLabel(row.campus_key) }}校{{ manualSource ? ' · ' : '' }}</span>{{ manualSource }}
           </span>
           <span v-if="row.excluded_at" class="visit-row__excluded">已排除・{{ VISIT_EXCLUDE_REASON_LABELS[row.exclude_reason ?? ''] ?? '其他' }}</span>
-          <span v-if="row.follow_up_at" class="visit-row__follow num" :class="{ 'is-due': followDue }">{{ followDue ? '到期待追蹤' : '預定聯絡' }} {{ formatShortDateTime(row.follow_up_at) }}</span>
+          <span v-if="row.follow_up_at" class="visit-row__follow num" :class="{ 'is-due': followDue }">{{ followDue ? '到期待追蹤' : '預定聯絡' }} <span class="visit-row__unit">{{ formatShortDateTime(row.follow_up_at) }}</span></span>
           <span v-if="row.preferred_time" class="visit-row__meta">方便接電話時段：{{ contactTimeLabel(row.preferred_time) }}</span>
           <span v-if="showCreated" class="visit-row__meta num">{{ formatShortDateTime(row.created_at) }} 送出</span>
         </span>
@@ -190,9 +193,13 @@ function onRowAuxClick(event: MouseEvent) {
 
 .visit-row__time b {
   font-weight: 700;
+}
 
-  /* 時間欄窄（手機 88px）：「10/01（週四）」「2025/12/31（週三）」只在「（」前換行，不把「週／四」拆成兩行。 */
-  word-break: keep-all;
+/* 日期、週幾、時間各自不從中間折：放不下就整段到下一行。不能只靠 word-break: keep-all，
+   Safari 會斷成「12/24（」「週四）」與「12/21 20:」「59」（2026-12-23）。 */
+.visit-row__unit {
+  display: inline-block;
+  white-space: nowrap;
 }
 
 .visit-row__time small,
@@ -293,56 +300,22 @@ function onRowAuxClick(event: MouseEvent) {
   }
 }
 
-/* 中寬（桌機寬度但右側預覽打開、清單約 540px）：電話不獨佔一欄，掉到家長那一欄的第三行
-   （家長・孩子／校區・來源／電話），家長那一欄吃剩下的寬度，到了／沒來留在右側。
-   手機（720px 以下）有自己的卡片版面，這裡不管。 */
+/* 中寬（1280、1366 寬開著右側預覽，清單只剩約 540、630px）：和寬版同一個排法，電話自成一欄、上下對齊。
+   名字欄要放得下「家長・孩子」與「到期待追蹤」那一行：欄距、時間欄（12/23（週三）約 95px）、電話（一律 10 碼）、
+   到了／沒來兩顆鈕都收到剛好。手機（720px 以下）有自己的卡片版面，這裡不管。 */
 @media (min-width: 721px) {
   @container visit-list (max-width: 640px) {
     .visit-row {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      gap: 0 var(--gap-x);
+      --gap-x: 12px;
+      --time-w: 100px;
     }
 
-    .visit-row.has-check {
-      grid-template-columns: var(--check-w) minmax(0, 1fr) auto;
-    }
-
-    .visit-row__check {
-      grid-row: 1 / span 2;
-      grid-column: 1;
-    }
-
-    .visit-row__main {
-      grid-row: 1;
-      grid-column: 1;
-    }
-
-    .visit-row.has-check .visit-row__main {
-      grid-column: 2;
-    }
-
-    /* 縮排對齊家長那一欄：時間欄＋主連結的欄距。justify-self 不讓電話連結撐滿整格（點空白處會撥號）。 */
     .visit-row__phone {
-      grid-row: 2;
-      grid-column: 1;
-      justify-self: start;
-      width: auto;
-      margin: 2px 0 0 calc(var(--time-w) + var(--main-gap));
-    }
-
-    .visit-row.has-check .visit-row__phone {
-      grid-column: 2;
+      width: 88px;
     }
 
     .visit-row__acts {
-      grid-row: 1 / span 2;
-      grid-column: 2;
-      min-width: 0;
-    }
-
-    .visit-row.has-check .visit-row__acts {
-      grid-column: 3;
+      min-width: 102px;
     }
   }
 }
@@ -384,15 +357,24 @@ function onRowAuxClick(event: MouseEvent) {
   }
 }
 
-/* 手機卡片：時間欄 88px 不折行，電話、勾選框 44px 好點（10-05 定案的觸控規則），到了／沒來各占一半。 */
+/* 手機卡片：時間欄 88px 不折行，電話、勾選框 44px 好點（10-05 定案的觸控規則），到了／沒來各占一半。
+   電話在家長名那一行的右邊（2026-12-22）：原本自己一行，44px 的點擊高度在每一列留下兩塊空白，一頁只看得到四五組。 */
 @media (max-width: 720px) {
   .visit-row {
-    /* 勾選欄 44px：主連結的 flex-basis、電話的縮排都吃這個變數，一列仍在同一行。 */
     --check-w: 44px;
     --time-w: 88px;
+    --gap-x: 12px;
 
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px var(--gap-x);
+    align-items: start;
     padding: 12px 14px;
+  }
+
+  .visit-row.has-check {
+    grid-template-columns: var(--check-w) minmax(0, 1fr);
+    row-gap: 0;
   }
 
   /* 整個 44×44 的格子都是勾選框的點擊範圍（el-checkbox 是 label，點哪裡都會勾），點到格子外才算點列。 */
@@ -407,14 +389,6 @@ function onRowAuxClick(event: MouseEvent) {
     margin-right: 0;
   }
 
-  .visit-row__main {
-    flex-basis: calc(100% - var(--check-w) - var(--gap-x));
-  }
-
-  .visit-row:not(.has-check) .visit-row__main {
-    flex-basis: 100%;
-  }
-
   .visit-row__campus {
     display: none;
   }
@@ -423,23 +397,37 @@ function onRowAuxClick(event: MouseEvent) {
     display: inline;
   }
 
+  /* 字在上緣（和家長名同一行），點擊範圍往下延伸到 44px。 */
   .visit-row__phone {
     display: inline-flex;
-    align-items: center;
+    align-items: flex-start;
+    justify-self: start;
     width: auto;
     min-height: 44px;
-    margin-left: calc(var(--time-w) + var(--main-gap));
     text-decoration: underline;
   }
 
-  /* 勾選欄佔了行首：電話仍要對齊家長那一欄（勾選欄與欄距、時間欄與欄距之後）。 */
+  /* 「到期待追蹤 12/21 20:59」在 390 寬比名字欄多 8px：電話只佔第一行，借用欄距就排得下一行。 */
+  .visit-row__follow {
+    margin-right: calc(-1 * var(--gap-x));
+  }
+
+  /* 批次勾選時行首多了勾選欄，名字旁邊放不下電話：排到下一行，對齊家長那一欄。 */
   .visit-row.has-check .visit-row__phone {
-    margin-left: calc(var(--time-w) + var(--main-gap) + var(--check-w) + var(--gap-x));
+    grid-column: 2;
+    align-items: center;
+    margin-left: calc(var(--time-w) + var(--main-gap));
   }
 
   .visit-row__acts {
-    flex-basis: 100%;
+    grid-column: 1 / -1;
     justify-content: stretch;
+    min-width: 0;
+  }
+
+  /* 沒有按鈕的列（還沒到時間、已結案）不留空的一行。 */
+  .visit-row__acts:empty {
+    display: none;
   }
 
   .attendance-actions {

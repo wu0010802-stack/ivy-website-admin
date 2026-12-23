@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Opportunity, TopRight } from '@element-plus/icons-vue'
 import { notifyError, notifyWarning } from '../composables/notify'
 import { useNarrowScreen } from '../composables/useNarrowScreen'
+import { useReturnScroll } from '../composables/useReturnScroll'
 import { useAuthStore } from '../stores/auth'
 import { useOpenRequestsStore } from '../stores/openRequests'
 import { NAV_GROUPS, SEARCH_ONLY_GROUPS, canOpenPath } from '../router/nav'
@@ -73,10 +74,18 @@ const groupLabel = computed(() => {
 watch(isMobile, () => { drawerOpen.value = false })
 // 換頁順便更新頁首的待辦數字（store 內 30 秒內不重抓）。
 watch(() => route.path, () => { openRequests.refresh() }, { immediate: true })
+// 換頁從最上面看起；按上一頁回來的、重新整理的，回到剛才的位置。
+const returnScroll = useReturnScroll()
+// 先讀再等畫面：頁面自己整理網址（篩選寫進 query）時，記著的位置會被清掉。
+const topAtLoad = returnScroll.savedTop()
+onMounted(() => { if (topAtLoad) returnScroll.restore(topAtLoad) })
 watch(() => route.path, async () => {
   drawerOpen.value = false
+  const top = returnScroll.savedTop()
+  returnScroll.cancel()
   await nextTick()
-  main.value?.scrollIntoView({ block: 'start' })
+  if (top) returnScroll.restore(top)
+  else main.value?.scrollIntoView({ block: 'start' })
   main.value?.focus({ preventScroll: true })
 })
 // 從通知信、同事貼的網址進了沒有權限的頁面，會被送回起始頁（router 帶 denied）。
@@ -128,9 +137,10 @@ async function handleLogout() {
 <template>
   <div class="shell" :class="{ 'is-collapsed': sidebarCollapsed && !isMobile }">
     <a class="skip-link" href="#main">跳到主要內容</a>
-    <aside v-if="!isMobile" class="side"><AdminSidebar v-model:collapsed="sidebarCollapsed" @logout="handleLogout" /></aside>
+    <aside v-if="!isMobile" class="side" aria-label="主選單"><AdminSidebar v-model:collapsed="sidebarCollapsed" @logout="handleLogout" /></aside>
+    <!-- 關掉就拆掉：每次打開都從目前這一頁所在的位置看起，搜尋字也不留到下一次。 -->
     <el-drawer v-else v-model="drawerOpen" title="主選單" direction="ltr" :size="'min(320px, 88vw)'"
-      :with-header="false" class="admin-nav-drawer" @close-auto-focus="menuButton?.focus()">
+      :with-header="false" class="admin-nav-drawer" destroy-on-close @close-auto-focus="menuButton?.focus()">
       <AdminSidebar mobile @close="drawerOpen = false" @logout="handleLogout" />
     </el-drawer>
     <div class="main-col">
@@ -185,6 +195,8 @@ async function handleLogout() {
 .top__tips.router-link-active { background: var(--surface-2); color: var(--ink); }
 .top__menu { display: grid; place-items: center; flex-shrink: 0; width: 44px; height: 44px; padding: 0; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: var(--radius); cursor: pointer; font-size: var(--text-2xl); }
 .main { flex: 1; min-width: 0; padding: 28px 28px 48px; scroll-margin-top: var(--top-h); outline: none; }
+/* 鍵盤往回移（Shift＋Tab）時，瀏覽器會把焦點捲進畫面；讓開固定的頁首，焦點才不會藏在它下面。 */
+.main :deep(:focus-visible) { scroll-margin-top: calc(var(--top-h) + 12px); }
 @media (max-width: 900px) {
   .shell { grid-template-columns: minmax(0, 1fr); }
   .top { padding: 0 16px; }

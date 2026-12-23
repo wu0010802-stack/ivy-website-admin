@@ -39,7 +39,10 @@ onMounted(editor.load)
 <template>
   <ContentEditor :editor="editor" :sections="navSections">
     <template #lead>
-      官網 <code>/curriculum</code> 特色教學頁的文字與照片。章節的數量、順序與版面是固定的，這裡只改字、換照片；照片留空就用官網內建的照片。
+      官網 <code>/curriculum</code> 特色教學頁的文字與照片。
+    </template>
+    <template #lead-more>
+      章節的數量、順序與版面是固定的，這裡只改字、換照片；照片留空就用官網內建的照片。
     </template>
 
     <el-form v-readonly-values="editor.readOnly.value" label-position="top" :disabled="editor.readOnly.value" @submit.prevent>
@@ -72,7 +75,7 @@ onMounted(editor.load)
         builtin="官網內建的孩子靜心照片"
         :builtin-src="builtinPhotoSrc(CURRICULUM_BUILTIN_PHOTOS.hero)"
         :previews="CURRICULUM_PHOTO_PREVIEWS.hero"
-        help="桌機放在右欄的撕紙框，大約是正方形（依螢幕高度略寬或略窄）；手機裁成 4:3。請用寬 2000 以上的照片，重點放在中間，或在下面點選焦點。"
+        help="桌機放在右欄的撕紙框，大約是正方形（依螢幕高度略寬或略窄）；手機裁成 4:3。請用寬 2000 以上的照片，重點放在中間，或在上面的照片點選焦點。"
         :disabled="editor.readOnly.value"
       />
 
@@ -115,7 +118,7 @@ onMounted(editor.load)
       <div data-list="directions">
         <div v-for="(direction, i) in form.directions" :key="direction.key" class="page-copy__item" :data-list-item="i">
           <p class="page-copy__item-title">
-            第 {{ i + 1 }} 個方向<span v-if="direction.key === 'quote'" class="page-copy__item-note">印在顏料上的引言，沒有照片</span>
+            <span class="page-copy__item-name">第 {{ i + 1 }} 個方向{{ direction.title.trim() ? `・${direction.title.trim()}` : '' }}</span><span v-if="direction.key === 'quote'" class="page-copy__item-note">印在顏料上的引言，沒有照片</span>
           </p>
           <PageCopyField v-model="direction.title" label="標題" hint="curDirTitle" />
           <!-- 品德培養的 sub 在官網是印在顏料上的大字引言（後端上限 10 字），標籤同 contentFieldLabels.ts 的 directions[3].sub -->
@@ -153,7 +156,7 @@ onMounted(editor.load)
       <PageCopyField v-model="form.gallery_source" label="作品照片出處" hint="curSource" help="換成自己學校的照片時記得改；清空就不顯示。" />
       <div data-list="gallery">
         <div v-for="(art, i) in form.gallery" :key="i" class="page-copy__item" :data-list-item="i">
-          <p class="page-copy__item-title">第 {{ i + 1 }} 件作品</p>
+          <p class="page-copy__item-title"><span class="page-copy__item-name">第 {{ i + 1 }} 件作品{{ art.label.trim() ? `・${art.label.trim()}` : '' }}</span></p>
           <PageCopyField v-model="art.label" label="作品名稱" hint="curArtLabel" />
           <PagePhotoField
             v-model:photo="art.photo"
@@ -174,7 +177,7 @@ onMounted(editor.load)
       <PageCopyField v-model="form.daily_source" label="五件事的出處" hint="curSource" help="清空就不顯示。" />
       <div data-list="daily">
         <div v-for="(thing, i) in form.daily" :key="i" class="page-copy__item" :data-list-item="i">
-          <p class="page-copy__item-title">第 {{ i + 1 }} 件事</p>
+          <p class="page-copy__item-title"><span class="page-copy__item-name">第 {{ i + 1 }} 件事{{ thing.title.trim() ? `・${thing.title.trim()}` : '' }}</span></p>
           <PageCopyField v-model="thing.title" label="名稱" hint="curDailyTitle" />
           <PageCopyField v-model="thing.text" label="介紹" hint="curDailyText" multiline />
           <PagePhotoField
@@ -233,12 +236,23 @@ onMounted(editor.load)
 }
 
 .page-copy__item-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
   margin: 0 0 8px;
   font-weight: 600;
 }
 
+/* 名稱很長時一行截斷，全文就在下面那一欄。 */
+.page-copy__item-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .page-copy__item-note {
-  margin-left: 8px;
   font-size: var(--text-xs);
   font-weight: 400;
   color: var(--el-text-color-secondary);

@@ -4,6 +4,7 @@ import type { VisitHistoryOut } from './types'
 import {
   formatDateTime,
   formatSlotWhen,
+  manualSourceLabel,
   type StaffPerson,
   staffLabel,
   staffLabelById,
@@ -12,7 +13,6 @@ import {
   VISIT_DETAIL_FIELD_LABELS,
   VISIT_EXCLUDE_REASON_LABELS,
   VISIT_EVENT_SOURCE_LABELS,
-  visitSourceLabel,
   visitStatus,
 } from './labels'
 
@@ -37,7 +37,7 @@ function sameSlot(a: SlotBrief | null, b: SlotBrief | null): boolean {
 export function visitEventTitle(event: VisitHistoryOut): string {
   if (event.event_type === 'created') {
     const source = text(event.after, 'source')
-    if (source && source !== 'web') return `${visitSourceLabel(source)}補登`
+    if (source && source !== 'web') return manualSourceLabel(source)
     return event.source === 'parent' ? '家長從官網送出' : visitEventLabel('created')
   }
   // 還沒排時段（待處理、聯絡中）就取消的是「參觀需求」，不叫預約；和明細的

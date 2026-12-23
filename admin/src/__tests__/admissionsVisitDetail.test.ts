@@ -66,7 +66,7 @@ describe('標記已到場的確認框（規格第 10 節）', () => {
     await button(wrapper, '家長到了')!.trigger('click')
     await flushPromises()
     // 能改招生資料：標記後接著打開招生資料表單（2026-10-06，arrivalAdmissionsForm.test.ts）。
-    expect(confirm.mock.calls[0]!.slice(0, 2)).toEqual(['會同時建立一筆招生訪視，接著打開招生資料表單。', '標記已到場？'])
+    expect(confirm.mock.calls[0]!.slice(0, 2)).toEqual(['會同時建立一筆招生訪視，接著打開招生資料表單。標記後不能改回。', '標記已到場？'])
     expect(post).not.toHaveBeenCalled()
     confirm.mockResolvedValueOnce('confirm' as never)
     await button(wrapper, '家長到了')!.trigger('click')

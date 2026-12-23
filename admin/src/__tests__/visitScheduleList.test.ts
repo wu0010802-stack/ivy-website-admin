@@ -117,6 +117,25 @@ describe('行程清單（2026-10-06 方向 B）', () => {
     expect(thisWeek.find('.attendance-actions').exists()).toBe(false)
   })
 
+  // Safari 的折行規則和 Chrome 不同（2026-12-23）：iPhone 上原本斷成「10/09（」「週五）」、「到期待追蹤 12/21 20:」「59」。
+  it('日期、週幾、追蹤時間各是一段不從中間折的字', async () => {
+    const { wrapper } = await mountWith(VisitListRow, {
+      user: reception(),
+      props: {
+        row: row('2027-01-04', '10:00', { follow_up_at: '2026-12-21T12:59:00Z' }) as never,
+        now: Date.parse('2026-12-22T21:10:00+08:00'), to: '/visit-requests/x', dayOnly: false,
+        showCreated: false, multiCampus: false, selected: false, previewable: false, canHandle: true, canFillAdmissions: false,
+        batch: false, checked: false, busy: false, locked: false,
+      },
+    })
+    const units = (selector: string) => wrapper.findAll(`${selector} .visit-row__unit`).map((unit) => unit.text())
+    expect(units('.visit-row__time b')).toEqual(['2027/01/04', '（週一）'])
+    expect(units('.visit-row__follow')).toEqual(['12/21 20:59'])
+    // 分段只管折行，讀到的字和原本一樣。
+    expect(wrapper.get('.visit-row__time b').text()).toBe('2027/01/04（週一）')
+    expect(wrapper.get('.visit-row__follow').text()).toBe('到期待追蹤 12/21 20:59')
+  })
+
   it('列表開著過台北午夜：重讀一次，「明天」變成「今天」', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
     vi.setSystemTime(new Date('2026-10-06T15:59:00Z')) // 台北 23:59

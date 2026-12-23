@@ -42,7 +42,8 @@ describe('接待月曆的 grid 結構', () => {
     const wrapper = await mountAt('/visit-calendar', VisitCalendarView as never)
     const grid = wrapper.find('[role="grid"]')
     const rows = grid.findAll(':scope > [role="row"]')
-    expect(rows).toHaveLength(7)
+    // 一列星期、之後每週一列（該月有幾週就幾列，2026-12-22）。
+    expect(rows.length).toBeGreaterThanOrEqual(5)
     expect(rows[0]!.findAll('[role="columnheader"]')).toHaveLength(7)
     for (const row of rows.slice(1)) expect(row.findAll('[role="gridcell"]')).toHaveLength(7)
     expect(grid.findAll(':scope > [role="gridcell"], :scope > [role="columnheader"]')).toHaveLength(0)

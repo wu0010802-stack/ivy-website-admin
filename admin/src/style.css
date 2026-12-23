@@ -33,6 +33,8 @@
   --ink: oklch(0.28 0.025 255);
   --ink-2: oklch(0.43 0.023 255);
   --ink-3: oklch(0.52 0.02 255);
+  /* 只給停用的按鈕：不到 4.5:1 是刻意的，要一眼看得出不能按。說明文字最淡用 --ink-3。 */
+  --ink-disabled: oklch(0.67 0.014 255);
   --line: oklch(0.905 0.01 250);
   --line-strong: oklch(0.82 0.018 250);
   --sidebar-bg: oklch(0.281628 0.034035 255.8042); /* #1e2a3a */
@@ -272,6 +274,16 @@ a:hover {
 :focus-visible {
   outline: 2px solid var(--el-color-primary);
   outline-offset: 2px;
+}
+
+/* 底部有黏住的動作列時（內容編輯、改了還沒存的預約方式）：用 Tab 往下走，焦點停在動作列上面，不會被它蓋住。 */
+html:has(.editor__actions, .form-actions.is-dirty) {
+  scroll-padding-bottom: 91px;
+}
+
+/* 可搜尋的下拉：外框聚焦時已經變色，裡面打字的地方不再多畫一層框。 */
+.el-select__input:focus-visible {
+  outline: none;
 }
 
 /* ── 頁面共用 ─────────────────────────────────────────────── */
@@ -723,11 +735,21 @@ a.stat:hover {
   max-width: calc(100vw - 32px);
 }
 
+/* 手機上整個畫面打開的（記錄聯絡）：不留右邊與上面那一條空白。 */
+.el-dialog.is-fullscreen {
+  max-width: none;
+}
+
 /* Element Plus 的 .el-message-box 是 width:100% 搭 max-width 變數，只蓋
    max-width 會讓對話框在桌機撐成整行，所以連 width 一起收。 */
 .el-message-box { width: min(420px, calc(100vw - 32px)); max-width: none; }
 .el-input__wrapper, .el-select__wrapper { min-height: var(--control-h); }
 .el-button { min-height: var(--control-h); }
+/* 停用的預設鈕與文字鈕：Element Plus 用 placeholder 的顏色，這裡和一般次要文字一樣深，看起來還能按。
+   有顏色的鈕（主色、危險…）停用時本來就會變淡，不動。 */
+.el-button:not(.el-button--primary, .el-button--success, .el-button--warning, .el-button--danger, .el-button--info) {
+  --el-button-disabled-text-color: var(--ink-disabled);
+}
 /* Element Plus 預設 primary hover 會變淺，實心按鈕的白字改用深色底維持對比。 */
 .el-button--primary:not(.is-plain, .is-text, .is-link, .is-dashed) {
   --el-button-hover-bg-color: var(--admin-accent-hover);
@@ -747,6 +769,31 @@ a.stat:hover {
 .el-dialog__title {
   overflow-wrap:anywhere;
   font-weight: 600;
+}
+
+/* 欄位多、可能比畫面高的對話框（2026-12-22）：整個不超過畫面，內容自己捲，按鈕固定在下緣，不用捲到底才找得到。
+   el-dialog 加這個 class，並設 top="5vh"。 */
+.dialog-fit.el-dialog {
+  display: flex;
+  flex-direction: column;
+}
+
+.dialog-fit.el-dialog:not(.is-fullscreen) {
+  max-height: calc(100svh - 10vh);
+  margin-bottom: 5vh;
+}
+
+.dialog-fit .el-dialog__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.dialog-fit .el-dialog__footer {
+  flex: none;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
 }
 
 /* 訊息 */
@@ -773,6 +820,11 @@ a.stat:hover {
   .el-input-number.is-controls-right .el-input-number__increase,
   .el-input-number.is-controls-right .el-input-number__decrease { display: none; }
   .el-input-number.is-controls-right .el-input__wrapper { padding-right: 15px; }
+  /* 日曆的上下月、上下年與每一天，下拉的每一項：手指點得準的高度。 */
+  .el-picker-panel__icon-btn { min-width: 44px; min-height: 44px; margin-top: 0; }
+  .el-date-picker__header-label { line-height: 44px; }
+  .el-date-table td { height: 44px; }
+  .el-select-dropdown__item { height: 44px; line-height: 44px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -781,6 +833,13 @@ a.stat:hover {
   *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+  }
+
+  /* 會自動長高的文字框，Element Plus 是另外放一個看不見的 textarea 去量高度；上面那條會讓它剛設好的字級、
+     內距被當成過場，量到的是起始值，字就被切掉一截。這個量尺不要有過場。 */
+  .el-textarea > textarea:not(.el-textarea__inner),
+  body > textarea {
+    transition: none !important;
   }
 }
 
@@ -796,7 +855,8 @@ a.stat:hover {
   :root { --control-h: 44px; }
   .el-input__inner, .el-textarea__inner, .el-select__wrapper { font-size: var(--text-lg); }
   .field-help, .hint { font-size: var(--text-base); }
-  .el-dialog { margin-top: 8svh; }
+  .el-dialog:not(.is-fullscreen, .is-align-center) { margin-top: 8svh; }
+  .dialog-fit.el-dialog:not(.is-fullscreen) { max-height: calc(100svh - 12svh); margin-bottom: 4svh; }
   .el-dialog__footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
   .el-dialog__footer .el-button + .el-button { margin-left: 0; }
   .el-radio-button__inner { min-height: 44px; display: inline-flex; align-items: center; }

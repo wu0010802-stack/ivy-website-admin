@@ -451,7 +451,7 @@ describe('總覽、案件明細、補登、個資與搜尋設定', () => {
     }
     const partySelect = wrapper.findAllComponents({ name: 'ElSelect' }).find((select) => select.props('placeholder') === '選填，含大人與孩子')!
     partySelect.vm.$emit('update:modelValue', 3)
-    wrapper.findAllComponents({ name: 'ElSelect' }).find((select) => select.props('placeholder') === '選擇場次')!.vm.$emit('update:modelValue', 'slot-f')
+    wrapper.findAllComponents({ name: 'ElSelect' }).find((select) => select.props('placeholder')?.startsWith('選擇場次'))!.vm.$emit('update:modelValue', 'slot-f')
     expect(document.body.querySelector('textarea[maxlength="500"]')).not.toBeNull()
     await nextTick()
     ;[...document.body.querySelectorAll('button')].find((button) => button.textContent?.trim() === '補登案件')!.click()

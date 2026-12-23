@@ -150,7 +150,7 @@ describe('補登案件對話框', () => {
     fill('0912345678', '0912-345-678')
     await nextTick()
     expect(buttonByText('補登案件').disabled).toBe(true)
-    wrapper.findAllComponents({ name: 'ElSelect' }).find(select => select.props('placeholder') === '選擇場次')!.vm.$emit('update:modelValue', 'slot-f')
+    wrapper.findAllComponents({ name: 'ElSelect' }).find(select => select.props('placeholder')?.startsWith('選擇場次'))!.vm.$emit('update:modelValue', 'slot-f')
     await nextTick()
     expect(buttonByText('補登案件').disabled).toBe(false)
     expect(document.body.querySelector('.manual__consent')).toBeNull()
@@ -200,7 +200,7 @@ describe('接待月曆', () => {
     const calendarCall = get.mock.calls.find(([p]) => String(p).startsWith('/admin/visit-calendar'))
     expect(calendarCall).toBeTruthy()
     const todayCell = wrapper.find('.calendar__day.is-today')
-    expect(todayCell.text()).toContain('上午場 林爸爸')
+    expect(todayCell.text()).toContain('10:00 林爸爸')
 
     // 今天預設就是選取的日期，下方列出名單與電話補登來源。
     const detail = wrapper.find('.calendar__detail')
@@ -335,7 +335,7 @@ describe('2026-10-02 接待工作流 UX', () => {
     it('場次依日期分組，選項只寫時間與剩幾組，選好後整行寫出完整場次', async () => {
       const slot = (id: string, date: string, start: string) => ({ id, campus_key: 'yihua', slot_date: date, start_time: `${start}:00`, end_time: `${start.slice(0, 2)}:59:00`, capacity: 3, booked_count: 1, closed: false })
       const wrapper = await mountDialog({ parent_email_enabled: true }, [slot('b', '2099-10-02', '10:30'), slot('a', '2099-10-02', '09:30'), slot('c', '2099-10-03', '14:00')])
-      const select = wrapper.findAllComponents({ name: 'ElSelect' }).find(s => s.props('placeholder') === '選擇場次')!
+      const select = wrapper.findAllComponents({ name: 'ElSelect' }).find(s => s.props('placeholder')?.startsWith('選擇場次'))!
       expect(select.props('filterable')).toBe(true)
       expect(select.findAllComponents({ name: 'ElOptionGroup' }).map(g => g.props('label'))).toEqual(['2099/10/02（週五）', '2099/10/03（週六）'])
       select.vm.$emit('update:modelValue', 'a')

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { jumpToSection, type EditorSection } from '../composables/editorSections'
 
 // 長編輯頁的段落目錄：桌機（1280 以上）在表單左側黏住、和官網不同的段落打點，
@@ -38,13 +38,28 @@ onMounted(observe)
 watch(() => props.sections.map((s) => s.id).join('|'), () => void nextTick(observe))
 onBeforeUnmount(() => observer?.disconnect())
 
+// 矮螢幕上目錄自己會捲：目前那一項換到看不到的地方時捲進來。只改目錄的 scrollTop，
+// 不用 scrollIntoView（會連整頁一起捲，和使用者正在捲的頁面打架）。
+const navEl = useTemplateRef<HTMLElement>('navEl')
+/** 上下多留的距離：看得到還有前後的項目，捲回第一項時連「這一頁」也露出來。 */
+const NAV_PEEK = 32
+watch(active, () => {
+  const nav = navEl.value
+  const item = nav?.querySelector<HTMLElement>('a[aria-current]')
+  if (!nav || !item || nav.scrollHeight <= nav.clientHeight) return
+  const box = nav.getBoundingClientRect()
+  const rect = item.getBoundingClientRect()
+  if (rect.top < box.top) nav.scrollTop = Math.max(0, nav.scrollTop + rect.top - box.top - NAV_PEEK)
+  else if (rect.bottom > box.bottom) nav.scrollTop += rect.bottom - box.bottom + NAV_PEEK
+}, { flush: 'post' })
+
 function go(section: EditorSection) {
   if (jumpToSection(section.id)) active.value = section.id
 }
 </script>
 
 <template>
-  <nav class="section-nav" aria-label="這一頁的段落">
+  <nav ref="navEl" class="section-nav" aria-label="這一頁的段落">
     <p class="section-nav__title" aria-hidden="true">這一頁</p>
     <ol>
       <li v-for="section in sections" :key="section.id">
@@ -65,14 +80,19 @@ function go(section: EditorSection) {
 /* position:relative：（和官網不同）的報讀文字（.visually-hidden 是絕對定位）要以連結為準，不撐到外層。 */
 .section-nav a { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink-2); font-size: var(--text-base); white-space: nowrap; text-decoration: none; }
 .section-nav a[aria-current] { border-color: var(--admin-accent); color: var(--admin-accent-hover); font-weight: 600; }
-.section-nav__note { color: var(--ink-3); font-size: var(--text-xs); font-weight: 400; }
+.section-nav__note { flex: none; color: var(--ink-3); font-size: var(--text-xs); font-weight: 400; }
 .section-nav__dot { flex: none; width: 6px; height: 6px; margin-left: auto; border-radius: 50%; background: var(--brand-gold); box-shadow: 0 0 0 1px var(--brand-gold-ink); }
 
 @media (min-width: 1280px) {
-  .section-nav { position: sticky; top: 88px; margin: 0; }
+  /* 章節多、螢幕矮時目錄比畫面高，最後幾條會被黏底動作列蓋住點不到：限高、自己捲。 */
+  .section-nav { position: sticky; top: 88px; margin: 0; max-height: calc(100svh - 88px - var(--editor-actions-h, 88px)); overflow-y: auto; scrollbar-width: thin; }
   .section-nav__title { display: block; margin: 0 0 6px; font-size: var(--text-xs); color: var(--ink-3); }
   .section-nav ol { flex-direction: column; gap: 2px; overflow: visible; padding: 0; }
   .section-nav a { display: flex; min-height: 36px; padding: 6px 10px; border: 0; border-radius: var(--radius); background: none; white-space: normal; }
   .section-nav a[aria-current] { background: var(--el-color-primary-light-9); color: var(--admin-accent-hover); }
+  /* 右側有預覽時目錄只有 152px 寬，長標題折行不要只剩一個字。 */
+  .section-nav__label { text-wrap: balance; }
+  /* 會捲的容器會裁掉外側的焦點框，改畫在裡面。 */
+  .section-nav a:focus-visible { outline-offset: -2px; }
 }
 </style>

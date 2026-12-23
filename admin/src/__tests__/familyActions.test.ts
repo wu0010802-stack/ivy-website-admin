@@ -69,13 +69,13 @@ describe('按鈕與權限', () => {
     expect(wrapper.emitted('changed')?.[0]?.[0]).toMatchObject({ version: 2 })
   })
 
-  it('排下次聯絡／改期：沒排寫「排下次聯絡」，有排寫「改期／負責人」', async () => {
+  it('排下次聯絡：沒排寫「排下次聯絡」，有排寫「改下次聯絡／負責人」（不是改參觀日期）', async () => {
     const { wrapper } = await mountActions()
     await button(wrapper, '排下次聯絡')!.trigger('click')
     expect(wrapper.getComponent(FollowUpDialog).props()).toMatchObject({ modelValue: true, campusKey: 'yihua' })
     cleanup()
     const scheduled = await mountActions(visit({ follow_up_at: '2099-01-01T02:00:00Z' }))
-    expect(hasButton(scheduled.wrapper, '改期／負責人')).toBe(true)
+    expect(hasButton(scheduled.wrapper, '改下次聯絡／負責人')).toBe(true)
   })
 
   it('移到…：選項照轉換規則與權限；選了開確認框', async () => {

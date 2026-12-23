@@ -352,7 +352,7 @@ describe('2026-09-28 案件列表與參觀場次月曆（B1）', () => {
       expect(get).toHaveBeenCalledWith('/admin/dashboard')
       // 重抓期間保留原本的清單，不顯示「載入中」。
       expect(wrapper.text()).toContain('王媽媽')
-      expect(wrapper.find('.visit-list__head').text()).toContain('本頁 1 件')
+      expect(wrapper.get('.list-count').text()).toBe('本頁 1 件')
       resolveList!([request(), request({ id: 'case-new', parent_name: '新來的家長' })])
       await flushPromises()
       expect(wrapper.text()).toContain('新來的家長')
@@ -394,7 +394,7 @@ describe('2026-09-28 案件列表與參觀場次月曆（B1）', () => {
       return [] as never
     })
 
-    it('有新圖例；格子的朗讀文字講組數，色塊寫場次名稱與家長', async () => {
+    it('有圖例；格子的朗讀文字講組數，色塊寫幾點與家長，日期旁寫還可約幾組', async () => {
       vi.useFakeTimers({ toFake: ['Date'] })
       vi.setSystemTime(new Date('2026-09-24T09:00:00+08:00'))
       mockApis([
@@ -403,13 +403,17 @@ describe('2026-09-28 案件列表與參觀場次月曆（B1）', () => {
       ])
       const { wrapper } = await mountAt(VisitCalendarView, '/visit-calendar?campus=yihua')
       const legend = wrapper.get('.calendar__legend').text()
-      for (const label of ['有預約', '停止申請', '還可預約', '休假']) expect(legend).toContain(label)
+      for (const label of ['有預約', '尚未確認到場', '已到場、未到場', '停止申請', '還可預約', '休假']) expect(legend).toContain(label)
 
       const day24 = wrapper.findAll('.calendar__day').find(cell => cell.attributes('aria-label')?.startsWith('2026/09/24'))!
       const day25 = wrapper.findAll('.calendar__day').find(cell => cell.attributes('aria-label')?.startsWith('2026/09/25'))!
       expect(day24.attributes('aria-label')).toBe('2026/09/24，排入 2 組，可約 1 組')
       expect(day25.attributes('aria-label')).toBe('2026/09/25，排入 1 組，可約 2 組')
-      expect(day24.text()).toContain('上午場 王小姐')
+      expect(day24.text()).toContain('10:00 王小姐')
+      // 有人約了、還有空位的日子也要看得出來（原本只有整場沒人約才寫可約）。
+      expect(day24.get('.calendar__seats').text()).toBe('可約 1')
+      expect(day25.get('.calendar__seats').text()).toBe('可約 2')
+      expect(day25.classes()).toContain('has-seats')
     })
 
     it('已結束的場次不算可約；全部結束的日子不顯示可約', async () => {
@@ -422,7 +426,8 @@ describe('2026-09-28 案件列表與參觀場次月曆（B1）', () => {
       ])
       const { wrapper } = await mountAt(VisitCalendarView, '/visit-calendar?campus=yihua')
       const cell = (date: string) => wrapper.findAll('.calendar__day').find(day => day.attributes('aria-label')?.startsWith(date))!
-      expect(cell('2026/09/24').text()).toContain('下午場 可約 2')
+      expect(cell('2026/09/24').get('.calendar__seats').text()).toBe('可約 2')
+      expect(cell('2026/09/24').get('.calendar__chip').text()).toBe('14:00')
       expect(cell('2026/09/23').text()).not.toContain('可約')
     })
 

@@ -38,7 +38,7 @@ const cancelText = computed(() => (vc.arrivalLead ? ARRIVAL_FORM_CANCEL_TEXT : u
       :options="vc.familyOptions"
       :lead="vc.arrivalLead"
       :cancel-text="cancelText"
-      @saved="vc.family.replaceVisit"
+      @saved="vc.onAdmissionsSaved"
       @stale="vc.family.reload()"
     />
   </template>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { focusField } from '../composables/focusField'
 import { notifyError, notifyWarning } from '../composables/notify'
 import { Plus } from '@element-plus/icons-vue'
 import { useAuthStore } from '../stores/auth'
@@ -30,11 +31,6 @@ const isSuperAdmin = computed(() => can('users.manage'))
 // 不必等 contracts 重新產生。
 const { reauth, run: withReauth, submit: submitReauth, cancel: cancelReauth } = useRememberedReauth()
 const reauthInput = ref<{ focus: () => void } | null>(null)
-watch(() => reauth.open, async (open) => {
-  if (!open) return
-  await nextTick()
-  reauthInput.value?.focus()
-})
 
 const users = ref<UserOut[]>([])
 const loading = ref(false)
@@ -664,7 +660,7 @@ onMounted(loadUsers)
       </div>
       </template>
 
-      <el-dialog v-model="dialogVisible" title="新增使用者" width="480px" :show-close="!creating" :close-on-click-modal="!creating && !createdPassword" :close-on-press-escape="!creating" @closed="clearCreated">
+      <el-dialog v-model="dialogVisible" title="新增使用者" width="480px" top="5vh" class="dialog-fit" :show-close="!creating" :close-on-click-modal="!creating && !createdPassword" :close-on-press-escape="!creating" destroy-on-close @opened="focusField(emailInput)" @closed="clearCreated">
         <div v-if="createdPassword" class="password-result" data-test="created-password">
           <el-alert type="success" :closable="false" show-icon :title="`已建立 ${createdWho}`" />
           <p class="hint">系統不會寄信。請用電話或當面把下面的密碼告訴對方；按「完成」關閉後，這裡不會再顯示。</p>
@@ -757,7 +753,7 @@ onMounted(loadUsers)
         </template>
       </el-dialog>
 
-      <el-dialog v-model="scopeDialogVisible" :title="`${staffWithEmail(scopeTarget)} 的名稱、角色與校區`" width="480px" :show-close="!savingScope" :close-on-click-modal="!savingScope" :close-on-press-escape="!savingScope">
+      <el-dialog v-model="scopeDialogVisible" :title="`${staffWithEmail(scopeTarget)} 的名稱、角色與校區`" width="480px" top="5vh" class="dialog-fit" :show-close="!savingScope" :close-on-click-modal="!savingScope" :close-on-press-escape="!savingScope" destroy-on-close>
         <el-form label-position="top" class="user-form" :disabled="savingScope" @submit.prevent="submitScope">
           <DisplayNameField
             ref="scopeNameInput"
@@ -871,6 +867,7 @@ onMounted(loadUsers)
         :close-on-click-modal="false"
         :close-on-press-escape="!reauth.submitting"
         :before-close="cancelReauth"
+        @opened="focusField(reauthInput)"
       >
         <form class="users__reauth" data-test="reauth-form" @submit.prevent="submitReauth">
           <p>{{ reauth.message }}</p>

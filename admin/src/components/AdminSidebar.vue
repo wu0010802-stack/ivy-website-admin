@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   ArrowDown, Avatar, Bell, Bottom, Brush, Calendar, ChatDotRound, ChatDotSquare, ChatLineSquare, Clock, Close, DataAnalysis, DataLine,
@@ -127,16 +127,42 @@ const people = usePeopleSearch(query, {
   canRecords: computed(() => Boolean(admissionsNav && canListNavItem(admissionsNav, auth.user, auth.features))),
   campusKeys: visibleCampusKeys,
 })
-const peopleGroups = computed(() => [
-  { key: 'visits', label: '參觀案件', hits: people.visits.value },
-  { key: 'records', label: '招生紀錄', hits: people.records.value },
-].filter(group => group.hits.length))
+const peopleGroups = computed(() => people.groups.value.filter(group => group.hits.length))
+// 讀不到要照實說：寫成「找不到」，櫃台會以為這位家長沒預約過、再補登一筆（2026-12-22）。
+const peopleFailure = computed(() => {
+  const labels = people.groups.value.filter(group => group.status === 'failed').map(group => group.label)
+  return labels.length ? `現在讀不到${labels.join('與')}，請稍後再試。` : ''
+})
+const emptyText = computed(() => {
+  if (people.status.value === 'short') return '找不到符合的功能。找家長請打兩個字以上的姓名，或電話 4 碼以上。'
+  if (people.status.value === 'empty') return '找不到符合的功能、案件或招生紀錄。可以改打孩子姓名或電話再找一次。'
+  return '找不到符合的功能'
+})
 // 同一頁換到另一筆時路徑不變（案件頁之間、招生頁換一筆），側欄不會自己清搜尋字，這裡清。
 function openPerson(hit: PersonHit) {
   query.value = ''
   emit('close')
   void router.push(hit.to)
 }
+// 查詢中就按了 Enter：先記住，結果回來剛好一筆就開，好幾筆（或有一邊讀不到）就把焦點移到第一筆，由人自己選。
+// 之後又改了字或離開搜尋框，就當作沒按。
+let enterWaiting = false
+function forgetEnter() {
+  enterWaiting = false
+}
+watch(query, forgetEnter)
+watch(people.status, async status => {
+  if (!enterWaiting || status === 'loading') return
+  forgetEnter()
+  const [first, ...others] = people.hits.value
+  if (!first) return
+  if (!others.length && !peopleFailure.value) {
+    openPerson(first)
+    return
+  }
+  await nextTick()
+  navEl.value?.querySelector<HTMLElement>('.sidebar__person')?.focus()
+})
 // 搜尋時按 Enter 會開的那一筆，畫面上先標出來，按之前就知道會去哪。
 const firstResult = computed(() => hasQuery.value ? groups.value[0]?.items[0] : undefined)
 // 搜尋框按 Enter 直接前往第一筆結果。中文輸入法選字時按的 Enter 不算
@@ -149,6 +175,7 @@ function openFirstResult(event: KeyboardEvent) {
   if (!first) {
     const person = people.hits.value[0]
     if (person) openPerson(person)
+    else enterWaiting = people.status.value === 'loading'
     return
   }
   if (first.path === activePath.value) {
@@ -215,6 +242,21 @@ watch(activePath, () => {
   if (key) expanded.value[key] = true
   query.value = ''
 }, { immediate: true })
+// 換頁、打開手機選單、收合切換後，目前這一項要看得到。只調選單自己的捲動位置（scrollIntoView 會連整頁一起捲），
+// 已經看得到就不動；使用者自己捲選單時不會跑到這裡，不會被拉回來。
+async function revealActive() {
+  await nextTick()
+  const nav = navEl.value
+  const link = nav?.querySelector('.sidebar__link.is-active')
+  if (!nav || !link) return
+  const view = nav.getBoundingClientRect()
+  const row = link.getBoundingClientRect()
+  // 高度 0＝還沒排版或藏著，量到的位置不能用。
+  if (!view.height || !row.height || (row.top >= view.top && row.bottom <= view.bottom)) return
+  nav.scrollTop += row.top + row.height / 2 - (view.top + view.height / 2)
+}
+watch([activePath, rail], revealActive)
+onMounted(revealActive)
 // 點 logo 回到這個角色的起始頁（總管理者是營運總覽，其他角色是第一個看得到的功能）。
 const homePath = computed(() => landingPath(auth.user))
 // 帳號區寫同事看到的名字（沒設定顯示名稱時是 Email @ 前面那段），完整 Email 在 title。
@@ -259,7 +301,7 @@ const userLine = computed(() => {
       </el-tooltip>
       <el-input v-else ref="searchInput" v-model="query" aria-label="搜尋後台功能" :placeholder="people.enabled.value ? '搜尋功能、姓名、電話' : '搜尋功能'" :prefix-icon="Search" clearable
         :aria-keyshortcuts="mobile ? undefined : 'Meta+K Control+K'"
-        @keydown.enter="openFirstResult" @keydown.esc="clearSearch" @keydown.down.prevent="focusFirstTarget">
+        @keydown.enter="openFirstResult" @keydown.esc="clearSearch" @keydown.down.prevent="focusFirstTarget" @blur="forgetEnter">
         <template v-if="!mobile && !query" #suffix><kbd class="sidebar__kbd" aria-hidden="true">{{ shortcutHint }}</kbd></template>
       </el-input>
     </div>
@@ -300,12 +342,17 @@ const userLine = computed(() => {
             </router-link>
           </li>
         </ul>
+        <p v-if="group.status === 'more'" class="sidebar__people-more">只列最近 {{ group.hits.length }} 筆，多打幾個字會更準</p>
       </section>
-      <div v-if="!groups.length && !peopleGroups.length" class="sidebar__empty" role="status">
-        <p>{{ people.term.value && !people.loading.value ? '找不到符合的功能、案件或招生紀錄' : '找不到符合的功能' }}</p>
+      <p v-if="people.status.value === 'loading'" class="sidebar__people-status" role="status">正在找符合的家長與孩子…</p>
+      <div v-else-if="peopleFailure" class="sidebar__empty" role="status">
+        <p>{{ peopleFailure }}</p>
+        <el-button text @click="people.retry">再試一次</el-button>
+      </div>
+      <div v-else-if="!groups.length && !peopleGroups.length" class="sidebar__empty" role="status">
+        <p>{{ emptyText }}</p>
         <el-button text @click="query = ''">清除搜尋</el-button>
       </div>
-      <p v-if="people.loading.value && !peopleGroups.length" class="sidebar__people-status" role="status">正在找符合的家長與孩子…</p>
     </nav>
     <div v-if="auth.user" class="sidebar__user">
       <el-tooltip :disabled="!rail" :content="`${userName}（${userLine}）`" placement="right" :trigger="tipTrigger" :hide-after="0">
@@ -439,7 +486,8 @@ const userLine = computed(() => {
 .sidebar__person-text strong, .sidebar__person-text span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sidebar__person-text strong { font-weight: 600; }
 .sidebar__person-text span { color: var(--sidebar-muted); font-size: var(--text-sm); }
-.sidebar__people-status { margin: 0; padding: 12px var(--nav-pad); color: var(--sidebar-muted); font-size: var(--text-sm); }
+.sidebar__people-status, .sidebar__people-more { margin: 0; padding: 12px var(--nav-pad); color: var(--sidebar-muted); font-size: var(--text-sm); }
+.sidebar__people-more { padding-block: 4px 0; }
 .sidebar__user { display: flex; flex-shrink: 0; align-items: center; gap: 10px; padding: 12px 12px max(12px, env(safe-area-inset-bottom)); border-top: 1px solid var(--sidebar-line); }
 .sidebar__account { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; margin: -6px; padding: 6px; border-radius: var(--radius); color: var(--sidebar-ink); }
 .sidebar__account.is-active { background: var(--sidebar-active-bg); color: var(--sidebar-active-ink); }

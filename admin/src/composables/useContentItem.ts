@@ -450,6 +450,7 @@ export function useContentItem<TPayload extends object>(
     const request = requests.begin()
     // 校區在送出請求當下記下：載入途中校區選單被換掉，回來的仍是這一校的內容。
     const requestedCampus = unref(campusKey) || null
+    clearError()
     loading.value = true
     loadError.value = null
     conflict.value = false
@@ -483,9 +484,18 @@ export function useContentItem<TPayload extends object>(
   }
 
   // 存檔、發布失敗的訊息要看得完、找得到欄位：不自動消失，自己按關閉。
-  function showError(message: string) {
-    notifyError(message, { duration: 0 })
+  // 下一次操作開始或離開這一頁就收掉，免得「不能空白」和「已儲存草稿」同時留在畫面上。
+  // 不合併同一句（grouping）：馬上又被擋一次時，會併進正在淡出的那一則而跟著不見。
+  let shownError: ReturnType<typeof notifyError>
+  function clearError() {
+    shownError?.close()
+    shownError = undefined
   }
+  function showError(message: string) {
+    clearError()
+    shownError = notifyError(message, { duration: 0, grouping: false })
+  }
+  onBeforeUnmount(clearError)
 
   // 別人先存或先發布（版本衝突）：不跳一下就消失的 toast，改由 ContentEditor 顯示
   // 持續的提示，表單內容留著。回傳 true 表示已經處理。
@@ -512,6 +522,7 @@ export function useContentItem<TPayload extends object>(
 
   async function save(options: SaveOptions = {}): Promise<boolean> {
     if (!item.value) return false
+    clearError()
     const scope = scopeNow()
     saving.value = true
     const sent = JSON.stringify(form.value)
@@ -557,6 +568,7 @@ export function useContentItem<TPayload extends object>(
   }
 
   async function publishRevision(revisionId: string, savedFirst = false): Promise<boolean> {
+    clearError()
     const scope = scopeNow()
     publishing.value = true
     try {
@@ -603,6 +615,7 @@ export function useContentItem<TPayload extends object>(
   async function submitForReview(): Promise<boolean> {
     // 送審的版本核准時一樣過不了發布前檢查，先講清楚，不讓核准的人才發現。
     if (publishBlocked()) return false
+    clearError()
     const savedFirst = isDirty.value
     if (savedFirst && !(await save({ silent: true }))) return false
     if (!item.value?.latest_revision) return false
@@ -628,6 +641,7 @@ export function useContentItem<TPayload extends object>(
   async function review(decision: 'approve' | 'reject', note?: string): Promise<boolean> {
     if (!item.value?.latest_revision) return false
     if (decision === 'approve' && publishBlocked(withDefaults(item.value.latest_revision.payload))) return false
+    clearError()
     const scope = scopeNow()
     publishing.value = true
     try {
@@ -686,6 +700,7 @@ export function useContentItem<TPayload extends object>(
 
   async function schedule(publishAt: string): Promise<boolean> {
     if (publishBlocked()) return false
+    clearError()
     const savedFirst = isDirty.value
     if (savedFirst && !(await save({ silent: true }))) return false
     if (!item.value?.latest_revision) return false
@@ -752,6 +767,7 @@ export function useContentItem<TPayload extends object>(
     savedPayload: () => withDefaults(item.value?.latest_revision?.payload) as Record<string, unknown>,
     async restore(revisionId, publishNow) {
       if (!item.value) return false
+      clearError()
       const scope = scopeNow()
       const busyFlag = publishNow ? publishing : saving
       busyFlag.value = true

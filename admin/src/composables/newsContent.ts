@@ -210,7 +210,8 @@ export const FIELD_REVEAL_EVENT = 'field-reveal'
 function scrollAndFocus(target: HTMLElement, field: string) {
   const reduce = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
   target.scrollIntoView?.({ block: 'center', behavior: reduce ? 'auto' : 'smooth' })
-  const focusable = target.matches(field) ? target : target.querySelector<HTMLElement>(field)
+  // 沒有輸入框的欄位：照片聚焦選照片的按鈕，指定校區聚焦第一個勾選框。
+  const focusable = target.matches(field) ? target : target.querySelector<HTMLElement>(field) ?? target.querySelector<HTMLElement>('button:not([disabled]), input[type=checkbox]:not([disabled])')
   focusable?.focus({ preventScroll: true })
 }
 
@@ -265,6 +266,8 @@ export async function revealContentPath(root: HTMLElement | null | undefined, pa
   let target: HTMLElement | null = null
   if (typeof key === 'string' && i === path.length - 1) {
     target = scope.querySelector<HTMLElement>(`[data-field="${key}"]`)
+    // 內文段落的圖片、影片沒有 data-field，又和圖片說明在同一段：先找選素材的欄位，不要停在說明。
+    if (!target && scope !== root && (key === 'image' || key === 'video')) target = scope.querySelector<HTMLElement>('.media-field')
     if (!target && fieldLabel) {
       target = Array.from(scope.querySelectorAll<HTMLElement>('.el-form-item')).find((formItem) => {
         const text = formItem.querySelector('.el-form-item__label')?.textContent?.trim() ?? ''
@@ -273,7 +276,8 @@ export async function revealContentPath(root: HTMLElement | null | undefined, pa
     }
     target ??= scope.querySelector<HTMLElement>(`[data-list="${key}"]`)
   }
-  target ??= scope === root ? null : scope
+  // 只說得出是哪一則（「指定校區時至少要選一校」）：先找那一則裡已經標紅的欄位；停在整則會聚焦「日期」，月曆自己打開蓋住紅字。
+  target ??= scope === root ? null : scope.querySelector<HTMLElement>('.el-form-item.is-error') ?? scope
   if (!target) return false
   scrollAndFocus(target, FIRST_FIELD)
   return true

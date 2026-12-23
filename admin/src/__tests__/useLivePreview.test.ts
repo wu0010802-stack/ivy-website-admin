@@ -87,9 +87,40 @@ describe('useLivePreview', () => {
     expect(frameWindow.postMessage).toHaveBeenCalledOnce()
     const [message] = frameWindow.postMessage.mock.calls[0]!
     expect(message.seq).toBe(2)
-    expect(message.focus.probe).toBe('新標語')
+    expect(message.focus.probe).toBe('新標語\n第二行')
     expect(isProxy(message.payload)).toBe(false)
     expect(() => structuredClone(message)).not.toThrow()
+  })
+
+  it('換照片：送出去的是那一塊的標題，不是素材 id', async () => {
+    const { frameWindow, form, reply } = setup()
+    form.value = { care_title: '用心照顧，每一天', care_photo: null }
+    reply(READY)
+    form.value.care_photo = { media_id: '3f2b8c1e-0000-4000-8000-000000000001', focus_x: null, focus_y: null }
+    await vi.advanceTimersByTimeAsync(300)
+    expect(frameWindow.postMessage.mock.calls.at(-1)![0].focus).toMatchObject({ probe: '用心照顧，每一天', mark: true })
+  })
+
+  // 手機預覽裡標題和照片上下排：每調一下就捲回標題，正在調的那張照片會一直跑出畫面。
+  it('連續調同一張照片的焦點：第一下帶到那一塊，之後不再捲；換照片、改調另一張才再帶過去', async () => {
+    const { frameWindow, form, reply } = setup()
+    const photo = (x: number, id = 1) => ({ media_id: `3f2b8c1e-0000-4000-8000-00000000000${id}`, focus_x: x, focus_y: 50 })
+    form.value = { care_title: '用心照顧，每一天', care_photo: photo(50), hope_title: '我們的期許', hope_photo: photo(50, 2) }
+    reply(READY)
+    const probeAfter = async (key: string, value: unknown) => {
+      form.value[key] = value
+      await vi.advanceTimersByTimeAsync(300)
+      const { focus } = frameWindow.postMessage.mock.calls.at(-1)![0]
+      expect(focus.mark).toBe(true)
+      return focus.probe
+    }
+    expect(await probeAfter('care_photo', photo(30))).toBe('用心照顧，每一天')
+    expect(await probeAfter('care_photo', photo(20))).toBeNull()
+    expect(await probeAfter('care_photo', photo(10))).toBeNull()
+    expect(await probeAfter('care_photo', photo(10, 3))).toBe('用心照顧，每一天')
+    expect(await probeAfter('care_photo', photo(40, 3))).toBeNull()
+    expect(await probeAfter('hope_photo', photo(10, 2))).toBe('我們的期許')
+    expect(await probeAfter('care_photo', photo(60, 3))).toBe('用心照顧，每一天')
   })
 
   it('每一則的 payload 只 JSON 複製一次（在 buildDraftMessage 裡），不先複製再複製', async () => {

@@ -116,7 +116,7 @@ describe('消息欄位的預設值與檢查', () => {
     expect(CONTENT_KIND_LABELS.campus_faq).toBe('各校常見問題')
     expect(CONTENT_KIND_LABELS.campus_news).toBe('各校消息與活動')
     expect(contentEditorPath('campus_news', 'minghua')).toBe('/content/campus-news?campus=minghua')
-    expect(contentPublicPath('campus_news', 'minghua')).toBe('/')
+    expect(contentPublicPath('campus_news', 'minghua')).toBe('/#latest-news')
     expect(contentPreviewPath('campus_news', 'minghua')).toBe('/preview')
   })
 })

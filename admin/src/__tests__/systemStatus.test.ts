@@ -15,7 +15,7 @@ import { canListNavItem, navItem, NAV_GROUPS } from '../router/nav'
 import { useAuthStore } from '../stores/auth'
 import { campusAdmin, cleanup, mountWith, reception } from './admissionsTestKit'
 import { testUser } from './fixtures'
-import { DATASET_LABELS, ITEM_LABELS, STEP_LABELS, TEST_EMAIL_ERROR_TEXT, describeItem, itemLink } from '../utils/systemStatusFormat'
+import { DATASET_LABELS, ITEM_LABELS, STEP_LABELS, TEST_EMAIL_ERROR_TEXT, describeItem, itemLink, needsAction, statusTag } from '../utils/systemStatusFormat'
 import { ERROR_SOURCE_LABELS, errorTitle, formatRelativeTime } from '../utils/errorReportFormat'
 
 const backendSources = import.meta.glob('../../../backend/app/**/*.py', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
@@ -77,7 +77,7 @@ describe('文案', () => {
   })
 
   it('其他公開資料：失敗寫原因、過期寫天數、沒匯入寫尚未匯入、正常寫版本與更新時間', () => {
-    expect(describeItem(item('income', 'attention', { imported: true, label: '112', error: 'HTTP 503', stale: false, stale_days: 33 }), 'datasets')).toBe('最近一次同步失敗：HTTP 503')
+    expect(describeItem(item('income', 'attention', { imported: true, label: '112', error: 'HTTP 503', stale: false, stale_days: 33 }), 'datasets')).toBe('最近一次同步失敗：資料來源網站回應錯誤（503）')
     expect(describeItem(item('births', 'attention', { imported: true, label: '115-09', error: null, stale: true, stale_days: 33, auto_sync_off: false }), 'datasets')).toBe('超過 33 天沒有更新')
     expect(describeItem(item('income', 'info', { imported: false, error: null, stale: false }), 'datasets')).toBe('尚未匯入')
     expect(describeItem(item('births', 'ok', { imported: true, label: '115-09', synced_at: '2026-10-10T00:00:00Z', checked_at: '2026-10-14T00:00:00Z', error: null, stale: false, stale_days: 33, auto_sync_off: false }), 'datasets'))
@@ -87,7 +87,18 @@ describe('文案', () => {
   it('公開資料過期但自動同步沒開：說明寫出自動同步沒開，同步出過錯時仍先寫原因', () => {
     const stale = { imported: true, label: '115-09', error: null, stale: true, stale_days: 33, auto_sync_off: true }
     expect(describeItem(item('births', 'info', stale), 'datasets')).toBe('超過 33 天沒有更新（自動同步沒開，資料不會自己更新）')
-    expect(describeItem(item('births', 'attention', { ...stale, error: 'HTTP 503' }), 'datasets')).toBe('最近一次同步失敗：HTTP 503')
+    expect(describeItem(item('births', 'attention', { ...stale, error: 'HTTP 503' }), 'datasets')).toBe('最近一次同步失敗：資料來源網站回應錯誤（503）')
+  })
+
+  it('同步失敗的原因不直接印程式的錯誤名稱（2026-12-22）：連不上寫連不上，其他的留代碼給技術人員', () => {
+    const reason = (error: string, imported = true) => describeItem(item('income', 'attention', { imported, label: '112', error, stale: false, stale_days: 33 }), 'datasets')
+    for (const name of ['ConnectTimeout', 'ConnectError', 'ReadTimeout', 'RemoteProtocolError']) {
+      expect(reason(`下載或匯入失敗：${name}`)).toBe('最近一次同步失敗：連不上資料來源的網站，或對方太久沒有回應')
+    }
+    expect(reason('下載失敗：HTTP 404', false)).toBe('還沒匯入成功：資料來源網站回應錯誤（404）')
+    expect(reason('下載或匯入失敗：KeyError')).toBe('最近一次同步失敗：資料處理時出錯，請技術人員查看（KeyError）')
+    // 後端自己寫的中文原因照樣顯示。
+    expect(reason('新名單營業中只有 12 所，比上次少太多，沒有換版')).toBe('最近一次同步失敗：新名單營業中只有 12 所，比上次少太多，沒有換版')
   })
 
   it('維護排程：停擺、失敗步驟用中文、剛啟動', () => {
@@ -204,9 +215,14 @@ describe('頁面', () => {
     expect(off.wrapper.findAll('h2').map((h) => h.text())).not.toContain('公開資料')
   })
 
-  it('正常、要注意、資訊、關閉四種狀態各自的標籤文字與顏色', async () => {
+  it('標籤寫那一列實際的狀態與顏色，沒有狀態可寫的不放；標籤寫過的字，說明不再重複', async () => {
     const { wrapper } = await mountPage(status({
-      services: [item('smtp', 'attention'), item('turnstile', 'info', { configured: false }), item('geo_auto_sync', 'off', { enabled: false })],
+      services: [
+        item('smtp', 'attention'), item('turnstile', 'info', { configured: false }), item('geo_auto_sync', 'off', { enabled: false }),
+        item('admissions', 'info', { enabled: true }), item('media_storage', 'info', { storage: 'local' }),
+      ],
+      datasets: [item('income', 'info', { imported: false, error: null, stale: false })],
+      notifications: [item('failed_outbox', 'info', { count: 2, retrying: 0 }), item('failed_publish_jobs', 'ok', { count: 0 })],
       background: [item('maintenance', 'ok', { running: true, interval_seconds: 60, stale_minutes: 5, last_completed_at: '2026-10-15T03:59:00Z', last_clean_at: null, failed_steps: [], stalled: false })],
     }))
     const tag = (key: string) => wrapper.get(`li.status-row[data-key="${key}"] .el-tag`)
@@ -214,10 +230,57 @@ describe('頁面', () => {
     expect(tag('maintenance').classes()).toContain('el-tag--success')
     expect(tag('smtp').text()).toBe('要注意')
     expect(tag('smtp').classes()).toContain('el-tag--danger')
-    expect(tag('turnstile').text()).toBe('資訊')
+    expect(tag('turnstile').text()).toBe('未設定')
     expect(tag('turnstile').classes()).toContain('el-tag--info')
     expect(tag('geo_auto_sync').text()).toBe('關閉')
     expect(tag('geo_auto_sync').classes()).toContain('el-tag--info')
+    expect(tag('admissions').text()).toBe('開啟')
+    expect(tag('income').text()).toBe('尚未匯入')
+    expect(tag('failed_outbox').text()).toBe('待處理')
+    expect(tag('failed_outbox').classes()).toContain('el-tag--warning')
+    expect(wrapper.find('li.status-row[data-key="media_storage"] .el-tag').exists()).toBe(false)
+    expect(wrapper.findAll('.el-tag').map((el) => el.text())).not.toContain('資訊')
+
+    const text = (key: string) => wrapper.find(`li.status-row[data-key="${key}"] .status-row__text`)
+    expect(text('turnstile').text()).toBe('官網預約表單沒有機器人驗證（送單次數上限照常）')
+    expect(text('geo_auto_sync').text()).toBe('公開資料只能手動匯入')
+    expect(text('admissions').exists()).toBe(false)
+    expect(text('income').exists()).toBe(false)
+  })
+
+  it('最上面先寫有幾項要處理、是哪幾項，按了到那一列；都正常時寫一句沒有', async () => {
+    const { wrapper } = await mountPage()
+    const todo = wrapper.get('.status-todo')
+    expect(todo.text()).toContain('2 項要處理')
+    const buttons = todo.findAll('button')
+    expect(buttons.map((b) => b.text())).toEqual(['寄信', '排程發布失敗'])
+    const row = wrapper.get('li.status-row[data-key="failed_publish_jobs"]').element as HTMLElement
+    row.scrollIntoView = vi.fn()
+    await buttons[1]!.trigger('click')
+    expect(row.scrollIntoView).toHaveBeenCalled()
+    cleanup()
+    const fine = await mountPage(status({ services: [item('smtp', 'ok', { provider: 'resend', sender: 'a@b.example' })], notifications: [item('failed_outbox', 'info', { count: 0, retrying: 2 })] }))
+    expect(fine.wrapper.find('.status-todo').exists()).toBe(false)
+    expect(fine.wrapper.text()).toContain('目前沒有要處理的項目')
+  })
+
+  it('要處理的定義：要注意的，加上寄送失敗與排程發布失敗有筆數的；還在自動重試的不算', () => {
+    expect(needsAction(item('maintenance', 'attention', {}), 'background')).toBe(true)
+    expect(needsAction(item('failed_outbox', 'info', { count: 1, retrying: 2 }), 'notifications')).toBe(true)
+    expect(needsAction(item('failed_outbox', 'info', { count: 0, retrying: 2 }), 'notifications')).toBe(false)
+    expect(statusTag(item('failed_outbox', 'info', { count: 0, retrying: 2 }), 'notifications')?.text).toBe('重試中')
+    expect(statusTag(item('births', 'info', { imported: true, stale: true, auto_sync_off: true }), 'datasets')?.text).toBe('沒有更新')
+    expect(statusTag(item('smtp', 'info', { sink: true }), 'services')?.text).toBe('測試用')
+    expect(statusTag(item('retention_auto_run', 'info', { env_allowed: true }), 'services')?.text).toBe('開啟')
+  })
+
+  it('錯誤回報的「看錯誤」按了到下面的錯誤區塊', async () => {
+    const { wrapper } = await mountPage(status({ background: [item('error_reports', 'attention', { open_last_24h: 2 })] }))
+    const panel = wrapper.get('#errors').element as HTMLElement
+    panel.scrollIntoView = vi.fn()
+    await wrapper.get('li.status-row[data-key="error_reports"] a').trigger('click')
+    await flushPromises()
+    expect(panel.scrollIntoView).toHaveBeenCalled()
   })
 
   it('有處理連結的列顯示連結，沒有的列不顯示', async () => {
@@ -254,7 +317,7 @@ describe('頁面', () => {
     await wrapper.findAll('button').find((b) => b.text() === '重新載入')!.trigger('click')
     await flushPromises()
     expect(statusCalls(get)).toHaveLength(2)
-    expect(wrapper.find('.el-alert').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('讀不到系統狀態')
     expect(wrapper.find('li.status-row[data-key="smtp"]').exists()).toBe(true)
   })
 

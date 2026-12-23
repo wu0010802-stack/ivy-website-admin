@@ -157,7 +157,7 @@ describe('換欄：拖曳與確認框（規格 6.3）', () => {
       to_stage: 'deposited', expected_version: 2, reason: null, deposit_collector: '林老師',
       enrolled_on: null, grade: null, target_school_year: null, target_semester: null, withdraw_reason_category: null,
     })
-    expect(success).toHaveBeenCalledWith('已更新階段')
+    expect(success).toHaveBeenCalledWith('王小安 已移到「已預繳」')
     expect(pathsTo(get, '/admin/admissions/board')).toHaveLength(2)
   })
 

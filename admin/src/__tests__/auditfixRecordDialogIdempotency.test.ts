@@ -3,6 +3,7 @@ import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import RecordDialog from '../components/admissions/RecordDialog.vue'
 import { ApiError } from '../api/client'
 import { cleanup, mockPost, mountWith, options, visit } from './admissionsTestKit'
+import { BIRTHDAY_PLACEHOLDER } from '../utils/birthday'
 
 afterEach(cleanup)
 
@@ -24,7 +25,7 @@ async function openAdd() {
 
 async function fill(wrapper: VueWrapper, name: string) {
   typeInto(field('input[aria-label="幼生姓名"]'), name)
-  wrapper.findAllComponents({ name: 'ElDatePicker' }).find((c) => c.props('placeholder') === '選擇生日')!.vm.$emit('update:modelValue', '2023-03-02')
+  wrapper.findAllComponents({ name: 'ElDatePicker' }).find((c) => c.props('placeholder') === BIRTHDAY_PLACEHOLDER)!.vm.$emit('update:modelValue', '2023-03-02')
   await flushPromises()
 }
 

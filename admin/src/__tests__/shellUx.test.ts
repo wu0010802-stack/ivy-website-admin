@@ -102,6 +102,43 @@ describe('頁首「查看官網」（shell-1）', () => {
   })
 })
 
+// ------------------------------------------------------------- 手機選單
+describe('手機選單（2026-12-22）', () => {
+  it('每次打開都看得到目前這一頁，不只第一次：選單關著時換了頁，再打開也要捲過去', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue([] as never)
+    vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({ matches: query === '(max-width: 900px)', media: query, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList)
+    // 選單可視範圍 100–500、每一項高 40；選單關著時量不到（高度 0），和瀏覽器一樣。
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const rect = (top: number, height: number) => ({ top, bottom: top + height, height, left: 0, right: 200, width: 200, x: 0, y: top, toJSON() {} }) as DOMRect
+      if (this.closest('[style*="display: none"]')) return rect(0, 0)
+      if (this.classList.contains('sidebar__nav')) return rect(100, 400)
+      const nav = this.closest('.sidebar__nav')
+      if (!nav || !this.classList.contains('sidebar__link')) return rect(0, 0)
+      return rect(100 + [...nav.querySelectorAll('.sidebar__link')].indexOf(this) * 40 - nav.scrollTop, 40)
+    })
+    const pinia = createPinia()
+    const auth = useAuthStore(pinia)
+    auth.user = user('super_admin')
+    auth.features = { password_reset_email: false, admissions: true }
+    const router = createRouter({ history: createMemoryHistory(), routes: [
+      { path: '/', component: AdminLayout, children: [{ path: ':rest(.*)*', component: { render: () => h('div') } }] },
+      { path: '/login', name: 'login', component: { render: () => h('div') } },
+    ] })
+    await router.push('/')
+    await router.isReady()
+    // transition 不替換：選單收完才會拆掉內容，跟瀏覽器一樣。
+    const wrapper = mount(RouterView, { attachTo: document.body, global: { plugins: [pinia, router, ElementPlus], stubs: { transition: false } } })
+    wrappers.push(wrapper)
+    const openMenu = async () => { await wrapper.get('.top__menu').trigger('click'); await flushPromises(); await flushPromises() }
+    await openMenu()
+    expect(wrapper.findComponent(AdminSidebar).get('.sidebar__nav').element.scrollTop).toBe(0)
+    await router.push('/line-notifications')
+    await vi.waitFor(() => expect(wrapper.findComponent(AdminSidebar).exists()).toBe(false))
+    await openMenu()
+    expect(wrapper.findComponent(AdminSidebar).get('.sidebar__nav').element.scrollTop).toBeGreaterThan(0)
+  })
+})
+
 // ------------------------------------------------------------- 使用小技巧
 describe('頁首「使用小技巧」（2026-11-20 從側欄搬來）', () => {
   async function layoutAt(path: string) {
@@ -137,6 +174,122 @@ describe('頁首「使用小技巧」（2026-11-20 從側欄搬來）', () => {
     expect(dashboard.wrapper.get('a.top__tips').attributes('href')).toBe('/tips')
     const tipsPage = await layoutAt('/tips?section=visits')
     expect(tipsPage.wrapper.get('a.top__tips').attributes('aria-current')).toBe('page')
+  })
+})
+
+// ------------------------------------------------------------- 返回時的捲動位置
+describe('看完一筆按返回，清單回到剛才的位置（2026-12-22）', () => {
+  let height = 0
+  let grow: (() => void) | null = null
+  async function layout(atLoad: { top: number } | null = null, path = '/visit-requests/a') {
+    vi.spyOn(api, 'get').mockResolvedValue({} as never)
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { grow = callback }
+      observe() {}
+      unobserve() {}
+      disconnect() { grow = null }
+    })
+    vi.spyOn(document.documentElement, 'scrollHeight', 'get').mockImplementation(() => height)
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined)
+    const toTop = vi.spyOn(Element.prototype, 'scrollIntoView')
+    const pinia = createPinia()
+    useAuthStore(pinia).user = user('reception')
+    const router = createRouter({ history: createMemoryHistory(), routes: [
+      { path: '/', component: AdminLayout, children: [{ path: ':rest(.*)*', component: { render: () => h('div') } }] },
+      { path: '/login', name: 'login', component: { render: () => h('div') } },
+    ] })
+    // 瀏覽歷程記的捲動位置：上一頁回來、重新整理才有，點連結進來的是 null。
+    let scroll = atLoad
+    Object.defineProperty(router.options.history, 'state', { configurable: true, get: () => ({ scroll }) })
+    await router.push(path)
+    await router.isReady()
+    const wrapper = mount(RouterView, { attachTo: document.body, global: { plugins: [pinia, router, ElementPlus] } })
+    wrappers.push(wrapper)
+    await flushPromises()
+    if (!atLoad) scrollTo.mockClear()
+    toTop.mockClear()
+    const goTo = async (path: string, saved: { top: number } | null) => {
+      scroll = saved
+      await router.push(path)
+      await flushPromises()
+    }
+    return { goTo, scrollTo, toTop }
+  }
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); grow = null })
+
+  it('點連結進來：從最上面看起', async () => {
+    const { goTo, scrollTo, toTop } = await layout()
+    await goTo('/visit-requests', null)
+    expect(toTop).toHaveBeenCalledOnce()
+    expect(scrollTo).not.toHaveBeenCalled()
+  })
+
+  it('返回：清單還沒讀完先捲到能捲的地方，長高了再捲到剛才的位置', async () => {
+    const { goTo, scrollTo, toTop } = await layout()
+    height = window.innerHeight + 40
+    await goTo('/visit-requests', { top: 900 })
+    expect(toTop).not.toHaveBeenCalled()
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 40)
+    height = window.innerHeight + 2000
+    grow!()
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 900)
+  })
+
+  it('捲到之後上面又多出一塊：再對一次；一陣子沒變才放手', async () => {
+    const { goTo, scrollTo } = await layout()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    height = window.innerHeight + 2000
+    await goTo('/visit-requests', { top: 900 })
+    vi.advanceTimersByTime(500)
+    height += 700
+    grow!()
+    expect(scrollTo.mock.calls).toEqual([[0, 900], [0, 900]])
+    vi.advanceTimersByTime(500)
+    expect(grow).not.toBeNull()
+    vi.advanceTimersByTime(200)
+    expect(grow).toBeNull()
+  })
+
+  it('重新整理也回到剛才的位置', async () => {
+    height = window.innerHeight + 2000
+    const { scrollTo } = await layout({ top: 900 })
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 900)
+  })
+
+  // 使用小技巧：返回時只展開網址那一條、搜尋字也清掉了，頁高和離開時不同，照舊位置捲會停在別條。
+  it('網址指到頁面裡的某一條（#tip-…）：由那一頁自己捲過去，返回、重新整理都不用記著的位置蓋掉', async () => {
+    height = window.innerHeight + 2000
+    const { goTo, scrollTo, toTop } = await layout()
+    await goTo('/tips#tip-exclude', { top: 900 })
+    expect(toTop).toHaveBeenCalledOnce()
+    expect(scrollTo).not.toHaveBeenCalled()
+    const reloaded = await layout({ top: 900 }, '/tips#tip-exclude')
+    expect(reloaded.scrollTo).not.toHaveBeenCalled()
+  })
+
+  it('網址留著 #main（按過「跳到主要內容」）：照樣回到剛才的位置', async () => {
+    height = window.innerHeight + 2000
+    const { goTo, scrollTo } = await layout()
+    await goTo('/visit-requests#main', { top: 900 })
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 900)
+  })
+
+  it('還在等清單時人已經自己捲了：不搶', async () => {
+    const { goTo, scrollTo } = await layout()
+    height = window.innerHeight
+    await goTo('/visit-requests', { top: 900 })
+    window.dispatchEvent(new Event('wheel'))
+    expect(grow).toBeNull()
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 0)
+  })
+
+  it('還沒捲到就又換頁：前一次的不再作用', async () => {
+    const { goTo, toTop } = await layout()
+    height = window.innerHeight
+    await goTo('/visit-requests', { top: 900 })
+    await goTo('/visit-calendar', null)
+    expect(grow).toBeNull()
+    expect(toTop).toHaveBeenCalledOnce()
   })
 })
 

@@ -102,7 +102,7 @@ onMounted(() => load())
 </script>
 
 <template>
-  <section id="errors" class="panel" aria-labelledby="status-errors">
+  <section id="errors" class="panel" aria-labelledby="status-errors" tabindex="-1">
     <div class="panel__head">
       <h2 id="status-errors">錯誤回報</h2>
       <div class="errors__tools">

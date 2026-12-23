@@ -16,7 +16,8 @@ import { usePermissions } from './usePermissions'
 import { useVisitStaff } from './useVisitStaff'
 import { useFamilyAdmissions } from './useFamilyAdmissions'
 import { arrivalFormLead } from './useArrivalAdmissionsForm'
-import { arrivalAdmissionsNote, earlyArrivalNote } from './visitAttendance'
+import { ARRIVAL_BOX, ARRIVAL_FINAL, NO_SHOW_BOX, NO_SHOW_FINAL, arrivalAdmissionsNote, earlyArrivalNote } from './visitAttendance'
+import { touchDevice } from './focusField'
 import { readVisitNoteDraft, writeVisitNoteDraft } from './visitNoteDraft'
 import { followUpDue as isFollowUpDue, followUpTracked as isFollowUpTracked, staffSlotsRange, taipeiDay } from '../utils/visitSchedule'
 
@@ -65,6 +66,8 @@ export function useVisitCase(id: Readonly<Ref<string>>, hooks: VisitCaseHooks = 
   const rescheduleReason = ref('')
   // 改期表單先收起來，要用再展開。
   const manualRescheduleOpen = ref(false)
+  // 每按一次「改場次」加一：表單已經展開時再按，也要把人帶回表單。
+  const rescheduleAsked = ref(0)
   // 聯絡紀錄草稿：被打斷時存在這個分頁，回到同一筆帶回（composables/visitNoteDraft.ts）。
   const newNote = ref(readVisitNoteDraft(id.value))
   watch(newNote, (text) => writeVisitNoteDraft(id.value, text))
@@ -101,6 +104,8 @@ export function useVisitCase(id: Readonly<Ref<string>>, hooks: VisitCaseHooks = 
   const noteDirty = computed(() => canHandle.value && !familyVisit.value && !familyPending.value && newNote.value.trim() !== '')
 
   const error = ref<string | null>(null)
+  // 找不到這筆（404）：重讀也不會有，畫面不放「重新載入」。
+  const notFound = ref(false)
 
   // 「下一筆」換 id 時元件不重新掛載：換案件就加一，舊案件較晚回來的
   // 回應不能蓋掉畫面（否則畫面是家長 A、送出卻寫到案件 B）。
@@ -162,7 +167,8 @@ export function useVisitCase(id: Readonly<Ref<string>>, hooks: VisitCaseHooks = 
         notifyWarning('無法更新案件，畫面可能不是最新。')
         return
       }
-      error.value = err instanceof ApiError && err.status === 404 ? '找不到這筆案件，可能已被移除或不在你的校區範圍。' : '無法讀取案件'
+      notFound.value = err instanceof ApiError && err.status === 404
+      error.value = notFound.value ? '找不到這筆案件，可能已被移除或不在你的校區範圍。' : '無法讀取案件'
     } finally {
       if (gen === generation) loading.value = false
     }
@@ -189,8 +195,10 @@ export function useVisitCase(id: Readonly<Ref<string>>, hooks: VisitCaseHooks = 
     }
   }
 
+  // 頁首的「改場次」與設定列的連結共用；焦點與捲動由 VisitCaseSettings 看著 rescheduleAsked 處理。
   async function openReschedule() {
     manualRescheduleOpen.value = true
+    rescheduleAsked.value += 1
     await loadRescheduleSlots()
   }
 
@@ -353,7 +361,11 @@ export function useVisitCase(id: Readonly<Ref<string>>, hooks: VisitCaseHooks = 
           confirmButtonText: '取消預約',
           confirmButtonClass: 'el-button--danger',
           cancelButtonText: '先不要',
-          autofocus: false,
+          closeOnClickModal: false,
+          // 多行欄位（2026-12-22）：Enter 是換行。單行的話打完原因按 Enter 會直接取消預約，紅鈕都還沒按。
+          // 有輸入欄的確認框，自動聚焦是放進輸入欄，不是紅鈕；邊講電話就能直接打原因。
+          inputType: 'textarea',
+          autofocus: !touchDevice(),
           inputPlaceholder: '取消原因（選填，會記在案件歷程）',
           inputValidator: (value: string) => !value || value.length <= 500 || '原因最多 500 字',
           type: 'warning',
@@ -384,11 +396,7 @@ export function useVisitCase(id: Readonly<Ref<string>>, hooks: VisitCaseHooks = 
     if (!target) return
     const { gen, current } = target
     try {
-      await ElMessageBox.confirm('標記後這筆案件會結案。這一場的名額仍算已使用，不會再開放給別人。', '標記為未到場？', {
-        confirmButtonText: '標記未到場',
-        cancelButtonText: '先不要',
-        type: 'warning',
-      })
+      await ElMessageBox.confirm(`標記後${NO_SHOW_FINAL}`, '標記為未到場？', NO_SHOW_BOX)
     } catch {
       return
     }
@@ -449,7 +457,7 @@ export function useVisitCase(id: Readonly<Ref<string>>, hooks: VisitCaseHooks = 
       await ElMessageBox.confirm(
         `${current.parent_name} 的參觀時間會從 ${formatSlotWhen(current.slot)} 改到 ${formatSlotWhen(target)}，原場次名額釋出。${parentMailNote.value}`,
         '改期？',
-        { confirmButtonText: '確認改期', cancelButtonText: '先不要', type: 'info' },
+        { confirmButtonText: '確認改期', cancelButtonText: '先不要', type: 'info', closeOnClickModal: false },
       )
     } catch {
       return
@@ -531,11 +539,7 @@ export function useVisitCase(id: Readonly<Ref<string>>, hooks: VisitCaseHooks = 
       : withAdmissions ? arrivalAdmissionsNote(opensFormNow) : ''
     if (message) {
       try {
-        await ElMessageBox.confirm(message, early ? '家長提早到了？' : '標記已到場？', {
-          confirmButtonText: '標記已到場',
-          cancelButtonText: '先不要',
-          type: 'info',
-        })
+        await ElMessageBox.confirm(`${message}${ARRIVAL_FINAL}`, early ? '家長提早到了？' : '標記已到場？', ARRIVAL_BOX)
       } catch {
         return
       }
@@ -599,6 +603,12 @@ export function useVisitCase(id: Readonly<Ref<string>>, hooks: VisitCaseHooks = 
     if (!family.visit.value) return
     arrivalLead.value = ''
     arrivalOpen.value = true
+  }
+
+  // 招生資料表單存好：清單上那一列的「填招生資料」也要跟著收掉。
+  function onAdmissionsSaved(next: RecruitmentVisit) {
+    family.replaceVisit(next)
+    hooks.onChanged?.()
   }
 
   function onFamilyChanged(next: RecruitmentVisit) {
@@ -696,7 +706,7 @@ export function useVisitCase(id: Readonly<Ref<string>>, hooks: VisitCaseHooks = 
   })
 
   return reactive({
-    detail, notes, availableSlots, slotsState, loading, error, newNote, followUpAt, rescheduleSlotId, rescheduleReason, manualRescheduleOpen,
+    detail, notes, availableSlots, slotsState, loading, error, notFound, newNote, followUpAt, rescheduleSlotId, rescheduleReason, manualRescheduleOpen, rescheduleAsked,
     pendingAction, busy, bookingDataOpen, rebookOpen, detailsOpen, arrivalOpen, arrivalLead, emailEnabled, clockNow,
     canHandle, canManage, canEditDetails, staff, family,
     canReadAdmissions: family.canRead, canCreateAdmissions: family.canWrite, admissionsVisit: family.visit,
@@ -707,7 +717,7 @@ export function useVisitCase(id: Readonly<Ref<string>>, hooks: VisitCaseHooks = 
     statusDisplay, confirmedAtShown, followUpTracked, followUpDue, followUpPast, linkApplicable, isWebCase,
     latestFamilyContact, callPhone, bookingDataTitle,
     load, refreshDetail, refreshIfStale, cancel, markNoShow, markCompleted, markCompletedEarly, openArrivalForm, openAdmissionsForm, opensForm, reschedule, openReschedule, loadRescheduleSlots,
-    addNote, onFamilyChanged, onRebooked, onDetailsSaved, onDetailsConflict, slotLabel, chosenSlotText,
+    addNote, onAdmissionsSaved, onFamilyChanged, onRebooked, onDetailsSaved, onDetailsConflict, slotLabel, chosenSlotText,
   })
 }
 
