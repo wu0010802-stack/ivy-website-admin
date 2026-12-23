@@ -2,14 +2,15 @@
 from __future__ import annotations
 
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import select, text
 
-from app.common.timezones import today_local
+from app.common.timezones import OPERATING_TZ, today_local
 from app.operations import engagement_service
 from app.operations.models import ENGAGEMENT_RETENTION_DAYS, EngagementVisit
+from tests.analytics_fixtures import add_case, taipei
 
 URL = "/api/website/v1/public/engagement"
 ADMIN_URL = "/api/website/v1/admin/analytics/engagement"
@@ -275,9 +276,10 @@ async def test_journey_campaigns_device_and_trend(admin_client, public_client, d
     ]
 
     assert len(body["daily"]) == 7
-    assert body["daily"][-1] == {"day": today_local().isoformat(), "visits": 7, "sessions": 4}
+    assert body["daily"][-1] == {"day": today_local().isoformat(), "visits": 7, "sessions": 4, "bookings": 0}
     assert body["previous"] == {
         "visits": 1, "sessions": 1, "booked_sessions": 0, "booked_rate": 0.0, "median_session_ms": 20_000, "pages_per_session": 1.0,
+        "bookings": 0,
     }
     about = next(row for row in body["pages"] if row["page"] == "about")
     assert (about["visits"], about["previous_visits"]) == (1, 1)
@@ -532,6 +534,54 @@ async def test_previous_period_only_when_it_is_entirely_after_stats_start(db_ses
     partial = await engagement_service.get_engagement_summary(db_session, 7, stats_start=today - timedelta(days=12))
     assert partial["since"] == (today - timedelta(days=6)).isoformat() and len(partial["daily"]) == 7
     assert partial["previous"] is None
+
+
+@pytest.mark.asyncio
+async def test_previous_period_stops_at_the_same_time_of_day(db_session, monkeypatch):
+    """2026-12-23：今天還沒過完，上一期的最後一天也只算到同一個時刻。拿整天去比，早上看一定是「比上一期少」。"""
+    now = datetime(2026, 12, 23, 1, 30, tzinfo=timezone.utc)  # 台北 09:30
+    monkeypatch.setattr(engagement_service, "now_utc", lambda: now)
+    week_ago = now - timedelta(days=7)
+    for offset in (timedelta(hours=-1), timedelta(hours=3), timedelta(days=-2, hours=5)):
+        visit = _stored_visit((week_ago + offset).astimezone(OPERATING_TZ).date())
+        visit.updated_at = week_ago + offset
+        db_session.add(visit)
+    for sent in (week_ago - timedelta(hours=1), week_ago + timedelta(hours=3), now - timedelta(days=9), now - timedelta(minutes=5)):
+        await add_case(db_session, created_at=sent)
+    await db_session.commit()
+
+    summary = await engagement_service.get_engagement_summary(db_session, 7, booking_campuses=frozenset({"yihua"}))
+    # 上週三 08:30 與上週一那兩次算、上週三 12:30 那次不算；預約同一個切點。
+    assert summary["previous"]["sessions"] == 2
+    assert next((row["previous_visits"] for row in summary["pages"]), None) is None  # 這一期沒有瀏覽，沒有列可比
+    assert summary["previous"]["bookings"] == 2
+    # 這一期：上週三 12:30 已經是一週前那天、不在近 7 天裡，只有剛剛那一筆。
+    assert summary["daily"][-1] == {"day": "2026-12-23", "visits": 0, "sessions": 0, "bookings": 1}
+    assert sum(row["bookings"] for row in summary["daily"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_daily_bookings_follow_the_same_rules_as_the_campus_counts(admin_client, db_session):
+    """每天的實際預約：官網送出、沒被排除，用台北的日期歸日；每天加起來等於各校加起來。"""
+    today = today_local()
+    await add_case(db_session, created_at=taipei(today, 0, 5))
+    await add_case(db_session, campus_key="minghua", created_at=taipei(today - timedelta(days=1), 23, 55))
+    await add_case(db_session, created_at=taipei(today - timedelta(days=1), 9), source="phone")
+    excluded = await add_case(db_session, created_at=taipei(today - timedelta(days=1), 10))
+    await db_session.execute(
+        text("UPDATE visit_requests SET excluded_at = now(), exclude_reason = 'test' WHERE id = :id"), {"id": excluded}
+    )
+    await db_session.commit()
+
+    body = (await admin_client.get(f"{ADMIN_URL}?days=7")).json()
+    assert [row["bookings"] for row in body["daily"]] == [0, 0, 0, 0, 0, 1, 1]
+    assert sum(row["bookings"] for row in body["daily"]) == sum(row["bookings"] for row in body["campuses"]) == 2
+    # 裝置只篩造訪：案件不分裝置，數字不變。
+    mobile = (await admin_client.get(f"{ADMIN_URL}?days=7&device=mobile")).json()
+    assert [row["bookings"] for row in mobile["daily"]] == [0, 0, 0, 0, 0, 1, 1]
+    # 沒有任何一校的招生統計權限：每日與上一期都不給預約數。
+    hidden = await engagement_service.get_engagement_summary(db_session, 7)
+    assert {row["bookings"] for row in hidden["daily"]} == {None} and hidden["previous"]["bookings"] is None
 
 
 @pytest.mark.asyncio

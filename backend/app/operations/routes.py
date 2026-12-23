@@ -436,13 +436,16 @@ async def resolve_error_group(
 async def get_traffic(
     request: Request,
     days: int = Query(28, ge=7, le=90),
+    device: Literal["mobile", "desktop"] | None = Query(None, description="瀏覽次數只看手機或電腦；省略＝全部。速度本來就分裝置，不受影響"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ) -> dict:
     # 全站匿名彙總（沒有個資、也不分權限範圍）；成效統計頁 2026-11-29 起只給總管理者。
     require_scope(current_user, "analytics.site")
     # 期間碰到成效統計的起算日就從起算日開始（since 會晚於「今天往前 days 天」）。
-    summary = await traffic_service.get_traffic_summary(db, days, request.app.state.settings.analytics_stats_start)
+    summary = await traffic_service.get_traffic_summary(
+        db, days, request.app.state.settings.analytics_stats_start, device=device
+    )
     summary["as_of"] = now_utc()
     return summary
 
@@ -461,10 +464,17 @@ class EngagementTotalsOut(EngagementPeriodOut):
     mobile_sessions: int
 
 
+class EngagementPreviousOut(EngagementPeriodOut):
+    # 上一期（算到同一個時刻）官網實際送出的預約數；沒有招生統計權限是 null。
+    bookings: int | None
+
+
 class EngagementDailyOut(BaseModel):
     day: date
     visits: int
     sessions: int
+    # 那天官網實際送出的預約數（不分裝置）；沒有招生統計權限是 null。
+    bookings: int | None
 
 
 class EngagementStoryOut(BaseModel):
@@ -667,8 +677,8 @@ class EngagementSummaryOut(BaseModel):
     as_of: datetime
     device: Literal["mobile", "desktop"] | None
     totals: EngagementTotalsOut
-    # 上一期（往前同樣天數）；紀錄只留 90 天，選 90 天時沒有上一期。
-    previous: EngagementPeriodOut | None
+    # 上一期（往前同樣天數，算到同一個時刻）；紀錄只留 90 天，選 90 天時沒有上一期。
+    previous: EngagementPreviousOut | None
     cohorts: list[EngagementCohortOut]
     daily: list[EngagementDailyOut]
     pages: list[EngagementPageOut]
