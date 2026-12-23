@@ -74,7 +74,7 @@ function quietStats(): AdmissionsStats {
     decision_summary: { current_month: snap, rolling_30d: snap, rolling_90d: snap, ytd: snap },
     funnel_snapshot: { visit: 1, deposit: 0, enrolled: 0, transfer_term: 0, effective_deposit: 0, pending_deposit: 0 },
     month_over_month: {
-      current_month: '115.09', previous_month: '115.08', visit: diff, deposit: diff, enrolled: diff, effective_deposit: diff,
+      current_month: '115.09', previous_month: '115.08', previous_until: '2026-09-01', previous_entered_later: 0, visit: diff, deposit: diff, enrolled: diff, effective_deposit: diff,
       pending_deposit: diff, visit_to_deposit_rate: rateDiff, visit_to_enrolled_rate: rateDiff,
       deposit_to_enrolled_rate: rateDiff, effective_to_enrolled_rate: rateDiff,
     },

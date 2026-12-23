@@ -159,17 +159,19 @@ async def test_stats_matches_ivy_semantics(db_session):
         "visit": 5, "deposit": 1, "enrolled": 0, "transfer_term": 0, "effective_deposit": 1, "pending_deposit": 1,
     }
 
-    # 月比：115.09 對 115.08；delta＝round(本月－上月, 1)。
+    # 月比（2026-12-23 起是同期）：115.09 到今天（10-01），對 115.08 到一個月前的今天（09-01）；delta＝round(本月－上月, 1)。
+    # V3 是 09-02 才建檔的：09-01 那天還看不到，整筆不算、另外寫 1 筆。沒有歷程的照現在的階段：
+    # V1 V2 → 預繳 2、註冊 V1＝1、預繳未註冊 V2＝1、有效 2 → 2/2＝100.0、1/2＝50.0、1/2＝50.0、1/2＝50.0。
     assert result["month_over_month"] == {
-        "current_month": "115.09", "previous_month": "115.08",
-        "visit": {"current": 5, "previous": 3, "delta": 2},
-        "deposit": {"current": 1, "previous": 3, "delta": -2},
+        "current_month": "115.09", "previous_month": "115.08", "previous_until": date(2026, 9, 1), "previous_entered_later": 1,
+        "visit": {"current": 5, "previous": 2, "delta": 3},
+        "deposit": {"current": 1, "previous": 2, "delta": -1},
         "enrolled": {"current": 0, "previous": 1, "delta": -1},
         "effective_deposit": {"current": 1, "previous": 2, "delta": -1},
         "pending_deposit": {"current": 1, "previous": 1, "delta": 0},
         "visit_to_deposit_rate": {"current": 20.0, "previous": 100.0, "delta": -80.0},
-        "visit_to_enrolled_rate": {"current": 0.0, "previous": 33.3, "delta": -33.3},
-        "deposit_to_enrolled_rate": {"current": 0.0, "previous": 33.3, "delta": -33.3},
+        "visit_to_enrolled_rate": {"current": 0.0, "previous": 50.0, "delta": -50.0},
+        "deposit_to_enrolled_rate": {"current": 0.0, "previous": 50.0, "delta": -50.0},
         "effective_to_enrolled_rate": {"current": 0.0, "previous": 50.0, "delta": -50.0},
     }
 
@@ -602,7 +604,7 @@ async def test_rolling_windows_follow_visit_date_in_taipei(db_session):
 
 async def test_reference_month_previous_month_and_ytd_cross_year(db_session):
     """R11：參考月份與上月跨年（115.01 的上月是 114.12），年度累計只算同一個民國年。"""
-    add_visit(db_session, visit_date=date(2025, 12, 31), has_deposit=True)   # 114.12
+    add_visit(db_session, visit_date=date(2025, 12, 31), has_deposit=True, created_at=datetime(2025, 12, 31, 4, tzinfo=timezone.utc))  # 114.12
     add_visit(db_session, visit_date=date(2026, 1, 1))                        # 115.01
     add_visit(db_session, visit_date=date(2026, 1, 20), has_deposit=True)    # 115.01
     await db_session.commit()
@@ -635,6 +637,94 @@ async def test_reference_month_previous_month_and_ytd_cross_year(db_session):
 
     with pytest.raises(stats.InvalidReferenceMonth):
         await stats.query_stats(db_session, "yihua", school_year=115, semester=1, reference_month="115.13", now=NOW)
+
+
+async def test_month_over_month_compares_the_same_period(db_session):
+    """月比兩邊過了一樣多天（2026-12-23 使用者裁定）：上個月只看到一個月前的今天，狀態也是那一天的。
+    原本拿整個上個月、而且是現在的狀態來比，上個月的家長多了一個月可以決定，月中以前幾乎一定是下降。"""
+    now = datetime(2026, 12, 23, 4, tzinfo=timezone.utc)  # 台北 12/23 中午
+
+    def noon(month: int, day: int) -> datetime:
+        return datetime(2026, month, day, 4, tzinfo=timezone.utc)
+
+    def visit(month: int, day: int, *steps: tuple[datetime, str], entered: datetime | None = None, **fields) -> None:
+        """steps：什麼時候換到哪個階段；最後一個就是現在的階段。"""
+        entered = (entered or noon(month, day)) - timedelta(hours=1)  # 比同一天換階段的早，兩筆歷程才分得出先後
+        stage = steps[-1][1] if steps else "visited"
+        row = add_visit(
+            db_session, visit_date=date(2026, month, day), created_at=entered, has_deposit=stage in ("deposited", "enrolled"),
+            enrolled=stage == "enrolled", withdrawn_at=steps[-1][0] if stage == "withdrawn" else None, **fields,
+        )
+        rows.append((row, [(entered, "visited"), *steps]))
+
+    rows: list = []
+    # 11 月，看到 11/23 為止。
+    visit(11, 5, (noon(11, 10), "deposited"))
+    visit(11, 8, (noon(12, 1), "deposited"))                              # 那天還沒預繳
+    visit(11, 9, (noon(11, 10), "deposited"), transfer_term=True)         # 預繳了，但轉其他學期
+    visit(11, 12, (noon(11, 15), "deposited"), (noon(11, 20), "withdrawn"))  # 那天已經退出
+    visit(11, 13, (noon(11, 16), "deposited"), (noon(12, 10), "withdrawn"))  # 之後才退出，那天還在
+    visit(11, 2, (noon(11, 3), "deposited"), (noon(11, 20), "enrolled"), (noon(12, 2), "deposited"))  # 那天是已註冊
+    visit(11, 20, (noon(12, 5), "deposited"), entered=noon(12, 5))        # 12/5 才建檔：那天還看不到
+    visit(11, 24, (noon(11, 25), "deposited"))                            # 一個月前的今天還沒來參觀
+    # 台北換日：11/23 23:59 標的算，11/24 00:00 標的不算。
+    visit(11, 23, (datetime(2026, 11, 23, 15, 59, tzinfo=timezone.utc), "deposited"))
+    visit(11, 23, (datetime(2026, 11, 23, 16, 0, tzinfo=timezone.utc), "deposited"))
+    # 12 月到今天。
+    visit(12, 2, (noon(12, 9), "deposited"))
+    visit(12, 20)
+    # 10 月，只給「參考月份選 11 月」用：看到 11/23，整個月都算；11/24 才預繳的不算。
+    visit(10, 31, (noon(11, 23), "deposited"))
+    visit(10, 1, (noon(11, 24), "deposited"))
+    await db_session.flush()
+    for row, steps in rows:
+        before = None
+        for at, stage in steps:
+            db_session.add(RecruitmentEventLog(
+                id=uuid.uuid4(), recruitment_visit_id=row.id, from_stage=before, to_stage=stage, created_at=at,
+                event_type={"visited": "created", "deposited": "deposit_added", "enrolled": "converted", "withdrawn": "withdrawn"}[stage],
+            ))
+            before = stage
+    await db_session.commit()
+
+    async def mom(reference_month: str | None) -> dict:
+        result = await stats.query_stats(db_session, "yihua", school_year=None, semester=None, reference_month=reference_month, now=now)
+        return result["month_over_month"]
+
+    december = await mom(None)
+    assert (december["current_month"], december["previous_month"]) == ("115.12", "115.11")
+    assert (december["previous_until"], december["previous_entered_later"]) == (date(2026, 11, 23), 1)
+    # 那天看得到的 8 位（11/24 那位還沒來、12/5 那位還沒建檔）：預繳 5（含已註冊的 1 位）、有效 4、還沒註冊的 3。
+    assert december["visit"] == {"current": 2, "previous": 8, "delta": -6}
+    assert {name: december[name]["previous"] for name in ("deposit", "enrolled", "effective_deposit", "pending_deposit")} == {
+        "deposit": 5, "enrolled": 1, "effective_deposit": 4, "pending_deposit": 3,
+    }
+    assert december["visit_to_deposit_rate"] == {"current": 50.0, "previous": 62.5, "delta": -12.5}
+    assert december["visit_to_enrolled_rate"] == {"current": 0.0, "previous": 12.5, "delta": -12.5}
+    # 11 月已經過完：11 月到今天（現在的狀態），和 10 月到 11/23 比，一樣差一個月。
+    november = await mom("115.11")
+    assert (november["previous_until"], november["previous_entered_later"]) == (date(2026, 11, 23), 0)
+    assert november["visit"] == {"current": 10, "previous": 2, "delta": 8}
+    assert november["visit_to_deposit_rate"]["previous"] == 50.0
+    # 參觀日打成明年的那個月沒有「同期」可言，照現在的比。
+    assert (await mom("116.01"))["previous_until"] == date(2026, 12, 23)
+
+
+async def test_month_over_month_is_fair_when_visits_are_entered_late(db_session):
+    """每天剛好來一位、一律晚三天才建檔：看 12/10，這個月數得到 7 位，上月同期也是那天數得到的 7 位，不是 10 位。
+    整個上月同期都是後來才回頭補的（才剛開始用）：一位都不算，另外寫有幾位。"""
+    now = datetime(2026, 12, 10, 4, tzinfo=timezone.utc)
+    for month, days in ((11, 30), (12, 7)):
+        for day in range(1, days + 1):
+            seen = date(2026, month, day)
+            add_visit(db_session, visit_date=seen, created_at=datetime(2026, month, day, 4, tzinfo=timezone.utc) + timedelta(days=3))
+            add_visit(db_session, campus_key="minghua", visit_date=seen, has_deposit=True, created_at=now - timedelta(days=1))
+    await db_session.commit()
+    steady = (await stats.query_stats(db_session, "yihua", school_year=None, semester=None, reference_month=None, now=now))["month_over_month"]
+    assert (steady["visit"], steady["previous_entered_later"]) == ({"current": 7, "previous": 7, "delta": 0}, 3)
+    started = (await stats.query_stats(db_session, "minghua", school_year=None, semester=None, reference_month=None, now=now))["month_over_month"]
+    assert (started["visit"]["previous"], started["effective_deposit"]["previous"], started["previous_entered_later"]) == (0, 0, 10)
+    assert started["visit_to_deposit_rate"] == {"current": 100.0, "previous": None, "delta": None}
 
 
 async def test_invalid_reference_month_is_422(admin_client):

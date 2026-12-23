@@ -232,7 +232,7 @@ describe('招生統計：數字只算某一個入學學年時要先說', () => {
       decision_summary: { current_month: EMPTY, rolling_30d: EMPTY, rolling_90d: EMPTY, ytd: EMPTY },
       funnel_snapshot: { visit: 0, deposit: 0, enrolled: 0, pending_deposit: 0 },
       month_over_month: {
-        current_month: '115.12', previous_month: '115.11', visit: zero, deposit: zero, enrolled: zero, effective_deposit: zero,
+        current_month: '115.12', previous_month: '115.11', previous_until: '2026-11-22', previous_entered_later: 0, visit: zero, deposit: zero, enrolled: zero, effective_deposit: zero,
         visit_to_deposit_rate: same, visit_to_enrolled_rate: same, effective_to_enrolled_rate: same,
       },
       deposit_timing: { status: 'insufficient', min_events: 20, deposited: 0, missing_time: 0, half_by_day: null, checkpoints: [] },

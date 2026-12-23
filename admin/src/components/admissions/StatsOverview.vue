@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { rocMonth, taipeiToday } from '../../admissions/academic'
+import { rocMonth, shortDate, taipeiToday } from '../../admissions/academic'
 import { withEmptyMonths } from '../../admissions/monthGrade'
 import MonthlyTrendChart from './MonthlyTrendChart.vue'
 import StatsDimensionTable from './StatsDimensionTable.vue'
 import AnalyticsExplainer from '../analytics/AnalyticsExplainer.vue'
 import type { AdmissionsStats } from '../../api/types'
 import {
-  NO_VALUE, TREND_MARK, alertLevelLabel, barWidth, formatPoints, formatRate, rateLevel, trendLabel, trendOf,
+  NO_VALUE, SMALL_SAMPLE, TREND_MARK, alertLevelLabel, barWidth, formatPoints, formatRate, rateLevel, trendLabel, trendOf,
   type StatsColumn, type StatsTarget,
 } from '../../admissions/statsFormat'
 
@@ -23,6 +23,8 @@ import {
 // - 「本月」只在參考月份真的是這個月時才叫本月，不然寫月份。
 // - 卡片寫「這 7 位裡：預繳 3、註冊 0」，下面另寫這個月實際收到幾位預繳、幾位註冊（不管什麼時候來參觀）。
 // - 沒有人參觀的月份在走勢圖與月度表照列（0），不是消失。
+// - 月比改同期（2026-12-23 使用者裁定）：上個月只看到一個月前的今天，狀態也是那天的（後端照招生歷程還原）。
+//   原本拿整個上個月、現在的狀態來比，上個月的家長多了一個月可以決定，招生沒變差也幾乎一定是紅字。
 const props = defineProps<{ stats: AdmissionsStats; csvName?: (title: string) => string }>()
 const emit = defineEmits<{ navigate: [target: { tab: StatsTarget; filter: Record<string, string | number> }] }>()
 
@@ -45,10 +47,37 @@ const cards = computed<{ key: string; title: string; snapshot: Snapshot }[]>(() 
 ])
 
 const mom = computed(() => props.stats.month_over_month)
+const thisYear = () => rocMonth(taipeiToday()).split('.')[0]
+/** 不是今年的月份，日期一起寫年份：「114 年 11 月到 11/23」會被讀成去年的 11/23。 */
+const momUntil = computed(() => {
+  const { previous_month: previous, previous_until: until } = mom.value
+  if (!previous || !until) return ''
+  return previous.split('.')[0] === thisYear() ? shortDate(until) : until.replaceAll('-', '/')
+})
+const momBasis = computed(() => {
+  const { current_month: current, previous_month: previous, previous_until: until } = mom.value
+  if (!current || !previous || !until) return ''
+  const name = (month: string) => { const [year, number] = month.split('.'); return `${year === thisYear() ? '' : `${year} 年 `}${Number(number)} 月` }
+  const seen = monthInProgress.value ? '' : '參觀的'
+  // 3/31 只能比到 2/28、大月比小月也差一天：真的一樣才寫。
+  const sameDays = monthInProgress.value && until.slice(8) === taipeiToday().slice(8)
+  return `${name(current)}${seen}到今天，和 ${name(previous)}${seen}到 ${momUntil.value} 比${sameDays ? '，天數一樣' : ''}。`
+})
+/** 上月同期一位都還沒建檔（才剛開始用、後來回頭補的）：沒有可以比的，寫「—」；寫 0 會像從 0 長上來。 */
+const momBefore = (value: number) => (!mom.value.visit.previous && mom.value.previous_entered_later ? NO_VALUE : value)
+/** 比率旁邊寫人數：「3/16，上月同期 5/18」，只差一兩位時看得出來。 */
+const momCounts = (field: 'deposit' | 'enrolled') =>
+  `${mom.value[field].current}/${mom.value.visit.current}，上月同期 ${mom.value[field].previous}/${mom.value.visit.previous}`
+/** 有一邊不到 10 位就不上紅綠：月初兩三位家長，差一位就差幾十個百分點。 */
+const momTrend = (delta: number | null) => (Math.min(mom.value.visit.current, mom.value.visit.previous) < SMALL_SAMPLE ? 'none' : trendOf(delta))
 const funnel = computed(() => props.stats.funnel_snapshot)
 // 漏斗快照的比率與「本月」卡同源，讀後端已算好的值，避免前端五入與後端差 0.1。
 const rates = computed(() => props.stats.decision_summary.current_month)
-const badgeTrend = computed(() => trendOf(mom.value.visit_to_deposit_rate.delta))
+const badge = computed(() => {
+  const { delta } = mom.value.visit_to_deposit_rate
+  // 一樣就寫「持平」：「– 月比預繳率 0.0」看起來像負的（同 trendLabel）。
+  return { tone: momTrend(delta), text: delta === 0 ? '月比預繳率持平' : `${TREND_MARK[trendOf(delta)]} 月比預繳率 ${formatPoints(delta)}`.trim() }
+})
 
 // 「本範圍合計」是官網加的（園務沒有這塊）：十個數字原本同樣大小排成一片。常看的六個放上面，
 // 要先懂「轉其他學期」才讀得懂的四個收在「其他口徑」，各附一句算法。
@@ -139,7 +168,7 @@ const yearlyRows = computed(() => props.stats.by_year.map((row) => ({ ...row, la
           <slot name="reference-month">
             <span class="hint">參考月份：{{ stats.reference_month ?? '尚未指定' }}</span>
           </slot>
-          <span class="decision__badge" :class="`decision__badge--${badgeTrend}`">{{ badgeTrend === 'none' ? '' : `${TREND_MARK[badgeTrend]} ` }}月比預繳率 {{ formatPoints(mom.visit_to_deposit_rate.delta) }}</span>
+          <span class="decision__badge" :class="`decision__badge--${badge.tone}`">{{ badge.text }}</span>
         </div>
       </div>
       <div class="decision__cards">
@@ -228,31 +257,33 @@ const yearlyRows = computed(() => props.stats.by_year.map((row) => ({ ...row, la
         </p>
       </section>
       <section class="stats-card mom">
-        <h3>月比變化<span v-if="monthInProgress" class="mom__so-far">本月還沒過完，拿來和整個上月比</span></h3>
-        <!-- 放在比較的最前面：本月還沒過完時，下面的數字一定比上月少，這一句才看得出是不是真的比較慢。 -->
+        <h3>月比變化</h3>
+        <!-- 放在比較的最前面：下面只和上個月比，這一句是和過去所有月份的預繳速度比。 -->
         <p v-if="paceText" class="mom__pace" :class="{ 'mom__pace--slow': pace.slow }" data-test="deposit-pace">{{ paceText }}</p>
-        <dl class="mom__list">
+        <p v-if="momBasis" class="hint mom__basis" data-test="mom-basis">{{ momBasis }}</p>
+        <dl class="mom__list" data-test="mom">
           <div>
             <dt>參觀人數</dt>
-            <dd class="num">{{ mom.visit.current }}（上月 {{ mom.visit.previous }}）</dd>
+            <dd class="num">{{ mom.visit.current }}（上月同期 {{ momBefore(mom.visit.previous) }}）</dd>
           </div>
           <div>
             <dt>參觀→預繳率</dt>
-            <dd class="num" :class="`trend--${trendOf(mom.visit_to_deposit_rate.delta)}`">{{ trendLabel(mom.visit_to_deposit_rate.delta) }}</dd>
+            <dd class="num"><span :class="`trend--${momTrend(mom.visit_to_deposit_rate.delta)}`">{{ trendLabel(mom.visit_to_deposit_rate.delta) }}</span><small v-if="mom.visit_to_deposit_rate.delta !== null">{{ momCounts('deposit') }}</small></dd>
           </div>
           <div>
             <dt>參觀→註冊率</dt>
-            <dd class="num" :class="`trend--${trendOf(mom.visit_to_enrolled_rate.delta)}`">{{ trendLabel(mom.visit_to_enrolled_rate.delta) }}</dd>
+            <dd class="num"><span :class="`trend--${momTrend(mom.visit_to_enrolled_rate.delta)}`">{{ trendLabel(mom.visit_to_enrolled_rate.delta) }}</span><small v-if="mom.visit_to_enrolled_rate.delta !== null">{{ momCounts('enrolled') }}</small></dd>
           </div>
           <div>
             <dt>有效預繳</dt>
-            <dd class="num">{{ mom.effective_deposit.current }}（上月 {{ mom.effective_deposit.previous }}）</dd>
+            <dd class="num">{{ mom.effective_deposit.current }}（上月同期 {{ momBefore(mom.effective_deposit.previous) }}）</dd>
           </div>
           <div>
             <dt>對比月份</dt>
             <dd class="num">{{ mom.current_month ?? NO_VALUE }} / {{ mom.previous_month ?? NO_VALUE }}</dd>
           </div>
         </dl>
+        <p v-if="mom.previous_entered_later" class="hint mom__late" data-test="mom-late">上個月另有 {{ mom.previous_entered_later }} 位是 {{ momUntil }} 以後才建檔的，沒有算進上月同期。</p>
       </section>
     </div>
 
@@ -412,13 +443,6 @@ const yearlyRows = computed(() => props.stats.by_year.map((row) => ({ ...row, la
   line-height: 1.5;
 }
 
-.mom__so-far {
-  margin-left: 10px;
-  color: var(--ink-3);
-  font-size: var(--text-sm);
-  font-weight: 400;
-}
-
 .pace__few {
   color: var(--ink-3);
   font-weight: 400;
@@ -482,6 +506,25 @@ const yearlyRows = computed(() => props.stats.by_year.map((row) => ({ ...row, la
 .mom__list dd {
   margin: 0;
   font-weight: 600;
+}
+
+.mom__basis {
+  margin: 0 0 8px;
+}
+
+.mom__late {
+  margin: 8px 0 0;
+}
+
+.mom__list dd {
+  text-align: right;
+}
+
+.mom__list dd small {
+  display: block;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  font-weight: 400;
 }
 
 .rate--high,

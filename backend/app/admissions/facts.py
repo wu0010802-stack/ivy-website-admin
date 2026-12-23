@@ -7,7 +7,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from typing import Any, Literal
+from typing import Any, Literal, Sequence
 
 from sqlalchemy import ColumnElement, Date, and_, case, cast, func, not_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,7 +18,7 @@ from app.admissions.grades import grade_label
 from app.admissions.models import RecruitmentContactLog, RecruitmentEventLog, RecruitmentVisit
 from app.admissions.same_child import paid_on_another_visit
 from app.admissions.waiting import WaitingState, waiting_state
-from app.common.timezones import OPERATING_TZ
+from app.common.timezones import OPERATING_TZ, local_day_bounds_utc
 
 # 「近 30 天」：招生進度的三個數字，與訪視明細的「近 30 天」篩選。
 RECENT_DAYS = 30
@@ -82,19 +82,17 @@ def given_up() -> ColumnElement[bool]:
     return and_(v.has_deposit.is_(False), v.withdrawn_at.is_(None), or_(v.id.in_(decided), paid_on_another_visit()))
 
 
-def recent_condition(event: RecentEvent, today: date) -> ColumnElement[bool]:
-    """近 RECENT_DAYS 天（含今天）參觀、收到預繳、註冊的訪視：招生進度的三個數字點進訪視明細就是這幾筆。
-    和 load_facts 的 visit_date、deposit_on、enrolled_on 是同一套規則（recorded_day 的 SQL 寫法），
-    test_recent_figures_open_the_same_records 逐筆比對。"""
+def happened_condition(event: RecentEvent, start: date, end: date) -> ColumnElement[bool]:
+    """[start, end]（台北日，頭尾都算）之間參觀、收到預繳、註冊的訪視。和 load_facts 的 visit_date、deposit_on、
+    enrolled_on 是同一套規則（recorded_day 的 SQL 寫法），test_recent_figures_open_the_same_records 逐筆比對。"""
     v, e = RecruitmentVisit, RecruitmentEventLog
-    start = today - timedelta(days=RECENT_DAYS - 1)
 
     def marked(event_type: str) -> ColumnElement[date]:
         last = select(func.max(e.created_at)).where(e.recruitment_visit_id == v.id, e.event_type == event_type)
         return _taipei_date(last.correlate(v).scalar_subquery())
 
     if event == "visits":
-        return v.visit_date.between(start, today)
+        return v.visit_date.between(start, end)
     if event == "deposits":
         happened, counted = marked("deposit_added"), or_(v.has_deposit.is_(True), v.withdrawn_at.is_not(None))
     else:
@@ -102,7 +100,36 @@ def recent_condition(event: RecentEvent, today: date) -> ColumnElement[bool]:
         counted = or_(v.enrolled.is_(True), v.withdrawn_from == "enrolled")
     entered = _taipei_date(v.created_at)
     backfilled = and_(entered - v.visit_date > BACKFILL_DAYS, (happened - entered).between(0, 1))
-    return and_(counted, happened.between(start, today), not_(backfilled))
+    return and_(counted, happened.between(start, end), not_(backfilled))
+
+
+def recent_condition(event: RecentEvent, today: date) -> ColumnElement[bool]:
+    """近 RECENT_DAYS 天（含今天）的：招生進度的三個數字點進訪視明細就是這幾筆。"""
+    return happened_condition(event, today - timedelta(days=RECENT_DAYS - 1), today)
+
+
+async def count_happened(
+    db: AsyncSession, campus_keys: Sequence[str], event: RecentEvent, start: date, end: date
+) -> dict[str, int]:
+    """[start, end] 之間參觀、收到預繳或註冊的，每校幾筆；一筆都沒有的校區不在結果裡（LINE 週報、月報用）。"""
+    v = RecruitmentVisit
+    rows = await db.execute(
+        select(v.campus_key, func.count()).where(v.campus_key.in_(campus_keys), happened_condition(event, start, end)).group_by(v.campus_key)
+    )
+    return {key: int(count) for key, count in rows.all()}
+
+
+async def stages_as_of(db: AsyncSession, visit_ids: Sequence[uuid.UUID], day: date) -> dict[uuid.UUID, str]:
+    """這些訪視在 day 那天（台北）結束時是哪個階段，照招生歷程還原：每次換階段都有一筆，記著換成什麼。
+    那天以前沒有歷程的不在結果裡。"""
+    e = RecruitmentEventLog
+    rows = await db.execute(
+        select(e.recruitment_visit_id, e.to_stage)
+        .distinct(e.recruitment_visit_id)
+        .where(e.recruitment_visit_id.in_(visit_ids), e.created_at < local_day_bounds_utc(day)[1])
+        .order_by(e.recruitment_visit_id, e.created_at.desc(), e.id)
+    )
+    return {visit_id: stage for visit_id, stage in rows.all()}
 
 
 @dataclass(frozen=True)
@@ -132,6 +159,7 @@ class VisitFact:
     # 已經決定不用再追（given_up()）。
     given_up: bool = False
     created_at: datetime | None = None
+    transfer_term: bool = False
 
     @property
     def ever_deposited(self) -> bool:
@@ -192,7 +220,7 @@ async def load_facts(db: AsyncSession, filters: list[Any]) -> list[VisitFact]:
         select(
             v.id, v.campus_key, v.month, v.visit_date, grade_label(), v.target_school_year, v.target_semester, v.source,
             v.has_deposit, v.enrolled, v.enrolled_on, v.withdrawn_at, v.withdrawn_from, v.follow_up_at, v.last_contacted_at,
-            v.no_deposit_reason, v.anonymized_at, v.created_at, marked.c.deposit_at, marked.c.converted_at,
+            v.no_deposit_reason, v.anonymized_at, v.created_at, v.transfer_term, marked.c.deposit_at, marked.c.converted_at,
             given_up().label("given_up"),
         )
         .select_from(v)
@@ -217,6 +245,6 @@ async def load_facts(db: AsyncSession, filters: list[Any]) -> list[VisitFact]:
             withdrawn_on=recorded_day(entered_on, row.visit_date, _taipei_day(row.withdrawn_at)) if row.withdrawn_at else None,
             follow_up_at=row.follow_up_at, last_contacted_at=row.last_contacted_at,
             no_deposit_reason=row.no_deposit_reason, anonymized=row.anonymized_at is not None, given_up=bool(row.given_up),
-            created_at=row.created_at,
+            created_at=row.created_at, transfer_term=bool(row.transfer_term),
         ))
     return facts

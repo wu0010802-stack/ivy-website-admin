@@ -86,7 +86,7 @@ function stats(changes: Partial<AdmissionsStats> = {}): AdmissionsStats {
     },
     funnel_snapshot: { visit: 5, deposit: 1, enrolled: 0, transfer_term: 0, effective_deposit: 1, pending_deposit: 1 },
     month_over_month: {
-      current_month: '115.09', previous_month: '115.08',
+      current_month: '115.09', previous_month: '115.08', previous_until: '2026-09-01', previous_entered_later: 0,
       visit: diff(5, 3), deposit: diff(1, 3), enrolled: diff(0, 1), effective_deposit: diff(1, 2), pending_deposit: diff(1, 1),
       visit_to_deposit_rate: rateDiff(20, 100, -80), visit_to_enrolled_rate: rateDiff(0, 33.3, -33.3),
       deposit_to_enrolled_rate: rateDiff(0, 33.3, -33.3), effective_to_enrolled_rate: rateDiff(0, 50, -50),
@@ -187,7 +187,7 @@ function emptyStats(): AdmissionsStats {
     decision_summary: { current_month: EMPTY, rolling_30d: EMPTY, rolling_90d: EMPTY, ytd: EMPTY },
     funnel_snapshot: { visit: 0, deposit: 0, enrolled: 0, transfer_term: 0, effective_deposit: 0, pending_deposit: 0 },
     month_over_month: {
-      current_month: null, previous_month: null,
+      current_month: null, previous_month: null, previous_until: null, previous_entered_later: 0,
       visit: diff(0, 0), deposit: diff(0, 0), enrolled: diff(0, 0), effective_deposit: diff(0, 0), pending_deposit: diff(0, 0),
       visit_to_deposit_rate: rateDiff(null, null, null), visit_to_enrolled_rate: rateDiff(null, null, null),
       deposit_to_enrolled_rate: rateDiff(null, null, null), effective_to_enrolled_rate: rateDiff(null, null, null),
@@ -294,10 +294,10 @@ describe('統計分頁：每月統計（2026-12-23 前叫總覽）', () => {
     expect(badge).not.toContain('–')
     expect(badge).toContain('—')
     const [visits, noValue, withValue] = wrapper.findAll('.mom__list dd').map((n) => n.text())
-    expect(visits).toBe('5（上月 3）')
+    expect(visits).toBe('5（上月同期 3）')
     expect(noValue).not.toContain('–')
     expect(noValue).toContain('—')
-    expect(withValue).toBe('▼ -33.3 個百分點')
+    expect(withValue).toBe('▼ -33.3 個百分點0/5，上月同期 1/3')
   })
 
   it('本月漏斗快照的轉換率與「本月」卡同一個值（讀後端，不自己五入）', async () => {
@@ -751,7 +751,7 @@ describe('統計分頁：狀態', () => {
     expect(overview.get('.decision__basis').text()).toContain('每張卡數的是那段期間來參觀的孩子裡，現在有幾位預繳、註冊')
     expect(overview.get('[data-test="month-received"]').text()).toContain('這個月收到預繳')
     expect(overview.findAll('.decision__card h4')[0]!.text()).toMatch(/^本月\s*進行中$/)
-    expect(overview.get('.mom h3').text()).toContain('本月還沒過完')
+    expect(overview.get('[data-test="mom-basis"]').text()).toMatch(/^\d+ 月到今天，和 \d+ 月到 /)
     expect(overview.findAll('.decision__card h4')[1]!.text()).not.toContain('進行中')
   })
 
@@ -1147,7 +1147,74 @@ describe('統計總覽（2026-11-20）：警示排序、月度走勢、合計主
     const base = stats()
     mockGet({ '/admin/admissions/stats': stats({ month_over_month: { ...base.month_over_month, visit_to_deposit_rate: rateDiff(20, 20, 0) } }) })
     const { wrapper } = await mountTab()
-    expect(wrapper.findAll('.mom__list dd')[1]!.text()).toBe('持平')
+    expect(wrapper.findAll('.mom__list dd')[1]!.get('span').text()).toBe('持平')
+  })
+})
+
+// 2026-12-23 使用者裁定：上個月只看到一個月前的今天（後端照歷程還原那天的狀態）。原本拿整個上個月、現在的狀態來比，
+// 招生沒變差也幾乎一定是紅字。
+describe('每月統計：月比是同期', () => {
+  const at = (day: string) => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(`${day}T09:00:00+08:00`)) }
+  const mounted = async (reference_month: string, changes: Partial<AdmissionsStats['month_over_month']>) => {
+    mockGet({ '/admin/admissions/stats': stats({ reference_month, month_over_month: { ...stats().month_over_month, current_month: reference_month, ...changes } }) })
+    const { wrapper } = await mountTab()
+    return wrapper
+  }
+  const FULL = { visit: diff(16, 18), deposit: diff(3, 5), enrolled: diff(0, 1), previous_entered_later: 3, visit_to_deposit_rate: rateDiff(18.8, 27.8, -9), visit_to_enrolled_rate: rateDiff(6, 5.6, 0.4) }
+
+  it('這個月還沒過完：寫兩邊各看到哪一天；比率旁邊附人數；那天之後才建檔的另外寫有幾位', async () => {
+    at('2026-12-23')
+    const wrapper = await mounted('115.12', { ...FULL, previous_month: '115.11', previous_until: '2026-11-23' })
+    expect(wrapper.get('[data-test="mom-basis"]').text()).toBe('12 月到今天，和 11 月到 11/23 比，天數一樣。')
+    const [visits, deposit, enrolled] = wrapper.findAll('[data-test="mom"] dd')
+    expect(visits!.text()).toBe('16（上月同期 18）')
+    expect(deposit!.get('small').text()).toBe('3/16，上月同期 5/18')
+    expect(deposit!.get('span').classes()).toContain('trend--down')
+    expect(enrolled!.get('span').classes()).toContain('trend--up')
+    expect(wrapper.get('.decision__badge').classes()).toContain('decision__badge--down')
+    expect(wrapper.get('[data-test="mom-late"]').text()).toBe('上個月另有 3 位是 11/23 以後才建檔的，沒有算進上月同期。')
+  })
+
+  // 天數真的一樣才說；不是今年的月份，月份與日期都寫年份，不然「11 月到 11/23」分不出是哪一年。
+  it.each([
+    ['2027-03-31', '116.03', '116.02', '2027-02-28', '3 月到今天，和 2 月到 02/28 比。'],
+    ['2026-12-23', '115.11', '115.10', '2026-11-23', '11 月參觀的到今天，和 10 月參觀的到 11/23 比。'],
+    ['2026-12-23', '114.12', '114.11', '2026-11-23', '114 年 12 月參觀的到今天，和 114 年 11 月參觀的到 2026/11/23 比。'],
+    ['2027-01-05', '116.01', '115.12', '2026-12-05', '1 月到今天，和 115 年 12 月到 2026/12/05 比，天數一樣。'],
+  ])('今天 %s、看 %s：%s 看到 %s', async (today, current, previous_month, previous_until, text) => {
+    at(today)
+    const wrapper = await mounted(current, { previous_month, previous_until })
+    expect(wrapper.get('[data-test="mom-basis"]').text()).toBe(text)
+    expect(wrapper.find('[data-test="mom-late"]').exists()).toBe(false)
+  })
+
+  it('整個上月同期都還沒建檔（才剛開始用、後來回頭補的）：寫「—」，不寫 0，不然會像從 0 長上來', async () => {
+    at('2026-12-23')
+    const blank = { visit: diff(12, 0), effective_deposit: diff(5, 0), previous_month: '115.11', previous_until: '2026-11-23', visit_to_deposit_rate: rateDiff(41.7, null, null), visit_to_enrolled_rate: rateDiff(0, null, null) }
+    const texts = (wrapper: VueWrapper) => wrapper.findAll('[data-test="mom"] dd').map((item) => item.text())
+    expect(texts(await mounted('115.12', { ...blank, previous_entered_later: 12 })).slice(0, 4)).toEqual(['12（上月同期 —）', '—', '—', '5（上月同期 —）'])
+    // 真的一位都沒有來的，照寫 0。
+    expect(texts(await mounted('115.12', { ...blank, previous_entered_later: 0 }))[0]).toBe('12（上月同期 0）')
+  })
+
+  it.each([['這個月 9 位', 9, 21], ['上月同期 9 位', 16, 9]])('有一邊不到 10 位（%s）：數字與箭頭照寫，不上紅綠', async (_name, current, previous) => {
+    at('2026-12-05')
+    const wrapper = await mounted('115.12', { ...FULL, visit: diff(current, previous), previous_month: '115.11', previous_until: '2026-11-05' })
+    expect(wrapper.findAll('[data-test="mom"] dd span').map((item) => item.classes())).toEqual([['trend--none'], ['trend--none']])
+    expect(wrapper.get('.decision__badge').classes()).toContain('decision__badge--none')
+    expect(wrapper.get('.decision__badge').text()).toBe('▼ 月比預繳率 -9.0 個百分點')
+  })
+
+  it('兩邊一樣：徽章寫「持平」，不寫「– 0.0」（看起來像負的）', async () => {
+    at('2026-12-23')
+    const wrapper = await mounted('115.12', { ...FULL, visit_to_deposit_rate: rateDiff(20, 20, 0) })
+    expect(wrapper.get('.decision__badge').text()).toBe('月比預繳率持平')
+  })
+
+  it('還沒有訪視的學校：不寫看到哪一天', async () => {
+    mockGet({ '/admin/admissions/stats': emptyStats() })
+    const { wrapper } = await mountTab()
+    expect(wrapper.find('[data-test="mom-basis"]').exists()).toBe(false)
   })
 })
 

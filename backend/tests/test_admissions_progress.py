@@ -12,7 +12,7 @@ from sqlalchemy import delete, select, update
 from app.admissions import completeness, constants, progress, stats
 from app.admissions.booking_link import REFERRAL_SOURCE_TEXT
 from app.admissions.channels import CHANNELS, OTHER, UNFILLED, channel_of, channels_of, split_source
-from app.admissions.facts import VisitFact, load_facts, recorded_day
+from app.admissions.facts import VisitFact, count_happened, load_facts, recorded_day
 from app.admissions.history.models import CampusTermEnrollment
 from app.admissions.models import GradeIntakeTarget, RecruitmentEventLog, RecruitmentVisit
 from app.admissions.roster.models import RosterStudent, RosterTierTarget
@@ -821,6 +821,13 @@ async def test_recent_figures_open_the_same_records(admin_client, db_session):
         assert {row["child_name"] for row in listing.json()} == names, event
         assert recent[event]["current"] == len(names), event
     assert (await admin_client.get(f"{ADMISSIONS}/records?campus_key=yihua&recent=withdrawals")).status_code == 422
+    # LINE 週報、月報數的是任一段期間：每一段都和逐筆的日期一樣，沒有的校區不在結果裡。
+    facts = await load_facts(db_session, [RecruitmentVisit.campus_key == "yihua"])
+    for back, length in ((29, 30), (59, 30), (30, 1), (29, 1), (10, 1), (6, 7), (200, 202)):
+        start, end = day(back), day(back - length + 1)
+        for event, field in (("visits", "visit_date"), ("deposits", "deposit_on"), ("enrollments", "enrolled_on")):
+            wanted = sum(1 for item in facts if (at := getattr(item, field)) is not None and start <= at <= end)
+            assert await count_happened(db_session, ["yihua", "renwu"], event, start, end) == ({"yihua": wanted} if wanted else {}), (event, start, end)
 
 
 async def test_urgent_list_matches_progress(admin_client, db_session):

@@ -1,6 +1,6 @@
 <script setup lang="ts" generic="Row extends Record<string, unknown>">
 import { computed, ref, useId } from 'vue'
-import { NO_VALUE, barWidth, formatRange, formatRate, rateCsvCell, toRange, type StatsColumn } from '../../admissions/statsFormat'
+import { NO_VALUE, SMALL_SAMPLE, barWidth, formatRange, formatRate, rateCsvCell, toRange, type StatsColumn } from '../../admissions/statsFormat'
 import AnalyticsExplainer from '../analytics/AnalyticsExplainer.vue'
 import { notifyError } from '../../composables/notify'
 import { PHONE_ON_SCREEN, useNarrowScreen } from '../../composables/useNarrowScreen'
@@ -75,7 +75,6 @@ const sortHint = (column: StatsColumn) => {
   const dir = sort.value?.key === column.key ? sort.value.dir : null
   return `${column.label}，${dir === 'desc' ? '目前由大到小，按一下改成由小到大' : dir === 'asc' ? '目前由小到大，按一下取消排序' : '按一下由大到小排序'}`
 }
-const SMALL_SAMPLE = 10
 const isSmall = (row: Row) => Boolean(props.sampleKey) && toNumber(row[props.sampleKey]) < SMALL_SAMPLE
 const byRate = computed(() => props.columns.find((column) => column.key === sort.value?.key)?.kind === 'rate')
 const isPinned = (row: Row) => Boolean(props.pinLast) && nameColumn.value !== undefined && row[nameColumn.value.key] === props.pinLast

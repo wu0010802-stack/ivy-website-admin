@@ -23,6 +23,7 @@ _build_ytd_snapshot、_build_alerts、_build_action_queue、_find_source_imbalan
   （channels.py），複選的各算一次；高潛力積壓只算現在該聯絡的（waiting.py），處理完警示會消失；
   五校比較可以不選學年，另給「同樣給 60 天」的比率；沒填班別但年齡還不到幼幼班的寫「未滿 2 歲」；
   排除轉期→註冊率的分子也排除轉期（園務沒有排除，會超過 100%）；參考月份預設不取還沒到的月份。
+- 月比改同期（2026-12-23 使用者裁定，契約第 26 點）：上個月只看到一個月前的今天，狀態也照歷程還原成那一天的。
 """
 from __future__ import annotations
 
@@ -34,12 +35,12 @@ from sqlalchemy import String, and_, case, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.admissions import deposit_pace, estimation, intake
-from app.admissions.academic import ROC_MONTH_RE, roc_month, shift_roc_month
+from app.admissions.academic import ROC_MONTH_RE, roc_month, same_day_last_month, shift_roc_month
 from app.admissions.channels import OTHER, UNFILLED, channels_of
 from app.admissions.constants import (
     GRADES, MISSING_CHILD_NAME, NO_DEPOSIT_PRIORITY, UNDERAGE_LABEL, WITHDRAW_REASON_CATEGORIES, split_tour_guides,
 )
-from app.admissions.facts import VisitFact, given_up, load_facts
+from app.admissions.facts import VisitFact, given_up, load_facts, stages_as_of
 from app.admissions.grades import grade_label
 from app.admissions.models import RecruitmentVisit
 from app.admissions.waiting import FIRST_CONTACT_DAYS, NEEDS_CONTACT, contact_state, waiting_state
@@ -547,13 +548,50 @@ def _ytd_snapshot(reference_month: str | None, monthly_map: dict[str, dict[str, 
     return metric_snapshot(**totals)
 
 
+def _snapshot_of(visits: Iterable[tuple[str, bool]]) -> dict[str, Any]:
+    """(階段, 是否轉其他學期) → 計數與比率；定義同 _metric_cases（已退出的 has_deposit、enrolled 都清掉了）。"""
+    rows = list(visits)
+    paid = [(stage, transfer) for stage, transfer in rows if stage in ("deposited", "enrolled")]
+    kept = [stage for stage, transfer in paid if not transfer]
+    return metric_snapshot(
+        visit=len(rows), deposit=len(paid), enrolled=sum(stage == "enrolled" for stage, _ in rows),
+        transfer_term=sum(transfer for _, transfer in rows),
+        pending_deposit=kept.count("deposited"), effective_deposit=len(kept), effective_enrolled=kept.count("enrolled"),
+    )
+
+
+def _compare_until(month: str | None, today: date) -> date | None:
+    """月比的上個月看到哪一天：一個月前的今天，兩邊才過了一樣多天。參考月份還沒到的（參觀日打錯）照現在的比。"""
+    if month is None:
+        return None
+    return today if roc_month_sort_key(month) > roc_month_sort_key(roc_month(today)) else same_day_last_month(today)
+
+
+async def _month_as_of(
+    db: AsyncSession, facts: list[VisitFact], month: str | None, until: date | None
+) -> tuple[dict[str, Any], int]:
+    """那個月參觀的孩子在 until 那天是什麼樣子（只算那天以前參觀、也建檔了的），與那天之後才建檔的筆數。
+
+    原本拿整個上個月、而且是現在的狀態來比：上個月的家長多了一個月可以決定，月中以前幾乎一定是下降。
+    那天之後才建檔的整筆不算：不知道當時的狀態；這個月也有還沒建檔、數不到的，建檔慣例晚幾天的學校兩邊才公平。"""
+    if month is None or until is None:
+        return metric_snapshot(), 0
+    seen = [fact for fact in facts if (_safe_normalize(fact.month) or fact.month) == month and fact.visit_date <= until]
+    known = [fact for fact in seen if fact.entered_on is None or fact.entered_on <= until]
+    stages = await stages_as_of(db, [fact.visit_id for fact in known], until)
+    # 沒有歷程的舊資料不知道哪一天換的階段，照現在的；轉其他學期只有現在的，歷程不記哪一天勾的。
+    snapshot = _snapshot_of((stages.get(fact.visit_id, fact.stage), fact.transfer_term) for fact in known)
+    return snapshot, len(seen) - len(known)
+
+
 def _month_over_month(
-    current_month: str | None, previous_month: str | None, monthly_map: dict[str, dict[str, Any]]
+    current_month: str | None, previous_month: str | None, current: dict[str, Any], previous: dict[str, Any],
+    until: date | None, entered_later: int,
 ) -> dict[str, Any]:
-    empty = metric_snapshot()
-    current = monthly_map.get(current_month, empty) if current_month else empty
-    previous = monthly_map.get(previous_month, empty) if previous_month else empty
-    result: dict[str, Any] = {"current_month": current_month, "previous_month": previous_month}
+    result: dict[str, Any] = {
+        "current_month": current_month, "previous_month": previous_month,
+        "previous_until": until, "previous_entered_later": entered_later,
+    }
     for name in _MOM_COUNT_FIELDS:
         result[name] = {"current": current[name], "previous": previous[name], "delta": current[name] - previous[name]}
     for name in RATE_FIELDS:
@@ -697,7 +735,9 @@ async def query_stats(
     previous_month = _previous_month(resolved_month)
     current_row = monthly_map.get(resolved_month) if resolved_month else None
     current_snapshot = metric_snapshot(**{name: current_row[name] for name in COUNT_FIELDS}) if current_row else metric_snapshot()
-    month_over_month = _month_over_month(resolved_month, previous_month, monthly_map)
+    until = _compare_until(resolved_month, today)
+    previous_snapshot, entered_later = await _month_as_of(db, facts, previous_month, until)
+    month_over_month = _month_over_month(resolved_month, previous_month, current_snapshot, previous_snapshot, until, entered_later)
     imbalance = _find_source_imbalance(pace_visits, today)
     funnel_pace = _funnel_pace(pace_visits, resolved_month, today)
     # 參考月份就是這個月（還沒過完）時，也看上一個整月。

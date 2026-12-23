@@ -5381,7 +5381,10 @@ export interface components {
             /** Withdrawn */
             withdrawn: number;
         };
-        /** AdmissionsMonthOverMonth */
+        /**
+         * AdmissionsMonthOverMonth
+         * @description 參考月份到今天，和上個月到一個月前的今天比（2026-12-23）：兩邊過了一樣多天。
+         */
         AdmissionsMonthOverMonth: {
             /** Current Month */
             current_month: string | null;
@@ -5391,8 +5394,12 @@ export interface components {
             effective_to_enrolled_rate: components["schemas"]["AdmissionsRateDiff"];
             enrolled: components["schemas"]["AdmissionsCountDiff"];
             pending_deposit: components["schemas"]["AdmissionsCountDiff"];
+            /** Previous Entered Later */
+            previous_entered_later: number;
             /** Previous Month */
             previous_month: string | null;
+            /** Previous Until */
+            previous_until: string | null;
             visit: components["schemas"]["AdmissionsCountDiff"];
             visit_to_deposit_rate: components["schemas"]["AdmissionsRateDiff"];
             visit_to_enrolled_rate: components["schemas"]["AdmissionsRateDiff"];

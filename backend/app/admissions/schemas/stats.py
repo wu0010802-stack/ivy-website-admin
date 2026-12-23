@@ -74,8 +74,14 @@ class AdmissionsRateDiff(BaseModel):
 
 
 class AdmissionsMonthOverMonth(BaseModel):
+    """參考月份到今天，和上個月到一個月前的今天比（2026-12-23）：兩邊過了一樣多天。"""
+
     current_month: str | None
     previous_month: str | None
+    # 上個月只看到這一天：參觀日在這天以前的，狀態也是那天的（照招生歷程還原）。
+    previous_until: date | None
+    # 上個月那天以前參觀、但那天之後才建檔的筆數：不算進 previous 的任何一欄（這個月還沒建檔的也數不到）。
+    previous_entered_later: int
     visit: AdmissionsCountDiff
     deposit: AdmissionsCountDiff
     enrolled: AdmissionsCountDiff

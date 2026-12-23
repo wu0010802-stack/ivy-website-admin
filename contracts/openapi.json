@@ -2010,6 +2010,7 @@
         "type": "object"
       },
       "AdmissionsMonthOverMonth": {
+        "description": "參考月份到今天，和上個月到一個月前的今天比（2026-12-23）：兩邊過了一樣多天。",
         "properties": {
           "current_month": {
             "anyOf": [
@@ -2040,6 +2041,10 @@
           "pending_deposit": {
             "$ref": "#/components/schemas/AdmissionsCountDiff"
           },
+          "previous_entered_later": {
+            "title": "Previous Entered Later",
+            "type": "integer"
+          },
           "previous_month": {
             "anyOf": [
               {
@@ -2050,6 +2055,18 @@
               }
             ],
             "title": "Previous Month"
+          },
+          "previous_until": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Until"
           },
           "visit": {
             "$ref": "#/components/schemas/AdmissionsCountDiff"
@@ -2064,6 +2081,8 @@
         "required": [
           "current_month",
           "previous_month",
+          "previous_until",
+          "previous_entered_later",
           "visit",
           "deposit",
           "enrolled",

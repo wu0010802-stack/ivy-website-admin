@@ -58,6 +58,9 @@ export function ratio(num: number, den: number): number | null {
   return (tenths % 1 === 0.5 && rounded % 2 ? rounded - 1 : rounded) / 10
 }
 
+/** 不到這麼多位的比率字色較淡、不上紅綠：差一兩位就差很多（統計表、月比變化）。 */
+export const SMALL_SAMPLE = 10
+
 /** 月比的百分點，寫「個百分點」和後端警示一致（園務寫「pt」，白話化不影響數值）。 */
 export function formatPoints(value: number | null | undefined): string {
   if (value === null || value === undefined) return NO_VALUE

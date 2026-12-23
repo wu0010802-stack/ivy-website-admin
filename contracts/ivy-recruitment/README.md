@@ -94,7 +94,7 @@ uv run python scripts/export_ivy_recruitment.py --campus yihua=1 --campus renwu=
 5. 年級固定四個名稱（幼幼班、小班、中班、大班），存名稱不存 `class_grades.id`。
 6. 官網多寫三種歷程事件，園務不寫，匯出時略過：`created`（`metadata_json.origin` 為 `manual` 或 `visit_request`）；2026-10-15 起的 `details_updated`（修改招生資料，`metadata_json` 是 `{"fields": [欄位名]}`，從預約同步的另有 `"origin": "visit_request_sync"`）與 `follow_up_updated`（排下次聯絡，`{"follow_up_at", "previous_follow_up_at", "owner_changed"}`）。三者都列在 `ivy-schema.json` 的 `website_only.event_types`。
 7. 狀態不允許的轉換回 422 `TRANSITION_NOT_ALLOWED`；園務回 400。
-8. 月比（本月對上月）任一邊是 `null`，差值也是 `null`；園務會算成 100.0－0，上月沒資料就誤報。「本月漏斗轉換下滑」警示 2026-10-12 起不再看月比，改由第 19 點判斷。
+8. 月比（本月對上月；2026-12-23 起上月只看到一個月前的今天，見第 26 點）任一邊是 `null`，差值也是 `null`；園務會算成 100.0－0，上月沒資料就誤報。「本月漏斗轉換下滑」警示 2026-10-12 起不再看月比，改由第 19 點判斷。
 9. 同票排序：園務的班別、接待人員、介紹者 × 來源、未預繳原因只有單鍵降序，同票順序看資料庫；官網一律加第二鍵「標籤字串升序（Python 字碼順序）」。來源分析照園務三鍵（參觀降、預繳降、來源升）。來源失衡同占比時取標籤升序的第一個（園務取 SQL 回傳順序）。
 10. 警示與行動入口的 `target_tab`：官網是 `records`（`target_filter.month`）／`nodeposit`／`source`，園務是 `detail`／`nodeposit`／`area`。行動入口「查看區域機會」（`AREA_OPPORTUNITY`）改成「查看來源結構」（`REVIEW_SOURCE`），只在來源失衡時出現：官網的區域分析（2026-10-08 起，見第 18 點）不做市場機會判讀，警示與行動入口都不指到區域分析。
 11. 未預繳：`/stats` 只回分布與數字（`no_deposit_reasons`、`no_deposit_priority`、`no_deposit_summary`）；名單是 `GET /no-deposit-records`（對應園務 `/no-deposit-analysis`），query 與 `summary` 口徑照抄，另篩入學學年學期，每列只回畫面要的欄位（不含電話、地址、生日）。母體同園務：未預繳且未退出（退預繳後殘留的高潛力原因不算）。排序：園務 `ORDER BY month DESC, seq_no` 是字串排序（同月「10」排在「2」前面，`99.12` 排在 `115.01` 前面），官網改成民國月份排序鍵降序、序號開頭數字升序（沒有數字的排在後面），再以 `created_at`、`id` 收尾。已匿名化的列不另標示（姓名欄已是匿名化文字）。
@@ -129,6 +129,9 @@ uv run python scripts/export_ivy_recruitment.py --campus yihua=1 --campus renwu=
     - 事後補登的訪視（建檔比參觀晚超過 30 天）不列入要算「花了幾天」的統計：預繳速度（`deposit_timing.backfilled` 是筆數）、`matured`、招生進度的「30 天內預繳」。補登當天或隔天一起標的預繳、註冊、退出看不出是哪一天發生的，不算進「那個月發生的」；補登時照單子填了更早的註冊日就照那一天。
     - 「那個月發生的」註冊看註冊日；註冊後又退出的，註冊日已經清掉，看標記註冊那天（之後退出的也算發生過，同預繳）。註冊日填在未來的，到那天才算。
     - `FUNNEL_DROP` 在本月還沒過完時也看上一個整月（標題「上個月預繳比過去慢」）；本月自己就慢時只報本月。
+26. 月比改成同期（2026-12-23 使用者裁定，`stats.py` 的 `_month_as_of`）：`month_over_month` 的 `current` 照舊（參考月份參觀的，現在的狀態）；`previous` 只看到一個月前的今天（`previous_until`；上個月沒有那一天就是最後一天）——參觀日在那天以前的，狀態也是那天結束時的，用招生歷程的 `to_stage` 還原。園務拿整個上個月、現在的狀態來比，上個月的家長多了一個月可以決定，招生狀況完全沒變時也有九成以上顯示下降。
+    - 那天之後才建檔的整筆不算，另外回筆數（`previous_entered_later`）：不知道當時的狀態，而且這個月還沒建檔的也數不到，建檔慣例晚幾天的學校兩邊才公平。沒有歷程的舊資料照現在的狀態；轉其他學期、入學學期只有現在的，也照現在的。
+    - 參考月份已經過完時也差一個月：11 月參觀的到今天，和 10 月參觀的到一個月前的今天比。
 
 ## 持續同步端點（2026-11-20 起，與一次性 JSONL 轉移並存）
 
