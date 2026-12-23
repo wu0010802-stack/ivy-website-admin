@@ -3,19 +3,23 @@
 
 from __future__ import annotations
 
+import uuid
 from datetime import date, datetime, time, timedelta, timezone
 
 import pytest
 from sqlalchemy import select
 
+from app.admissions.facts import load_facts
+from app.admissions.models import RecruitmentEventLog, RecruitmentVisit
 from app.common.timezones import OPERATING_TZ, today_local
-from app.notifications import line_reports
+from app.notifications import line_flex, line_reports
 from app.notifications import line_group_commands as commands
 from app.notifications import line_group_reports as reports
 from app.notifications.line import LineMessagingClient
 from app.notifications.line_group_commands import Command
 from app.notifications.models import LineGroupSetting, LineReportRun
 from app.operations.models import AnalyticsEvent, AnalyticsEventType
+from tests.test_admissions_stats import add_visit
 from tests.test_line_group_commands import HQ_GROUP, YIHUA_GROUP, _world
 from tests.test_line_group_commands_more_20261125 import _ask, _parsed, _text
 from tests.test_line_group_dispatch import ALL_KINDS
@@ -124,11 +128,14 @@ async def test_weekly_report_pushed_once_to_hq_groups_that_enabled_it(app, fake_
     assert lines[0] == f"週報（{start.month}/{start.day}–{end.month}/{end.day}）"
     assert lines[1] == "【上週送出的預約】"
     assert lines[2].startswith("義華校　預約 1（前一週 0，+1）｜到場 0｜")
-    assert lines[2].endswith("｜預繳 0（前一週 0，持平）")
+    assert lines[2].endswith("｜尚未參觀 0") and "預繳" not in "".join(lines[1:8])
     assert lines[7].startswith("合計　預約 2（前一週 0，+2）｜")
     assert lines[8] == "【上週實際來參觀的（依參觀日）】"
     assert lines[9] == "義華校　到場 0｜未到場 0｜到場率 —"
     assert lines[14] == "合計　到場 0｜未到場 0｜到場率 —"
+    assert lines[15] == "【上週收到的預繳（依標記預繳那天）】"
+    assert lines[16] == "義華校　0 筆（前一週 0，持平）" and lines[21] == "合計　0 筆（前一週 0，持平）"
+    assert len(lines) == 22
     # 同一期不重推；只記這個群組。
     assert await _send(app, fake_line, _at(monday, 10, 0)) == 0
     assert (HQ_GROUP, "weekly_report", start) in await _runs(app)
@@ -159,7 +166,71 @@ async def test_visited_counts_use_the_slot_date(app, fake_line, admin_client, pu
         assert (await reports.visited_counts(db, ["yihua"], today + timedelta(days=1), today + timedelta(days=7)))["yihua"]["completed"] == 0
 
 
+async def _deposits(app, marks: list[tuple[str, datetime, dict]]) -> None:
+    """每一筆：很久以前就來參觀的孩子，在那個時間標記預繳。姓名虛構，沒有對應的預約。"""
+    async with app.state.session_factory() as db:
+        for campus_key, at, fields in marks:
+            visited = at.date() - timedelta(days=20)
+            visit = add_visit(db, campus_key=campus_key, visit_date=visited, created_at=_at(visited, 12), **{"has_deposit": True, **fields})
+            await db.flush()
+            db.add(RecruitmentEventLog(
+                id=uuid.uuid4(), recruitment_visit_id=visit.id, event_type="deposit_added", from_stage="visited", to_stage="deposited", created_at=at,
+            ))
+        await db.commit()
+
+
+async def test_reports_count_the_deposits_received_in_the_period(app, fake_line, admin_client, public_client):
+    """「收到預繳」看標記預繳那天（2026-12-23 使用者裁定），不管哪天預約、哪天參觀；手動新增、沒有預約的也算。
+    週報、「上週統計」、各校明細是同一個數字，也和後台招生進度逐筆的日期一樣。"""
+    await _world(app, admin_client, public_client, yihua=1, minghua=1)
+    monday = _next_monday()
+    start, last = monday - timedelta(days=7), monday - timedelta(days=1)
+    await _deposits(app, [
+        ("yihua", _at(start, 0), {}),                       # 上週一的第一刻
+        ("yihua", _at(last, 23, 59), {}),                   # 上週日最後一分鐘
+        ("yihua", _at(start, 12), {"has_deposit": False, "withdrawn_at": _at(last, 12)}),  # 收過又退出：照算收到過
+        ("yihua", _at(start, 12), {"has_deposit": False}),  # 標錯取消的不算
+        ("yihua", _at(start, 0) - timedelta(minutes=1), {}),  # 前一週最後一分鐘
+        ("minghua", _at(monday, 0), {}),                    # 這週一：下一份才算
+    ])
+    now = _at(monday, 9, 30)
+    async with app.state.session_factory() as db:
+        names = await reports.campus_names(db)
+        campuses = reports.ordered(list(names))
+        weekly = (await reports.weekly_report_text(db, campuses, names, now)).split("\n")
+        command = (await reports.stats_text(db, campuses, names, "last_week", now)).split("\n")
+        detail = await reports.campus_detail(db, "yihua", names, start, last, now)
+        facts = await load_facts(db, [RecruitmentVisit.campus_key == "yihua"])
+    section = weekly[weekly.index("【上週收到的預繳（依標記預繳那天）】") + 1:]
+    assert section == [
+        "義華校　3 筆（前一週 1，+2）", "明華校　0 筆（前一週 0，持平）", "崇德校　0 筆（前一週 0，持平）",
+        "國際校　0 筆（前一週 0，持平）", "仁武校　0 筆（前一週 0，持平）", "合計　3 筆（前一週 1，+2）",
+    ]
+    assert command[1].startswith("義華校　預約 1｜") and command[1].endswith("｜收到預繳 3")
+    assert command[6].endswith("｜收到預繳 3") and command[-1] == "收到預繳看標記預繳那天，不管哪天預約、參觀。"
+    assert detail.deposits == 3 == sum(1 for fact in facts if fact.deposit_on and start <= fact.deposit_on <= last)
+
+
 # --- 月報 -------------------------------------------------------------------------------------------
+
+
+async def test_monthly_report_counts_the_deposits_received_that_month(app, fake_line, admin_client, public_client):
+    await _world(app, admin_client, public_client)
+    first = today_local().replace(day=1)
+    next_first = _next_first()
+    await _deposits(app, [
+        ("yihua", _at(first, 0), {}), ("yihua", _at(next_first, 0) - timedelta(minutes=1), {}), ("minghua", _at(first, 12), {}),
+        ("minghua", _at(first, 0) - timedelta(minutes=1), {}),  # 前一個月最後一分鐘
+        ("yihua", _at(next_first, 0), {}),
+    ])
+    async with app.state.session_factory() as db:
+        names = await reports.campus_names(db)
+        report = await reports.monthly_report(db, reports.ordered(list(names)), names, _at(next_first, 9, 30))
+    assert (report.deposits, report.deposits_delta) == (3, "（前一個月 1，+2）")
+    assert [campus.deposits for campus in report.campuses] == [2, 1, 0, 0, 0]
+    text = str(line_flex.monthly_report_message(report))
+    assert "'text': '收到預繳'" in text and "3 筆（前一個月 1，+2）" in text and "｜收到預繳 2" in text
+    assert "預約、到場率依預約送出日；到場率＝到場 ÷ 已標記。收到預繳看標記預繳那天，不管哪天預約、參觀。" in text
 
 
 async def test_monthly_report_card(app, fake_line, admin_client, public_client):
