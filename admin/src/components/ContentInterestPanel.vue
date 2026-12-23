@@ -1,77 +1,74 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { api } from '../api/client'
+import { computed, ref, shallowRef, watch } from 'vue'
 import {
   CLASS_LABELS, FORM_STEP_LABELS, HOUR_BANDS, MIN_ENGAGEMENT_SAMPLES, SOURCE_LABELS, STORY_KIND_LABELS, WEEKDAY_LABELS,
-  actionLabel, conversionLabel, engagementPageLabel, formatDelta, formatDuration, formatShare, hourGrid, journeyPageLabel, pathLabel,
+  actionLabel, conversionLabel, formatDelta, formatDuration, formatShare, hourGrid, journeyPageLabel, pathLabel,
   sectionGroups, type EngagementSummary,
 } from '../api/engagement'
 import { campusLabel } from '../api/labels'
-import { useRequestSequence } from '../composables/useRequestSequence'
+import type { TrafficSummary } from '../api/traffic'
 import AnalyticsExplainer from './analytics/AnalyticsExplainer.vue'
 import AnalyticsMeta from './analytics/AnalyticsMeta.vue'
 import CountNote from './analytics/CountNote.vue'
-import DailyBars from './analytics/DailyBars.vue'
+import LoadFailure from './analytics/LoadFailure.vue'
 import RowsToggle from './analytics/RowsToggle.vue'
 import { analyticsCsvName, saveAnalyticsCsv } from './analytics/csvExport'
 import { DEFAULT_ANALYTICS_DAYS, DEFAULT_ANALYTICS_DEVICE, periodText, type AnalyticsDays, type AnalyticsDevice, type InterestView } from './analytics/filters'
-import { formatCount, splitLabel, splitPrefix } from './analytics/format'
+import { formatCount, formatPortion, splitLabel, splitPrefix } from './analytics/format'
+import { VISIT_NOTES } from './analytics/notes'
+import { pageRows, type PageRow } from './analytics/pageRows'
+import { useAnalyticsResource } from './analytics/requests'
 
 // 內容興趣（2026-11-11）：家長在官網各頁停多久、看到哪些區塊、點了什麼、哪幾篇消息有人讀完，
 // 以及看過哪些內容的造訪比較會送出預約。紀錄只留 90 天。
 //
 // 2026-11-12 起 15 張表依成效統計頁首的分類分三批顯示（view）：
-//   content「看了什麼」      造訪概況、各頁停留、各區塊、點開了什麼、單篇消息、首頁點開的消息、試算班別
+//   content「看了什麼」      各頁（瀏覽次數與停留）、各區塊、點開了什麼、單篇消息、首頁點開的消息、試算班別
 //   journey「怎麼來、怎麼逛」  來源、活動代碼、跨次的最早來源｜進站頁與離開頁、瀏覽順序、回訪；時段
 //   convert「走到預約」      預約表單各步、各校的興趣與預約、各校預約去向、看過哪些內容的造訪比較會預約、記住的校區
 // 2026-11-20 起順序照「回答問題的程度」排：後兩類開頭先用一句話回答，樣本還很少的 cookie 表排後面；
 // 沒有紀錄的表收成一列（.panel.is-empty），長清單先列前 10 項（DESIGN.md「成效統計：條件列黏住、每一類先講答案」）。
 // 三批讀同一份資料，換分類不重讀。期間與裝置（只看手機或電腦，兩種裝置的版面與停留差很多）由頁首傳進來，
-// 重讀時告訴頁首「正在更新」（updating）。
+// 重讀時告訴頁首「正在更新」（updating）；換期間讀不到時留著上一次的數字，寫明是哪一段（2026-12-23）。
+// 2026-12-23：造訪次數、送出預約與每日造訪搬到「總覽」，這裡不再放一份「造訪概況」。
 const props = withDefaults(
   defineProps<{ view: InterestView; days?: AnalyticsDays; device?: AnalyticsDevice }>(),
   { days: DEFAULT_ANALYTICS_DAYS, device: DEFAULT_ANALYTICS_DEVICE },
 )
 const emit = defineEmits<{ updating: [value: boolean] }>()
 
-const summary = ref<EngagementSummary | null>(null)
-const loading = ref(false)
-const error = ref<string | null>(null)
-const requests = useRequestSequence()
-
-async function load() {
-  const request = requests.begin()
-  loading.value = true
-  error.value = null
-  try {
-    const result = await api.get<EngagementSummary>(`/admin/analytics/engagement?days=${props.days}${props.device === 'all' ? '' : `&device=${props.device}`}`)
-    if (requests.isCurrent(request)) summary.value = result
-  } catch {
-    if (requests.isCurrent(request)) error.value = '無法讀取內容興趣統計，請重新載入。'
-  } finally {
-    if (requests.isCurrent(request)) loading.value = false
-  }
-}
-
-watch([() => props.days, () => props.device], load, { immediate: true })
+const deviceQuery = computed(() => (props.device === 'all' ? '' : `&device=${props.device}`))
+const { data: summary, loading, failed, load, ...engagement } = useAnalyticsResource<EngagementSummary>(
+  () => `/admin/analytics/engagement?days=${props.days}${deviceQuery.value}`,
+)
+// 各頁的瀏覽次數是另一支 API（網頁一打開就記）；只有「看了什麼」用得到。
+const traffic = useAnalyticsResource<TrafficSummary>(
+  () => `/admin/analytics/traffic?days=${props.days}${deviceQuery.value}`,
+  () => props.view === 'content',
+)
 
 // 換期間或裝置時保留上一次的數字、淡一點；只有第一次載入用骨架。
-const updating = computed(() => loading.value && summary.value !== null)
+const updating = computed(() => engagement.updating.value || (props.view === 'content' && traffic.updating.value))
 watch(updating, (value) => emit('updating', value))
 const rangeText = computed(() => (summary.value ? `${summary.value.since.replaceAll('-', '/')}–${summary.value.until.replaceAll('-', '/')}` : ''))
 // 畫面上的期間：起點碰到成效統計的起算日時補一句（CSV 檔名仍用 rangeText）。
 const metaPeriod = computed(() => (summary.value ? periodText(summary.value.since, summary.value.until) : ''))
 const totals = computed(() => summary.value?.totals ?? null)
 const few = (count: number) => count < MIN_ENGAGEMENT_SAMPLES
-// 「造訪」的口徑三類都用得到：看了什麼寫在造訪概況的說明裡，另外兩類寫在開頭那一行下面。
-const VISIT_NOTES = [
-  '「造訪」以瀏覽器分頁計算。隔天重新從站外進站或另開分頁算新的一次；同分頁重新整理、繼續逛或按上一頁沿用原造訪。',
-  '這裡的瀏覽在離開那一頁（換頁、切到背景、關分頁）時才回報，沒送出去就沒有紀錄，所以次數會比「瀏覽與速度」的瀏覽次數少；手機直接滑掉分頁時最常送不出去，手機的數字會偏低。兩邊不計入的條件相同（「不要追蹤」、自動化瀏覽器、登入過後台的瀏覽器），差距不是這些造成的。',
-  '「送出預約的造訪」由瀏覽器回報，只用來比較內容，不是正式的預約數；正式數字看「招生統計 → 參觀預約」。',
-  '自動化瀏覽器（例如上線驗證用的測試程式）、搜尋引擎爬蟲、登入過後台的瀏覽器都不計入（2026/11/20 起）；2026/11/13 以前是網域切換與上線驗證期間，那些紀錄不列入統計。',
-]
-
-const pages = computed(() => (summary.value?.pages ?? []).map((row) => ({ ...row, label: engagementPageLabel(row.page, row.campus_key) })))
+// 各頁：兩支 API 對到同一段期間、同一種裝置才合在一起；換期間時一支先回來不算，免得 7 天的次數配 28 天的停留。
+const pages = shallowRef<PageRow[]>([])
+const viewsMissing = computed(() => traffic.failed.value)
+watch([summary, traffic.data, traffic.failed], () => {
+  const visits = summary.value
+  const views = traffic.data.value
+  if (!visits) return
+  if (views && views.days === visits.days && (views.device ?? null) === visits.device) pages.value = pageRows(visits.pages, views.pages)
+  else if (traffic.failed.value) pages.value = pageRows(visits.pages, null)
+}, { immediate: true })
+const maxPageViews = computed(() => Math.max(1, ...pages.value.map((row) => row.views)))
+const topPages = computed(() => pages.value.filter((row) => row.views > 0).slice(0, 2))
+const pagesPerVisit = computed(() => (totals.value?.pages_per_session ? Number(totals.value.pages_per_session.toFixed(1)) : null))
+const orDash = <T>(value: T | null, format: (value: T) => string) => (value === null ? '—' : format(value))
 const groups = computed(() => sectionGroups(summary.value?.sections ?? []))
 const actions = computed(() =>
   (summary.value?.actions ?? []).flatMap((row) => {
@@ -128,8 +125,8 @@ const conversionFew = computed(() => conversion.value.filter((row) => few(row.co
 const overallRate = computed(() => (conversionUnit.value === 'browser' ? summary.value?.browser?.booked_rate ?? null : totals.value?.booked_rate ?? null))
 const overallText = computed(() => {
   const browser = summary.value?.browser
-  if (conversionUnit.value === 'browser') return browser ? `全部瀏覽器 ${browser.booked_browsers}／${browser.browsers}（${formatShare(browser.booked_rate)}）` : ''
-  return totals.value ? `全部造訪 ${totals.value.booked_sessions}／${totals.value.sessions}（${formatShare(totals.value.booked_rate)}）` : ''
+  if (conversionUnit.value === 'browser') return browser ? `全部瀏覽器 ${formatCount(browser.booked_browsers)}／${formatCount(browser.browsers)}（${formatShare(browser.booked_rate)}）` : ''
+  return totals.value ? `全部造訪 ${formatCount(totals.value.booked_sessions)}／${formatCount(totals.value.sessions)}（${formatShare(totals.value.booked_rate)}）` : ''
 })
 const aboveOverall = (rate: number | null) => rate !== null && overallRate.value != null && rate > overallRate.value
 // 這段期間一筆預約都沒有：每一列都是 0%，比不出東西，只寫一句話，各項的次數收在下面。
@@ -155,7 +152,6 @@ const coverage = computed(() => (deviceLabel.value ? `全站五校合計，只�
 const previous = computed(() => summary.value?.previous ?? null)
 // 上一期完全沒有紀錄（統計剛上線）時，各表不放「和上一期比」那一欄，免得整欄都是「上一期沒有」。
 const hasPrevious = computed(() => (previous.value?.sessions ?? 0) > 0)
-const dailyPoints = computed(() => (summary.value?.daily ?? []).map((item) => ({ day: item.day, value: item.sessions })))
 const mobileShare = computed(() => (totals.value?.sessions ? formatShare(totals.value.mobile_sessions / totals.value.sessions) : '—'))
 const delta = (current: number, before: number | null | undefined) => formatDelta(current, before)
 
@@ -216,7 +212,6 @@ const campusActivity = computed(() => campuses.value.some((row) => row.tab_visit
 const campaigns = computed(() => (summary.value?.campaigns ?? []).map((row) => ({ ...row, sourceLabel: SOURCE_LABELS[row.source]?.replace(/（.*$/, '') ?? row.source })))
 
 const csv = (name: string) => analyticsCsvName(name, deviceLabel.value ? `官網全站（${deviceLabel.value}）` : '官網全站', rangeText.value)
-const dailyCsvName = computed(() => csv('每日造訪'))
 function exportForm() {
   saveAnalyticsCsv(csv('預約表單各步'), ['步驟', '造訪次數', '占進到預約頁的比例', '比上一步少'],
     formSteps.value.map((step, index) => [step.label, step.sessions, formatShare(step.rate), index ? step.lost : '']))
@@ -260,8 +255,8 @@ function exportCampaigns() {
     campaigns.value.map((row) => [row.campaign, row.sourceLabel, row.sessions, row.booked_sessions, formatShare(row.booked_rate)]))
 }
 function exportPages() {
-  saveAnalyticsCsv(csv('各頁停留'), ['頁面', '瀏覽次數', '和上一期比', '停留（中位數）', '10 秒內離開', '捲動深度（中位數）'],
-    pages.value.map((row) => [row.label, row.visits, delta(row.visits, row.previous_visits), formatDuration(row.median_active_ms), formatShare(row.bounce_rate), `${row.median_scroll_pct}%`]))
+  saveAnalyticsCsv(csv('各頁瀏覽與停留'), ['頁面', viewsMissing.value ? '瀏覽次數（離開時有回報的）' : '瀏覽次數', '和上一期比', '停留（中位數）', '10 秒內離開', '捲動深度（中位數）'],
+    pages.value.map((row) => [row.label, row.views, delta(row.visits, row.previousVisits), orDash(row.activeMs, formatDuration), formatShare(row.bounceRate), orDash(row.scrollPct, (value) => `${value}%`)]))
 }
 function exportSections() {
   saveAnalyticsCsv(csv('各區塊觸及'), ['頁面', '區塊', '看到的瀏覽', '看到的比例', '停留（中位數）'],
@@ -310,91 +305,68 @@ function exportCampusPrefs() {
 
 <template>
   <section class="interest" aria-label="內容興趣" :aria-busy="loading">
-    <el-alert v-if="error" type="error" :closable="false" show-icon :title="error" class="interest__alert">
-      <el-button @click="load">重新載入</el-button>
-    </el-alert>
-    <div v-else-if="loading && !summary" class="panel">
-      <el-skeleton animated :rows="4" class="panel__body" aria-label="正在讀取內容興趣統計" />
+    <LoadFailure v-if="failed" message="讀不到官網造訪的統計。" :stale="rangeText" class="interest__alert" @retry="load" />
+    <div v-if="loading && !summary" class="panel">
+      <el-skeleton animated :rows="8" class="panel__body" aria-label="正在讀取內容興趣統計" />
     </div>
 
     <div v-else-if="summary && totals" class="interest__view" :class="{ 'is-updating': updating }">
-      <!-- 看了什麼：上面兩張寬表，下面左欄是最長的「各區塊」，右欄疊四張短表（兩欄各排各的，不互相撐高）。 -->
+      <!-- 看了什麼：開頭一句話，接著一張寬表「各頁」，下面左欄是最長的「各區塊」，右欄疊四張短表（兩欄各排各的，不互相撐高）。 -->
       <template v-if="view === 'content'">
-        <section class="panel" aria-labelledby="interest-overview-title">
-          <div class="panel__head"><h2 id="interest-overview-title">造訪概況</h2></div>
-          <div class="panel__body interest__body">
-            <p v-if="!totals.sessions" class="hint" data-test="interest-empty">這段期間還沒有紀錄。</p>
-            <div v-else class="stat-list interest__stats">
-              <div class="stat">
-                <span class="stat__label">造訪次數</span>
-                <span class="stat__value">{{ formatCount(totals.sessions) }}</span>
-                <span class="stat__hint">共看了 {{ formatCount(totals.visits) }} 頁<template v-if="previous">；{{ previous.sessions ? `上一期 ${formatCount(previous.sessions)} 次（${delta(totals.sessions, previous.sessions)}）` : '上一期沒有紀錄' }}</template></span>
-              </div>
-              <div class="stat">
-                <span class="stat__label">每次造訪看幾頁</span>
-                <span class="stat__value">{{ totals.pages_per_session ?? '—' }}</span>
-                <span v-if="device === 'all'" class="stat__hint">手機造訪占 {{ mobileShare }}</span>
-              </div>
-              <div class="stat">
-                <span class="stat__label">每次造訪停留</span>
-                <span class="stat__value">{{ formatDuration(totals.median_session_ms) }}</span>
-                <span class="stat__hint">單頁 {{ formatDuration(totals.median_active_ms) }}（中位數）</span>
-              </div>
-              <div class="stat">
-                <span class="stat__label">送出預約的造訪</span>
-                <span class="stat__value">{{ formatShare(totals.booked_rate) }}</span>
-                <span class="stat__hint">{{ formatCount(totals.booked_sessions) }} 次<template v-if="previous && previous.sessions">；上一期 {{ formatShare(previous.booked_rate) }}</template></span>
-              </div>
-            </div>
-            <DailyBars v-if="totals.sessions" title="每日造訪" :points="dailyPoints" unit="次" value-label="造訪次數" :export-filename="dailyCsvName" />
-            <AnalyticsMeta :period="metaPeriod" unit="造訪與頁面瀏覽（不是人數）" :as-of="summary.as_of" :coverage="coverage" />
-            <AnalyticsExplainer>
-              <p v-for="note in VISIT_NOTES" :key="note">{{ note }}</p>
-              <p>停留只算分頁在前景、而且一分鐘內有捲動或點擊的時間；一半的瀏覽比「中位數」久、一半比它短。</p>
-              <p>「上一期」是往前同樣天數；紀錄只保留 90 天，所以選近 90 天時沒有上一期可比。一次造訪跨過午夜會在兩天各算一次。</p>
-              <p>內容興趣紀錄保留 90 天。回訪分類沿用官網來源 cookie，只保存分類，不保存 cookie 內容、IP 或來源網址。</p>
-            </AnalyticsExplainer>
-          </div>
-        </section>
+        <div class="interest__context" data-test="interest-context">
+          <p v-if="!totals.sessions" class="interest__lede" data-test="interest-lede">這段期間還沒有造訪紀錄。</p>
+          <p v-else class="interest__lede" data-test="interest-lede">
+            每次造訪大約看 <strong class="num">{{ pagesPerVisit ?? '—' }}</strong> 頁、停留 <strong class="num">{{ formatDuration(totals.median_session_ms) }}</strong><template v-if="!deviceLabel">，<span class="interest__keep">{{ mobileShare }} 用手機看</span></template><template v-if="topPages[0]">；最多人打開的是{{ topPages[0].label }}<span class="interest__keep">（<strong class="num">{{ formatCount(topPages[0].views) }}</strong> 次）</span><template v-if="topPages[1]">，其次是{{ topPages[1].label }}<span class="interest__keep">（<span class="num">{{ formatCount(topPages[1].views) }}</span> 次）</span></template></template>。
+          </p>
+          <AnalyticsMeta :period="metaPeriod" unit="瀏覽與造訪（不是人數）" :as-of="summary.as_of" :coverage="coverage" />
+          <AnalyticsExplainer summary="「造訪」怎麼算">
+            <p v-for="note in VISIT_NOTES" :key="note">{{ note }}</p>
+          </AnalyticsExplainer>
+        </div>
 
         <section class="panel" :class="{ 'is-empty': !pages.length }" aria-labelledby="interest-pages-title">
           <div class="panel__head">
-            <h2 id="interest-pages-title">各頁停留</h2>
-            <el-button v-if="pages.length" size="small" text data-test="interest-csv-pages" aria-label="把「各頁停留」匯出 CSV" @click="exportPages">匯出 CSV</el-button>
+            <h2 id="interest-pages-title">各頁有多少人看、看多久</h2>
+            <el-button v-if="pages.length" size="small" text data-test="interest-csv-pages" aria-label="把「各頁有多少人看、看多久」匯出 CSV" @click="exportPages">匯出 CSV</el-button>
           </div>
           <div class="panel__body interest__body">
             <p v-if="!pages.length" class="hint">這段期間還沒有紀錄。</p>
-            <div v-else class="interest__scroll data-table" role="region" tabindex="0" aria-label="各頁停留（可左右捲動）">
-              <table class="interest__table interest__table--rows" data-test="interest-pages">
-                <thead><tr><th scope="col">頁面</th><th scope="col" class="num">瀏覽</th><th v-if="hasPrevious" scope="col" class="num">和上一期比</th><th scope="col" class="num">停留</th><th scope="col" class="num">10 秒內離開</th><th scope="col" class="num">捲動深度</th></tr></thead>
+            <div v-else class="interest__scroll data-table" role="region" tabindex="0" aria-label="各頁有多少人看、看多久（可左右捲動）">
+              <table class="interest__table interest__table--rows interest__pages" data-test="interest-pages">
+                <thead><tr><th scope="col">頁面</th><th scope="col" class="num" colspan="2">瀏覽</th><th v-if="hasPrevious" scope="col" class="num">和上一期比</th><th scope="col" class="num">停留</th><th scope="col" class="num">10 秒內離開</th><th scope="col" class="num">捲動深度</th></tr></thead>
                 <tbody>
-                  <tr v-for="row in pages" :key="`${row.page}-${row.campus_key}`">
+                  <tr v-for="row in pages" :key="row.key">
                     <th scope="row">{{ row.label }}</th>
-                    <td class="num">{{ formatCount(row.visits) }}</td>
-                    <td v-if="hasPrevious" class="num">{{ delta(row.visits, row.previous_visits) }}</td>
-                    <td class="num">{{ formatDuration(row.median_active_ms) }}</td>
-                    <td class="num">{{ formatShare(row.bounce_rate) }}</td>
-                    <td class="num">{{ row.median_scroll_pct }}%</td>
+                    <td class="interest__pages-bar" aria-hidden="true"><span class="interest__plain-track"><span class="interest__bar" :style="{ width: `${(row.views / maxPageViews) * 100}%` }" /></span></td>
+                    <td class="num"><b>{{ formatCount(row.views) }}</b></td>
+                    <td v-if="hasPrevious" class="num">{{ delta(row.visits, row.previousVisits) }}</td>
+                    <td class="num">{{ orDash(row.activeMs, formatDuration) }}</td>
+                    <td class="num">{{ formatShare(row.bounceRate) }}</td>
+                    <td class="num">{{ orDash(row.scrollPct, (value) => `${value}%`) }}</td>
                   </tr>
                 </tbody>
               </table>
             </div>
             <!-- 手機放不下五欄（頁面名稱會被擠成一字一行）：一頁一張小卡，名稱與瀏覽次數一行，其餘三項排在下面。 -->
             <ul v-if="pages.length" class="mobile-records interest__records" data-test="interest-pages-records">
-              <li v-for="row in pages" :key="`${row.page}-${row.campus_key}`" class="interest__record">
+              <li v-for="row in pages" :key="row.key" class="interest__record">
                 <div class="interest__record-head">
                   <strong>{{ row.label }}</strong>
-                  <span class="num"><b>{{ formatCount(row.visits) }}</b> 次瀏覽<template v-if="hasPrevious">（{{ delta(row.visits, row.previous_visits) }}）</template></span>
+                  <span class="num"><b>{{ formatCount(row.views) }}</b> 次瀏覽<template v-if="hasPrevious && delta(row.visits, row.previousVisits)">（{{ delta(row.visits, row.previousVisits) }}）</template></span>
                 </div>
                 <dl class="interest__record-meta">
-                  <div><dt>停留</dt><dd class="num">{{ formatDuration(row.median_active_ms) }}</dd></div>
-                  <div><dt>10 秒內離開</dt><dd class="num">{{ formatShare(row.bounce_rate) }}</dd></div>
-                  <div><dt>捲動深度</dt><dd class="num">{{ row.median_scroll_pct }}%</dd></div>
+                  <div><dt>停留</dt><dd class="num">{{ orDash(row.activeMs, formatDuration) }}</dd></div>
+                  <div><dt>10 秒內離開</dt><dd class="num">{{ formatShare(row.bounceRate) }}</dd></div>
+                  <div><dt>捲動深度</dt><dd class="num">{{ orDash(row.scrollPct, (value) => `${value}%`) }}</dd></div>
                 </dl>
               </li>
             </ul>
+            <p v-if="viewsMissing" class="hint" data-test="interest-pages-fallback">瀏覽次數暫時讀不到，先列離開時有回報的次數（比較少）。<el-button link type="primary" class="interest__inline-action" @click="traffic.load">重新載入</el-button></p>
             <AnalyticsExplainer>
-              <p>停留與捲動深度是中位數。捲動深度 100% 代表捲到頁面最底；首頁與入學資訊很長，數字低不代表沒興趣，搭配下面的區塊一起看。</p>
+              <p>「瀏覽」是那一頁被打開幾次，一打開就記。停留、10 秒內離開與捲動深度要離開那一頁時才回報，這段期間有 {{ formatCount(totals.visits) }} 次有回報；手機直接滑掉分頁時送不出來。</p>
+              <p>停留只算分頁在前景、而且一分鐘內有捲動或點擊的時間。停留與捲動深度是中位數：一半的人比它久（深）、一半比它短。捲動深度 100% 代表捲到頁面最底；首頁與入學資訊很長，數字低不代表沒興趣，搭配下面的區塊一起看。</p>
+              <p v-if="hasPrevious">「和上一期比」是往前同樣天數、算到同一個時刻，用有回報的瀏覽算。</p>
+              <p>內容興趣紀錄保留 90 天。回訪分類沿用官網來源 cookie，只保存分類，不保存 cookie 內容、IP 或來源網址。</p>
             </AnalyticsExplainer>
           </div>
         </section>
@@ -409,7 +381,7 @@ function exportCampusPrefs() {
               <div class="panel__body interest__body">
                 <p v-if="!groups.length" class="hint">這段期間還沒有紀錄。</p>
                 <div v-for="group in groups" :key="group.page" class="interest__group" data-test="interest-section-group">
-                  <h3 class="interest__group-title">{{ group.label }}<span class="hint num">{{ formatCount(group.visits) }} 次瀏覽<template v-if="few(group.visits)">，樣本太少</template></span></h3>
+                  <h3 class="interest__group-title">{{ group.label }}<span v-if="few(group.visits)" class="hint">只有 {{ formatCount(group.visits) }} 次，樣本太少</span></h3>
                   <ol class="interest__bars interest__bars--inline">
                     <li v-for="row in group.rows" :key="row.key" class="interest__bar-row">
                       <span class="interest__bar-label">{{ row.label }}</span>
@@ -524,7 +496,7 @@ function exportCampusPrefs() {
         <div class="interest__context" data-test="interest-context">
           <p v-if="!totals.sessions" class="interest__lede" data-test="interest-lede">這段期間還沒有造訪紀錄。</p>
           <p v-else-if="leadSources.length" class="interest__lede" data-test="interest-lede">
-            <strong class="num">{{ formatCount(totals.sessions) }}</strong> 次造訪裡，最多是{{ leadSources[0]!.label }}（<strong class="num">{{ formatCount(leadSources[0]!.sessions) }}</strong> 次，{{ formatShare(leadSources[0]!.share) }}）<template v-if="leadSources[1]">，其次是{{ leadSources[1].label }}（<span class="num">{{ formatCount(leadSources[1].sessions) }}</span> 次，{{ formatShare(leadSources[1].share) }}）</template>。
+            <strong class="num">{{ formatCount(totals.sessions) }}</strong> 次造訪裡，最多是{{ leadSources[0]!.label }}<span class="interest__keep">（<strong class="num">{{ formatCount(leadSources[0]!.sessions) }}</strong> 次，{{ formatPortion(leadSources[0]!.share) }}）</span><template v-if="leadSources[1]">，其次是{{ leadSources[1].label }}<span class="interest__keep">（<span class="num">{{ formatCount(leadSources[1].sessions) }}</span> 次，{{ formatPortion(leadSources[1].share) }}）</span></template>。
           </p>
           <AnalyticsMeta :period="metaPeriod" unit="造訪（不是人數）" :as-of="summary.as_of" :coverage="coverage" />
           <AnalyticsExplainer summary="「造訪」怎麼算">
@@ -542,11 +514,11 @@ function exportCampusPrefs() {
                 <p v-if="!sources.length" class="hint">這段期間還沒有紀錄。</p>
                 <div v-else class="interest__scroll">
                   <table class="interest__table interest__table--rows" data-test="interest-sources">
-                    <thead><tr><th scope="col">來源</th><th scope="col" class="num">造訪</th><th scope="col" class="num">送出預約</th></tr></thead>
+                    <thead><tr><th scope="col">來源</th><th scope="col" class="num">造訪<span class="interest__of">占全部造訪</span></th><th scope="col" class="num">送出預約<span class="interest__of">占這個來源的造訪</span></th></tr></thead>
                     <tbody>
                       <tr v-for="row in sources" :key="row.source">
                         <th scope="row">{{ row.name }}<span v-if="row.note" class="interest__label-note">{{ row.note }}</span></th>
-                        <td class="num"><CountNote :count="row.sessions" :note="formatShare(row.share)" /></td>
+                        <td class="num"><CountNote :count="row.sessions" :note="formatPortion(row.share)" /></td>
                         <td class="num"><CountNote :count="row.booked_sessions" :note="few(row.sessions) ? '樣本太少' : formatShare(row.booked_rate)" wide /></td>
                       </tr>
                     </tbody>
@@ -567,7 +539,7 @@ function exportCampusPrefs() {
                 <p v-if="!campaigns.length" class="hint">這段期間沒有帶活動代碼的造訪。貼連結時在網址後面加上代碼，這裡才分得出是哪一則（做法見下方說明）。</p>
                 <div v-else class="interest__scroll" role="region" tabindex="0" aria-label="哪一則貼文或廣告帶來的（可左右捲動）">
                   <table class="interest__table interest__table--rows" data-test="interest-campaigns">
-                    <thead><tr><th scope="col">活動代碼</th><th scope="col">來源</th><th scope="col" class="num">造訪</th><th scope="col" class="num">送出預約</th></tr></thead>
+                    <thead><tr><th scope="col">活動代碼</th><th scope="col">來源</th><th scope="col" class="num">造訪</th><th scope="col" class="num">送出預約<span class="interest__of">占這個代碼的造訪</span></th></tr></thead>
                     <tbody>
                       <tr v-for="row in campaigns" :key="`${row.campaign}-${row.source}`">
                         <th scope="row"><code>{{ row.campaign }}</code></th>
@@ -608,7 +580,7 @@ function exportCampusPrefs() {
                   </div>
                   <div class="interest__scroll">
                     <table class="interest__table interest__table--rows" data-test="interest-browser-sources">
-                      <thead><tr><th scope="col">最早一次造訪的來源</th><th scope="col" class="num">瀏覽器</th><th scope="col" class="num">之後有預約</th></tr></thead>
+                      <thead><tr><th scope="col">最早一次造訪的來源</th><th scope="col" class="num">瀏覽器</th><th scope="col" class="num">之後有預約<span class="interest__of">占這個來源的瀏覽器</span></th></tr></thead>
                       <tbody>
                         <tr v-for="row in browserSources" :key="row.source">
                           <th scope="row">{{ row.name }}<span v-if="row.note" class="interest__label-note">{{ row.note }}</span></th>
@@ -636,11 +608,11 @@ function exportCampusPrefs() {
                 <p v-if="!journey?.sessions" class="hint">這段期間還沒有紀錄。</p>
                 <div v-else class="interest__scroll">
                   <table class="interest__table interest__table--rows" data-test="interest-entries">
-                    <thead><tr><th scope="col">頁面</th><th scope="col" class="num">第一頁</th><th scope="col" class="num">最後一頁</th></tr></thead>
+                    <thead><tr><th scope="col">頁面</th><th scope="col" class="num">第一頁<span class="interest__of">占全部造訪</span></th><th scope="col" class="num">最後一頁</th></tr></thead>
                     <tbody>
                       <tr v-for="row in entries" :key="row.page">
                         <th scope="row">{{ row.label }}</th>
-                        <td class="num"><CountNote :count="row.sessions" :note="formatShare(row.rate)" /></td>
+                        <td class="num"><CountNote :count="row.sessions" :note="formatPortion(row.rate)" /></td>
                         <td class="num">{{ formatCount(exits.find((item) => item.page === row.page)?.sessions ?? 0) }}</td>
                       </tr>
                       <tr v-for="row in exits.filter((item) => !entries.some((entry) => entry.page === item.page))" :key="`exit-${row.page}`">
@@ -661,7 +633,7 @@ function exportCampusPrefs() {
               <div class="panel__body interest__body">
                 <p v-if="!paths.length" class="hint">這段期間還沒有紀錄。</p>
                 <ol v-else class="interest__paths" data-test="interest-paths">
-                  <li v-for="row in paths" :key="row.label"><span class="interest__path">{{ row.label }}</span><span class="num interest__path-count"><strong>{{ formatCount(row.sessions) }}</strong> 次<span class="interest__path-share">（{{ formatShare(row.rate) }}）</span></span></li>
+                  <li v-for="row in paths" :key="row.label"><span class="interest__path">{{ row.label }}</span><span class="num interest__path-count"><strong>{{ formatCount(row.sessions) }}</strong> 次<span class="interest__path-share">{{ formatPortion(row.rate) }}</span></span></li>
                 </ol>
                 <AnalyticsExplainer>
                   <p>每次造訪照順序看的前 4 頁，列出最多的 10 種。只有一頁代表看了那一頁就離開。</p>
@@ -678,7 +650,7 @@ function exportCampusPrefs() {
                 <p v-else class="hint">這段期間還沒有可分類的造訪。</p>
                 <div v-if="cohortTotal" class="interest__scroll" role="region" tabindex="0" aria-label="回訪行為比較（可左右捲動）">
                   <table class="interest__table interest__table--rows interest__table--keep" data-test="interest-cohorts">
-                    <thead><tr><th scope="col">做了什麼</th><th v-for="col in cohortColumns" :key="col.key" scope="col" class="num">{{ col.label }}</th></tr></thead>
+                    <thead><tr><th scope="col">做了什麼</th><th v-for="col in cohortColumns" :key="col.key" scope="col" class="num">{{ col.label }}<span class="interest__of">占這種造訪</span></th></tr></thead>
                     <tbody>
                       <tr>
                         <th scope="row">造訪次數</th>
@@ -732,7 +704,7 @@ function exportCampusPrefs() {
         <div class="interest__context" data-test="interest-context">
           <p v-if="!totals.sessions" class="interest__lede" data-test="interest-lede">這段期間還沒有造訪紀錄。</p>
           <p v-else class="interest__lede" data-test="interest-lede">
-            <strong class="num">{{ formatCount(totals.sessions) }}</strong> 次造訪裡，<template v-if="form?.sessions"><strong class="num">{{ formatCount(form.sessions) }}</strong> 次進到預約頁（{{ formatShare(form.sessions / totals.sessions) }}），<strong class="num">{{ formatCount(totals.booked_sessions) }}</strong> 次送出預約</template><template v-else>還沒有人進到預約頁</template>。
+            <strong class="num">{{ formatCount(totals.sessions) }}</strong> 次造訪裡，<template v-if="form?.sessions"><strong class="num">{{ formatCount(form.sessions) }}</strong> 次進到預約頁（{{ formatShare(form.sessions / totals.sessions) }}），<strong class="num">{{ formatCount(totals.booked_sessions) }}</strong> 次送出預約（{{ formatShare(totals.booked_rate) }}）</template><template v-else>還沒有人進到預約頁</template>。
           </p>
           <AnalyticsMeta :period="metaPeriod" unit="造訪（不是人數）" :as-of="summary.as_of" :coverage="coverage" />
           <AnalyticsExplainer summary="「造訪」怎麼算">
@@ -809,7 +781,7 @@ function exportCampusPrefs() {
           </div>
           <div class="panel__body interest__body">
             <p v-if="!destinations?.tracked_visits" class="hint">{{ totals.visits ? '這段期間的瀏覽都來自舊版頁面，尚無各校去向資料。' : '這段期間還沒有瀏覽紀錄。' }}</p>
-            <p v-else-if="destinationsQuiet" class="hint" data-test="interest-destinations-quiet">本期可辨識去向的瀏覽共 {{ destinations.tracked_visits }}／{{ totals.visits }} 頁（首筆在 {{ destinations.first_day?.replaceAll('-', '/') }}），五校都還沒有造訪看到場次、點電話或 LINE、完成線上預約。舊版頁面的瀏覽未列入。</p>
+            <p v-else-if="destinationsQuiet" class="hint" data-test="interest-destinations-quiet">本期可辨識去向的瀏覽共 {{ formatCount(destinations.tracked_visits) }}／{{ formatCount(totals.visits) }} 頁（首筆在 {{ destinations.first_day?.replaceAll('-', '/') }}），五校都還沒有造訪看到場次、點電話或 LINE、完成線上預約。舊版頁面的瀏覽未列入。</p>
             <template v-else>
               <p class="hint">以造訪次數計。同一次造訪可列入多校或多欄，在同校同欄只計一次。</p>
               <div class="interest__scroll" role="region" tabindex="0" aria-label="各校預約去向（可左右捲動）">
@@ -823,7 +795,8 @@ function exportCampusPrefs() {
                   </tbody>
                 </table>
               </div>
-              <p class="hint">本期可辨識去向的瀏覽共 {{ destinations.tracked_visits }}／{{ totals.visits }} 頁，首筆在 {{ destinations.first_day?.replaceAll('-', '/') }}。舊版頁面的瀏覽未列入本表。</p>
+              <!-- 11/19 以前的舊版頁面沒有記去向；整段期間都記得到時不用說。 -->
+              <p v-if="destinations.tracked_visits < totals.visits" class="hint">本期可辨識去向的瀏覽共 {{ formatCount(destinations.tracked_visits) }}／{{ formatCount(totals.visits) }} 頁，首筆在 {{ destinations.first_day?.replaceAll('-', '/') }}。舊版頁面的瀏覽未列入本表。</p>
             </template>
             <AnalyticsExplainer>
               <p>場次依校區預約頁實際顯示的結果計數。採電話或 LINE 洽詢的校區可直接計入聯絡欄。電話與 LINE 涵蓋納入統計的公開頁面上、有標示校區的洽詢連結，點擊無法確認通話、傳訊或預約結果。</p>
@@ -910,7 +883,7 @@ function exportCampusPrefs() {
             <p v-if="!campusPrefs.length" class="hint">這段期間還沒有帶著記住的校區回來的造訪。</p>
             <div v-else class="interest__scroll" role="region" tabindex="0" aria-label="帶著記住的校區回來（可左右捲動）">
               <table class="interest__table interest__table--rows interest__table--keep" data-test="interest-prefs">
-                <thead><tr><th scope="col">記住的<wbr>校區</th><th scope="col" class="num">造訪</th><th scope="col" class="num">進這校<wbr>預約頁</th><th scope="col" class="num">在這校<wbr>完成預約</th><th scope="col" class="num">改在別校<wbr>完成預約</th></tr></thead>
+                <thead><tr><th scope="col">記住的<wbr>校區</th><th scope="col" class="num">造訪</th><th scope="col" class="num">進這校<wbr>預約頁<span class="interest__of">占造訪</span></th><th scope="col" class="num">在這校<wbr>完成預約</th><th scope="col" class="num">改在別校<wbr>完成預約</th></tr></thead>
                 <tbody>
                   <tr v-for="row in campusPrefs" :key="row.campus_key">
                     <th scope="row">{{ campusLabel(row.campus_key) }}校</th>
@@ -936,6 +909,34 @@ function exportCampusPrefs() {
 <style scoped>
 .interest__alert {
   margin-bottom: 16px;
+}
+
+/* 各頁：次數前面一條長條，寬螢幕上名稱和數字中間就不是空的，哪幾頁最多人看也一眼看得出來。 */
+.interest__table td.interest__pages-bar {
+  width: 26%;
+  vertical-align: middle;
+}
+
+.interest__plain-track {
+  display: block;
+  height: 8px;
+}
+
+.interest__plain-track .interest__bar {
+  min-width: 2px;
+  border-radius: 0 3px 3px 0;
+}
+
+.interest__pages b {
+  font-weight: 600;
+}
+
+/* 表頭第二行：括號裡的比例是占什麼。同一張表的兩個百分比分母常常不同。 */
+.interest__of {
+  display: block;
+  font-size: var(--text-xs);
+  font-weight: 400;
+  color: var(--ink-3);
 }
 
 /* 內容與預約：單位切換＋匯出放同一排；手機上整排移到標題下面，兩顆切換鈕不拆開（2026-11-19）。 */
@@ -1004,16 +1005,27 @@ function exportCampusPrefs() {
 
 /* 開頭那一句話：先回答這一類的問題（最多從哪裡來／有多少走到預約），期間與單位在下一行小字。 */
 .interest__lede {
-  max-width: 72ch;
+  max-width: 56em;
   margin: 0 0 4px;
-  font-size: var(--text-md);
+  font-size: var(--text-xl);
   line-height: 1.6;
   color: var(--ink-2);
+  text-wrap-style: pretty;
 }
 
 .interest__lede strong {
   color: var(--ink);
   font-weight: 600;
+}
+
+/* 括號裡的數字、「用手機看」這種一小截不拆成兩行。 */
+.interest__keep {
+  white-space: nowrap;
+}
+
+.interest__inline-action {
+  font-size: inherit;
+  vertical-align: baseline;
 }
 
 /* 這段期間沒有紀錄的表：收成一列（標題＋一句話），位置不變，不佔一整張卡的高度，算法說明也先不放。 */
@@ -1065,10 +1077,6 @@ function exportCampusPrefs() {
 
 .interest__body > .hint {
   margin: 0;
-}
-
-.interest__stats {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 /* 欄位多的三張表（各頁停留、時段、各校）在手機上比畫面寬、可左右捲：模板上標成鍵盤到得了的區域
@@ -1161,7 +1169,7 @@ function exportCampusPrefs() {
 
 /* 各頁停留在手機上的小卡（表格在 720px 以下由共用樣式 .data-table 收起、.mobile-records 顯示）。 */
 .interest__record {
-  padding: 12px 0;
+  padding: 10px 0;
 }
 
 .interest__record:first-child {
@@ -1194,20 +1202,29 @@ function exportCampusPrefs() {
   color: var(--ink);
 }
 
+/* 三個數字排成一行、欄名接在前面（2026-12-23；原本欄名自己一行，13 頁就重複 13 次、多 500px）。
+   放不下時整組換行，不把欄名和數字拆開。 */
 .interest__record-meta {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  margin: 8px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+  margin: 2px 0 0;
+  font-size: var(--text-sm);
+}
+
+.interest__record-meta > div {
+  display: flex;
+  gap: 4px;
+  white-space: nowrap;
 }
 
 .interest__record-meta dt {
-  font-size: var(--text-sm);
   color: var(--ink-3);
 }
 
 .interest__record-meta dd {
   margin: 0;
+  color: var(--ink-2);
 }
 
 /* 寬螢幕上名稱和數字離得遠：滑到哪一列，那一列有底色好對。 */
@@ -1385,7 +1402,7 @@ function exportCampusPrefs() {
   min-width: 0;
 }
 
-/* 次數與比例各自對齊：比例放在固定寬度的一格（同 CountNote）。 */
+/* 次數與比例各自對齊：比例放在固定寬度的一格、淡一階（同 CountNote）。 */
 .interest__path-count {
   flex: none;
   margin-left: auto;
@@ -1394,7 +1411,7 @@ function exportCampusPrefs() {
 
 .interest__path-share {
   display: inline-block;
-  min-width: 4.9em;
+  min-width: 3.4em;
   font-size: var(--text-sm);
   color: var(--ink-3);
   text-align: right;
@@ -1439,10 +1456,14 @@ function exportCampusPrefs() {
 }
 
 @media (max-width: 720px) {
-  /* 手機放不下四欄：註記回到下一行。 */
-  .interest__bars--inline .interest__bar-row,
+  /* 手機也排一行（2026-12-23）：註記原本回到下一行，「各區塊」31 列就多 600px；名稱長的自己換行。 */
+  .interest__bars--inline .interest__bar-row {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) 36px 64px;
+    gap: 2px 8px;
+  }
+
   .interest__bars--short .interest__bar-row {
-    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 48px;
+    grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr) 36px 58px;
   }
 
   /* 時段表：七個時段在 390px 的手機上一次看得完（原本要左右捲，最多人看的晚上、深夜兩欄在畫面外）。
@@ -1479,8 +1500,8 @@ function exportCampusPrefs() {
   }
 
   .interest__bars--inline .interest__bar-note {
-    grid-column: 1 / -1;
-    text-align: left;
+    font-size: var(--text-sm);
+    white-space: normal;
   }
 
   .interest__more {
@@ -1495,8 +1516,8 @@ function exportCampusPrefs() {
     min-height: 44px;
   }
 
-  .interest__stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .interest__lede {
+    font-size: var(--text-lg);
   }
 
   .interest__table th,

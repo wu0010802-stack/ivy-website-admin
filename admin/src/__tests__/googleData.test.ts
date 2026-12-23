@@ -149,8 +149,11 @@ describe('商家檔案面板', () => {
 
   it('讀不到：可以重新載入', async () => {
     const { wrapper, get } = await mountPanel(() => { throw new Error('boom') })
-    expect(wrapper.text()).toContain('無法讀取 Google 商家檔案的資料')
+    expect(wrapper.get('[data-test="load-failure"]').text()).toBe('讀不到 Google 商家檔案的資料。重新載入')
     expect(pathsTo(get, GBP)).toHaveLength(1)
+    await wrapper.get('[data-test="load-failure"] button').trigger('click')
+    await flushPromises()
+    expect(pathsTo(get, GBP)).toHaveLength(2)
   })
 
   it('沒切到這一類不讀', async () => {

@@ -8,6 +8,7 @@ import { SEARCH_GROUP_LABELS } from '../api/analyticsMore'
 import { useRequestSequence } from '../composables/useRequestSequence'
 import AnalyticsExplainer from './analytics/AnalyticsExplainer.vue'
 import AnalyticsMeta from './analytics/AnalyticsMeta.vue'
+import LoadFailure from './analytics/LoadFailure.vue'
 import RowsToggle from './analytics/RowsToggle.vue'
 import { DEFAULT_ANALYTICS_DAYS, periodText, type AnalyticsDays } from './analytics/filters'
 import { formatCount } from './analytics/format'
@@ -81,10 +82,8 @@ const deviceShare = (clicks: number) => (deviceClicks.value ? `${Math.round((cli
 
 <template>
   <section class="search" aria-label="Google 搜尋" :aria-busy="loading">
-    <el-alert v-if="failed" type="error" :closable="false" show-icon :title="failed" class="search__alert">
-      <el-button @click="load">重新載入</el-button>
-    </el-alert>
-    <div v-else-if="loading && !data" class="panel">
+    <LoadFailure v-if="failed" :message="failed" :stale="rangeText" class="search__alert" @retry="load" />
+    <div v-if="loading && !data" class="panel">
       <el-skeleton animated :rows="4" class="panel__body" aria-label="正在讀取 Google 搜尋資料" />
     </div>
 
@@ -108,7 +107,7 @@ const deviceShare = (clicks: number) => (deviceClicks.value ? `${Math.round((cli
       <section class="panel" aria-labelledby="search-title">
         <div class="panel__head"><h2 id="search-title">Google 搜尋</h2></div>
         <div class="panel__body search__body">
-          <div class="stat-list search__stats" data-test="search-totals">
+          <div class="stat-list is-plain search__stats" data-test="search-totals">
             <div class="stat">
               <span class="stat__label">點進官網</span>
               <span class="stat__value">{{ formatCount(totals.clicks) }}</span>

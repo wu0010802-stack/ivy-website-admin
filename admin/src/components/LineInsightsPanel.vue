@@ -5,6 +5,7 @@ import { searchPeriod } from '../api/googleInsights'
 import type { LineDemographicsAccountOut, LineFollowerAccountOut, LineInsightsOut } from '../api/types'
 import { useRequestSequence } from '../composables/useRequestSequence'
 import AnalyticsExplainer from './analytics/AnalyticsExplainer.vue'
+import LoadFailure from './analytics/LoadFailure.vue'
 import { DEFAULT_ANALYTICS_DAYS, type AnalyticsDays } from './analytics/filters'
 import { formatCount } from './analytics/format'
 import LineDemographics from './LineDemographics.vue'
@@ -74,17 +75,15 @@ function signed(value: number | null | undefined): string {
 
 <template>
   <section class="line-insights" aria-label="LINE" :aria-busy="loading">
-    <el-alert v-if="failed" type="error" :closable="false" show-icon :title="failed" class="line-insights__alert">
-      <el-button @click="load">重新載入</el-button>
-    </el-alert>
-    <div v-else-if="loading && !data" class="panel">
+    <LoadFailure v-if="failed" :message="failed" :stale="data ? `${data.start.replaceAll('-', '/')}–${data.end.replaceAll('-', '/')}` : ''" class="line-insights__alert" @retry="load" />
+    <div v-if="loading && !data" class="panel">
       <el-skeleton animated :rows="3" class="panel__body" aria-label="正在讀取 LINE 的資料" />
     </div>
 
     <section v-else-if="data" class="panel" :class="{ 'is-updating': updating }" aria-labelledby="line-insights-title">
       <div class="panel__head"><h2 id="line-insights-title">LINE</h2></div>
       <div class="panel__body line-insights__body">
-        <div class="stat-list line-insights__stats" data-test="line-insights-totals">
+        <div class="stat-list is-plain line-insights__stats" data-test="line-insights-totals">
           <div class="stat">
             <span class="stat__label">官網 LINE 按鈕被點</span>
             <span class="stat__value">{{ formatCount(totalClicks) }}</span>

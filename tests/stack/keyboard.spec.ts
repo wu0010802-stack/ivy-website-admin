@@ -122,6 +122,8 @@ const ADMIN_PAGES: [string, string][] = [
   ['/analytics?tab=content', '成效統計'],
   ['/analytics?tab=journey', '成效統計'],
   ['/analytics?tab=convert', '成效統計'],
+  ['/analytics?tab=monthly', '成效統計'],
+  ['/analytics?tab=site', '成效統計'],
   ['/content/campus-profile?campus=yihua', '五校介紹'],
   ['/content/home-news', '最新消息與活動'],
   ['/media', '素材庫'],

@@ -174,8 +174,8 @@ describe('Google 搜尋面板', () => {
 
   it('連後台 API 都讀不到時顯示錯誤與重新載入', async () => {
     const { wrapper } = await mountPanel(new ApiError(500, null))
-    expect(wrapper.find('.el-alert').text()).toContain('無法讀取 Google 搜尋資料')
-    expect(wrapper.find('.el-alert button').exists()).toBe(true)
+    expect(wrapper.get('[data-test="load-failure"]').text()).toContain('無法讀取 Google 搜尋資料')
+    expect(wrapper.find('[data-test="load-failure"] button').exists()).toBe(true)
   })
 
   it('換期間重新讀；不在這一類時不向後端要，切過來才讀，期間沒變不重讀', async () => {

@@ -7,6 +7,7 @@ import {
 import type { BusinessProfile, GbpLocation } from '../../api/types'
 import { useRequestSequence } from '../../composables/useRequestSequence'
 import AnalyticsExplainer from './AnalyticsExplainer.vue'
+import LoadFailure from './LoadFailure.vue'
 import RowsToggle from './RowsToggle.vue'
 import { formatCount } from './format'
 
@@ -61,9 +62,7 @@ watch(selectedKey, () => { keywordsExpanded.value = false })
 
 <template>
   <section class="gbp" aria-label="Google 商家檔案" :aria-busy="loading">
-    <el-alert v-if="failed" type="error" :closable="false" show-icon title="無法讀取 Google 商家檔案的資料，請重新載入。" class="gbp__alert">
-      <el-button @click="load">重新載入</el-button>
-    </el-alert>
+    <LoadFailure v-if="failed" message="讀不到 Google 商家檔案的資料。" class="gbp__alert" @retry="load" />
     <div v-else-if="loading && !data" class="panel">
       <el-skeleton animated :rows="3" class="panel__body" aria-label="正在讀取 Google 商家檔案" />
     </div>

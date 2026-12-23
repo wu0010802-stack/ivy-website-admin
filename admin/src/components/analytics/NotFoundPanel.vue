@@ -1,41 +1,19 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { getNotFound, NOT_FOUND_REF_LABELS, type NotFoundSummary } from '../../api/analyticsMore'
-import { useRequestSequence } from '../../composables/useRequestSequence'
+import { computed, ref } from 'vue'
+import { NOT_FOUND_REF_LABELS, type NotFoundSummary } from '../../api/analyticsMore'
 import AnalyticsExplainer from './AnalyticsExplainer.vue'
+import LoadFailure from './LoadFailure.vue'
 import { analyticsCsvName, saveAnalyticsCsv } from './csvExport'
 import { DEFAULT_ANALYTICS_DAYS, periodText, type AnalyticsDays } from './filters'
 import { formatCount } from './format'
+import { useAnalyticsResource } from './requests'
 import RowsToggle from './RowsToggle.vue'
 
 // 找不到的網址（2026-11-20，docs/specs/2026-11-20-analytics-more-design.md §4）：訪客與搜尋引擎落在哪些不存在的網址，
 // 看舊網站（Wix）的連結要補哪些轉址。訪客的次數排前面；爬蟲自己來抓的另列一欄。
 const props = withDefaults(defineProps<{ days?: AnalyticsDays; active?: boolean }>(), { days: DEFAULT_ANALYTICS_DAYS, active: true })
 
-const data = ref<NotFoundSummary | null>(null)
-const loading = ref(false)
-const failed = ref(false)
-const requests = useRequestSequence()
-let requestedDays = 0
-
-async function load() {
-  const request = requests.begin()
-  requestedDays = props.days
-  loading.value = true
-  failed.value = false
-  try {
-    const result = await getNotFound(props.days)
-    if (requests.isCurrent(request)) data.value = result
-  } catch {
-    if (requests.isCurrent(request)) failed.value = true
-  } finally {
-    if (requests.isCurrent(request)) loading.value = false
-  }
-}
-
-watch([() => props.active, () => props.days], () => {
-  if (props.active && requestedDays !== props.days) void load()
-}, { immediate: true })
+const { data, loading, failed, load } = useAnalyticsResource<NotFoundSummary>(() => `/admin/analytics/not-found?days=${props.days}`, () => props.active)
 
 const paths = computed(() => data.value?.paths ?? [])
 const visitorTotal = computed(() => (data.value?.totals ?? []).filter((row) => row.ref !== 'crawler').reduce((sum, row) => sum + row.hits, 0))
@@ -67,12 +45,12 @@ function exportCsv() {
       <el-button v-if="paths.length" size="small" text data-test="not-found-csv" aria-label="把「找不到的網址」匯出 CSV" @click="exportCsv">匯出 CSV</el-button>
     </div>
     <div class="panel__body not-found__body">
-      <p v-if="failed" class="hint">讀不到找不到的網址。<el-button size="small" text @click="load">重新載入</el-button></p>
-      <el-skeleton v-else-if="loading && !data" animated :rows="2" aria-label="正在讀取找不到的網址" />
-      <p v-else-if="!paths.length" class="hint" data-test="not-found-empty">這段期間沒有人或搜尋引擎打開不存在的網址。</p>
-      <template v-else>
+      <LoadFailure v-if="failed" message="讀不到「找不到的網址」。" :stale="period" @retry="load" />
+      <el-skeleton v-if="loading && !data" animated :rows="6" aria-label="正在讀取找不到的網址" />
+      <p v-else-if="data && !paths.length" class="hint" data-test="not-found-empty">這段期間沒有人或搜尋引擎打開不存在的網址。</p>
+      <template v-else-if="data">
         <p class="not-found__lede" data-test="not-found-lede">
-          {{ period }}，訪客打開不存在的網址 <strong class="num">{{ formatCount(visitorTotal) }}</strong> 次，搜尋引擎與 AI 爬蟲另外抓到 <strong class="num">{{ formatCount(crawlerTotal) }}</strong> 次，共 {{ formatCount(data!.paths_total) }} 個網址。
+          訪客打開不存在的網址 <strong class="num">{{ formatCount(visitorTotal) }}</strong> 次，搜尋引擎與 AI 爬蟲另外抓到 <strong class="num">{{ formatCount(crawlerTotal) }}</strong> 次，<span class="not-found__keep">共 {{ formatCount(data.paths_total) }} 個網址。</span>
         </p>
         <div class="not-found__scroll" role="region" tabindex="0" aria-label="找不到的網址（可左右捲動）">
           <table class="not-found__table" data-test="not-found-paths">
@@ -99,7 +77,7 @@ function exportCsv() {
         <RowsToggle v-model="expanded" :total="paths.length" :limit="LIMIT" />
       </template>
       <!-- 掃描程式試探設定檔網址（2026-11-27）：後端已從名單與次數排除，這裡一句話帶過、講明不用處理。 -->
-      <p v-if="!failed && data && data.probe_hits > 0" class="hint" data-test="not-found-probes">
+      <p v-if="data && data.probe_hits > 0" class="hint" data-test="not-found-probes">
         另外有 <span class="num">{{ formatCount(data.probe_hits) }}</span> 次是網路上的自動掃描程式在試探 /.env 這類設定檔網址（{{ formatCount(data.probe_paths) }} 個），官網沒有這些檔案，不用處理，不列在這裡。
       </p>
       <AnalyticsExplainer>
@@ -130,26 +108,48 @@ function exportCsv() {
   margin: 0;
 }
 
+.not-found__lede {
+  text-wrap-style: pretty;
+}
+
+.not-found__keep {
+  white-space: nowrap;
+}
+
 .not-found__scroll {
   overflow-x: auto;
 }
 
+/* 字級、表頭底色和同頁其他表一致（2026-12-23）；原本小一號、表頭沒有底色，看起來像另一套東西。 */
 .not-found__table {
   width: 100%;
   border-collapse: collapse;
-  font-size: var(--text-sm);
 }
 
 .not-found__table th,
 .not-found__table td {
-  padding: 8px 10px;
+  padding: 9px 12px;
   border-bottom: 1px solid var(--line);
   text-align: left;
   white-space: nowrap;
 }
 
-.not-found__table tbody th {
+.not-found__table thead th {
+  background: var(--surface-2);
+  color: var(--ink-2);
   font-weight: 500;
+}
+
+.not-found__table tbody th {
+  font-weight: 400;
+}
+
+.not-found__table tbody tr {
+  transition: background-color 120ms var(--ease-out);
+}
+
+.not-found__table tbody tr:hover {
+  background: var(--surface-2);
 }
 
 /* min-width：手機上其他欄都不換行，沒有下限的話網址會被擠成三個字一行（「/po／st/2／023…」七行）；

@@ -22,9 +22,16 @@ withDefaults(defineProps<{ summary?: string }>(), { summary: '這些數字怎麼
   align-items: center;
   gap: 6px;
   min-height: 28px;
-  color: var(--admin-accent-strong);
+  /* 每張表都有一句，用次要文字色；要按才動的「顯示全部」「到…」才用操作色（2026-12-23）。 */
+  color: var(--ink-3);
   cursor: pointer;
   list-style: none;
+  transition: color 150ms var(--ease-out);
+}
+
+.explainer__summary:hover,
+.explainer[open] .explainer__summary {
+  color: var(--admin-accent-strong);
 }
 
 .explainer__summary::-webkit-details-marker {

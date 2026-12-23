@@ -8,6 +8,7 @@ import { useRequestSequence } from '../../composables/useRequestSequence'
 import StatsDimensionTable from '../admissions/StatsDimensionTable.vue'
 import AnalyticsExplainer from './AnalyticsExplainer.vue'
 import AnalyticsMeta from './AnalyticsMeta.vue'
+import LoadFailure from './LoadFailure.vue'
 import { bookingCsvName } from './csvExport'
 
 // 官網預約依網站來源分組的到場與預繳（2026-11-16，GET /admin/analytics/booking-attribution）。
@@ -41,9 +42,7 @@ async function load() {
       loadedPeriod.value = period
     }
   } catch {
-    if (!requests.isCurrent(request)) return
-    data.value = null
-    error.value = '無法讀取網站來源，請重新載入。'
+    if (requests.isCurrent(request)) error.value = '讀不到網站來源。'
   } finally {
     if (requests.isCurrent(request)) loading.value = false
   }
@@ -157,7 +156,8 @@ const rememberedRows = computed(() => {
   ]
 })
 const rememberedAny = computed(() => rememberedRows.value.some((row) => row.count > 0))
-const touchLabel = computed(() => (touch.value === 'last' ? '預約前最後來源' : '第一次進站'))
+// 表名照手上這批資料寫：切換後還在讀、或讀失敗時，留著的是上一種分法的數字。
+const touchLabel = computed(() => ((data.value?.touch ?? touch.value) === 'last' ? '預約前最後來源' : '第一次進站'))
 </script>
 
 <template>
@@ -170,8 +170,8 @@ const touchLabel = computed(() => (touch.value === 'last' ? '預約前最後來�
       </el-radio-group>
     </div>
     <div class="panel__body attribution__body">
-      <el-alert v-if="error" type="error" :closable="false" show-icon :title="error"><el-button @click="load">重新載入</el-button></el-alert>
-      <el-skeleton v-else-if="loading && !data" animated :rows="3" aria-label="正在讀取網站來源" />
+      <LoadFailure v-if="error" :message="error" :stale="data ? loadedPeriod : ''" @retry="load" />
+      <el-skeleton v-if="loading && !data" animated :rows="3" aria-label="正在讀取網站來源" />
       <template v-else-if="data">
         <p v-if="data.totals.cases === 0" class="field-help">這段期間沒有官網送出的預約。</p>
         <template v-else>

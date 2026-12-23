@@ -361,22 +361,21 @@ describe('2026-10-13 搬移：參觀預約到招生統計，成效統計只留�
     expect(wrapper.findComponent({ name: 'BookingOutcomesSection' }).props('showCompare')).toBe(false)
   })
 
-  // 2026-11-12 起成效統計分四類（analyticsView.test.ts）；這裡只守住 10-13 的搬移：沒有預約面板、不讀預約 API。
-  it('成效統計沒有預約面板；舊連結 ?tab=booking 回到「瀏覽與速度」', async () => {
+  // 2026-11-12 起成效統計分幾類（analyticsView.test.ts）；這裡只守住 10-13 的搬移：沒有預約面板、不讀預約 API。
+  it('成效統計沒有預約面板；舊連結 ?tab=booking 回到第一類「總覽」', async () => {
     const pinia = createPinia()
     useAuthStore(pinia).user = testUser('super_admin', { id: 'local-test', email: 'test@example.invalid' })
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:pathMatch(.*)*', component: defineComponent({ template: '<div />' }) }] })
     await router.push('/analytics?tab=booking')
     await router.isReady()
     const get = vi.spyOn(api, 'get').mockResolvedValue(funnel as never)
-    const wrapper = mount(AnalyticsView, { global: { plugins: [pinia, router, ElementPlus], stubs: { SiteTrafficPanel: true, ContentInterestPanel: true, CruxPanel: true, SearchInsightsPanel: true, StatsHealthBanner: true, NotFoundPanel: true, CrawlerPanel: true, ContactHoursPanel: true, MonthlyPanel: true } } })
+    const wrapper = mount(AnalyticsView, { global: { plugins: [pinia, router, ElementPlus], stubs: { OverviewPanel: true, StatsHealthBanner: true } } })
     wrappers.push(wrapper)
     await flushPromises()
-    expect(wrapper.findComponent({ name: 'SiteTrafficPanel' }).exists()).toBe(true)
     expect(wrapper.find('[role="tab"]').exists()).toBe(false)
     expect(wrapper.findComponent({ name: 'BookingStatsPane' }).exists()).toBe(false)
     expect(get).not.toHaveBeenCalled()
-    expect(wrapper.find('.status-tab.is-active').text()).toBe('瀏覽與速度')
-    expect(wrapper.findComponent({ name: 'SiteTrafficPanel' }).isVisible()).toBe(true)
+    expect(wrapper.find('.status-tab.is-active').text()).toBe('總覽')
+    expect(wrapper.findComponent({ name: 'OverviewPanel' }).isVisible()).toBe(true)
   })
 })

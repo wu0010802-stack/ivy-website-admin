@@ -5,6 +5,12 @@ export function formatCount(value: number | null | undefined): string {
   return value == null ? '—' : value.toLocaleString('en-US')
 }
 
+/** 占全部的比例：整數百分比，不到 1% 寫「<1%」。12／1,577 寫成 0.76% 是假的精確；預約比例這種本來就很小的才用 formatShare。 */
+export function formatPortion(part: number | null | undefined): string {
+  if (part == null) return '—'
+  return part > 0 && part < 0.01 ? '<1%' : `${Math.round(part * 100)}%`
+}
+
 /**
  * 名稱後面括號裡的補充拆成兩層：「直接進站（輸入網址、書籤、看不出來源）」→ 名稱「直接進站」＋小字說明。
  * 窄欄裡整串會斷成三行、把數字欄擠歪；拆開後名稱一行、說明在下面淡一階。沒有括號的照原樣。

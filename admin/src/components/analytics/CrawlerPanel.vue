@@ -1,42 +1,20 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed } from 'vue'
 import {
-  CRAWLER_GROUP_LABELS, CRAWLER_LABELS, crawlerPageLabel, getCrawlers, type CrawlerBot, type CrawlerSummary,
+  CRAWLER_GROUP_LABELS, CRAWLER_LABELS, crawlerPageLabel, type CrawlerBot, type CrawlerSummary,
 } from '../../api/analyticsMore'
-import { useRequestSequence } from '../../composables/useRequestSequence'
 import AnalyticsExplainer from './AnalyticsExplainer.vue'
+import LoadFailure from './LoadFailure.vue'
 import { analyticsCsvName, saveAnalyticsCsv } from './csvExport'
 import { DEFAULT_ANALYTICS_DAYS, periodText, type AnalyticsDays } from './filters'
 import { formatCount } from './format'
+import { useAnalyticsResource } from './requests'
 
 // 搜尋引擎與 AI 爬蟲抓了哪些頁（2026-11-20，docs/specs/2026-11-20-analytics-more-design.md §7）：看 GEO（被 AI 助理引用）
 // 與 SEO 的能見度。官網伺服器看 User-Agent 記，自稱的、沒有反查，數字當參考。
 const props = withDefaults(defineProps<{ days?: AnalyticsDays; active?: boolean }>(), { days: DEFAULT_ANALYTICS_DAYS, active: true })
 
-const data = ref<CrawlerSummary | null>(null)
-const loading = ref(false)
-const failed = ref(false)
-const requests = useRequestSequence()
-let requestedDays = 0
-
-async function load() {
-  const request = requests.begin()
-  requestedDays = props.days
-  loading.value = true
-  failed.value = false
-  try {
-    const result = await getCrawlers(props.days)
-    if (requests.isCurrent(request)) data.value = result
-  } catch {
-    if (requests.isCurrent(request)) failed.value = true
-  } finally {
-    if (requests.isCurrent(request)) loading.value = false
-  }
-}
-
-watch([() => props.active, () => props.days], () => {
-  if (props.active && requestedDays !== props.days) void load()
-}, { immediate: true })
+const { data, loading, failed, load } = useAnalyticsResource<CrawlerSummary>(() => `/admin/analytics/crawlers?days=${props.days}`, () => props.active)
 
 const groups = computed(() => data.value?.groups ?? [])
 const period = computed(() => (data.value ? periodText(data.value.since, data.value.until) : ''))
@@ -63,12 +41,12 @@ function exportCsv() {
       <el-button v-if="groups.length" size="small" text data-test="crawlers-csv" aria-label="把「搜尋引擎與 AI 來抓了什麼」匯出 CSV" @click="exportCsv">匯出 CSV</el-button>
     </div>
     <div class="panel__body crawlers__body">
-      <p v-if="failed" class="hint">讀不到爬蟲的紀錄。<el-button size="small" text @click="load">重新載入</el-button></p>
-      <el-skeleton v-else-if="loading && !data" animated :rows="2" aria-label="正在讀取爬蟲的紀錄" />
-      <p v-else-if="!groups.length" class="hint" data-test="crawlers-empty">這段期間還沒有記到爬蟲。</p>
-      <template v-else>
+      <LoadFailure v-if="failed" message="讀不到爬蟲的紀錄。" :stale="period" @retry="load" />
+      <el-skeleton v-if="loading && !data" animated :rows="6" aria-label="正在讀取爬蟲的紀錄" />
+      <p v-else-if="data && !groups.length" class="hint" data-test="crawlers-empty">這段期間還沒有記到爬蟲。</p>
+      <template v-else-if="data">
         <p class="crawlers__lede" data-test="crawlers-lede">
-          {{ period }}，爬蟲來抓官網 <strong class="num">{{ formatCount(data!.hits) }}</strong> 次，其中 AI 相關 <strong class="num">{{ formatCount(aiHits) }}</strong> 次<template v-if="aiUserHits">（有人在 AI 助理裡問到、它當下來讀的 <strong class="num">{{ formatCount(aiUserHits) }}</strong> 次）</template>。
+          爬蟲來抓官網 <strong class="num">{{ formatCount(data.hits) }}</strong> 次，其中 AI 相關 <strong class="num">{{ formatCount(aiHits) }}</strong> 次<template v-if="aiUserHits">（有人在 AI 助理裡問到、它當下來讀的 <strong class="num">{{ formatCount(aiUserHits) }}</strong> 次）</template>。
         </p>
         <div class="crawlers__scroll" role="region" tabindex="0" aria-label="各爬蟲抓了什麼（可左右捲動）">
           <table class="crawlers__table" data-test="crawlers-table">
@@ -129,6 +107,10 @@ function exportCsv() {
   margin: 0;
 }
 
+.crawlers__lede {
+  text-wrap-style: pretty;
+}
+
 .crawlers__scroll {
   overflow-x: auto;
   container-type: inline-size;
@@ -138,32 +120,45 @@ function exportCsv() {
    原本說明照表格的寬度排，後半句在畫面外（「有人在 ChatGPT、Claude、Perplexity 問問題，它當下來…」）。 */
 .crawlers__group-text {
   position: sticky;
-  left: 10px;
+  left: 12px;
   display: block;
-  max-width: calc(100cqw - 20px);
+  max-width: calc(100cqw - 24px);
 }
 
+/* 字級、表頭底色和同頁其他表一致（2026-12-23）。表頭已經有底色，類別列改成白底粗體，不再兩種灰底疊在一起。 */
 .crawlers__table {
   width: 100%;
   border-collapse: collapse;
-  font-size: var(--text-sm);
 }
 
 .crawlers__table th,
 .crawlers__table td {
-  padding: 8px 10px;
+  padding: 9px 12px;
   border-bottom: 1px solid var(--line);
   text-align: left;
   white-space: nowrap;
 }
 
-.crawlers__table tbody th {
+.crawlers__table thead th {
+  background: var(--surface-2);
+  color: var(--ink-2);
   font-weight: 500;
 }
 
-.crawlers__group th {
-  padding-top: 14px;
+.crawlers__table tbody th {
+  font-weight: 400;
+}
+
+.crawlers__table tbody tr:not(.crawlers__group) {
+  transition: background-color 120ms var(--ease-out);
+}
+
+.crawlers__table tbody tr:not(.crawlers__group):hover {
   background: var(--surface-2);
+}
+
+.crawlers__table .crawlers__group th {
+  padding-top: 18px;
   font-weight: 600;
   white-space: normal;
 }
