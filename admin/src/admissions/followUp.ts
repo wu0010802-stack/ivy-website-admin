@@ -1,7 +1,7 @@
 // 參觀後追蹤的顯示與時間（docs/specs/2026-10-04-admissions-follow-up-design.md 第 6、7 節）。
 // 「今天」「逾 N 天」一律用台北日期；快捷時間一律是台北 10:00（同預約明細「下次聯絡」的快捷鍵）。
 import { CONTACT_CHANNEL_LABELS, formatWeekday } from '../api/labels'
-import { taipeiToday } from './academic'
+import { shortDate, taipeiToday } from './academic'
 
 export const FOLLOW_UP_SCOPES = ['due', 'upcoming', 'unscheduled'] as const
 export type FollowUpScope = (typeof FOLLOW_UP_SCOPES)[number]
@@ -70,9 +70,7 @@ export function lastContactText(
   reached?: boolean | null,
 ): string {
   if (!at) return '還沒聯絡過'
-  const day = taipeiToday(new Date(at))
-  // 不是今年的寫年份：「上次聯絡 3/5」看不出是今年還是去年。
-  const parts = [day.slice(0, 4) === taipeiToday().slice(0, 4) ? shortDay(day) : day.replaceAll('-', '/')]
+  const parts = [shortDate(taipeiToday(new Date(at)))]
   if (channel) parts.push(channelLabel(channel))
   if (reached !== null && reached !== undefined) parts.push(reached ? '聯絡到了' : '沒聯絡到')
   return parts.join('・')

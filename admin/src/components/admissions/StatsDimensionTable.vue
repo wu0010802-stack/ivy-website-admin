@@ -3,7 +3,7 @@ import { computed, ref, useId } from 'vue'
 import { NO_VALUE, barWidth, formatRange, formatRate, rateCsvCell, toRange, type StatsColumn } from '../../admissions/statsFormat'
 import AnalyticsExplainer from '../analytics/AnalyticsExplainer.vue'
 import { notifyError } from '../../composables/notify'
-import { useNarrowScreen } from '../../composables/useNarrowScreen'
+import { PHONE_ON_SCREEN, useNarrowScreen } from '../../composables/useNarrowScreen'
 import { buildCsv, downloadCsv, rocMonthCsv, type CsvCell } from '../../utils/csv'
 
 // 統計的共用表格：標題＋表格，bar 欄在數字旁畫 CSS 長條（規格 10：不新增圖表套件，
@@ -159,7 +159,7 @@ const rowAria = (label: string, row: Row, index: number) => {
 const actionAria = (row: Row, index: number) => rowAria(props.actionLabel, row, index)
 const nameActionAria = (row: Row, index: number) => rowAria(props.nameAction, row, index)
 // 名稱連結只放在 sticky 名稱欄（橫捲時一直看得到）；沒有 sticky 欄的表手機上照舊用按鈕欄。
-const narrow = useNarrowScreen()
+const narrow = useNarrowScreen(PHONE_ON_SCREEN)
 const stickyName = computed(() => Boolean(nameColumn.value?.sticky))
 const nameButtons = computed(() => Boolean(props.nameAction) && stickyName.value)
 const nameLinks = computed(() => Boolean(props.actionLabel) && narrow.value && stickyName.value && !nameButtons.value)

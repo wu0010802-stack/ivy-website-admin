@@ -52,7 +52,8 @@ export function rateCsvCell(value: number | null | undefined, label?: string): s
  *  一位小數、分母 0 為 null。剛好在中間的（9/16＝56.25%）和後端一樣取偶數（56.2），同一個比率在兩張表上才不會差 0.1。 */
 export function ratio(num: number, den: number): number | null {
   if (!den) return null
-  const tenths = (num / den) * 1000
+  // 先乘 100 再乘 10，和後端先取百分比的那一步同樣的誤差：23/80 直接乘 1000 會剛好落在中間，進成 28.8（後端 28.7）。
+  const tenths = (num / den) * 100 * 10
   const rounded = Math.round(tenths)
   return (tenths % 1 === 0.5 && rounded % 2 ? rounded - 1 : rounded) / 10
 }

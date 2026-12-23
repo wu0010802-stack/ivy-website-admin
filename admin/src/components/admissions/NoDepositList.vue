@@ -14,7 +14,7 @@ import { DEFAULT_NO_DEPOSIT_TAB, NO_DEPOSIT_TABS, WAITING_LABELS, daysAgoText, t
 import { readHistoryState, writeHistoryState } from '../../composables/historyState'
 import { lazyComponent } from '../../composables/lazyComponent'
 import { notifyError } from '../../composables/notify'
-import { useNarrowScreen } from '../../composables/useNarrowScreen'
+import { PHONE_ON_SCREEN, useNarrowScreen } from '../../composables/useNarrowScreen'
 import { usePermissions } from '../../composables/usePermissions'
 import { useServerCsvExport } from '../../composables/useServerCsvExport'
 import { csvFilename } from '../../utils/csv'
@@ -78,7 +78,7 @@ const { can } = usePermissions()
 // 含孩子姓名與電訪回應的名單：要「匯出個資」授權（後端另外擋，這裡只是不顯示按鈕）。
 const canExport = computed(() => can('booking.export'))
 const canWrite = computed(() => can('admissions.write'))
-const narrow = useNarrowScreen()
+const narrow = useNarrowScreen(PHONE_ON_SCREEN)
 
 // ---- 篩選：記在這一筆瀏覽歷程，看完一筆按返回還在 ----
 const STATE_KEY = 'noDepositFilters'
@@ -199,6 +199,8 @@ const slashed = (day: string) => day.replaceAll('-', '/')
 const who = (row: NoDepositRecord) => [row.grade, termLabel(row.target_school_year, row.target_semester, 'short')].filter(Boolean).join('・')
 /** 下次聯絡：不用再追、入學時間已過的寫是哪一種，不寫「未排定」（看起來像漏掉）。 */
 const nextText = (row: NoDepositRecord) => (row.state === 'open' ? followUpText(row.follow_up_at) : WAITING_LABELS[row.state])
+/** 約好的時間到了。同一個孩子另一次參觀已經預繳的（不用再追），原本約的那一次不必再打，不標紅。 */
+const overdue = (row: NoDepositRecord) => row.state === 'open' && isDue(row.follow_up_at)
 const fromText = (row: NoDepositRecord) => [row.source ? `來源：${row.source}` : '', row.referrer ? `介紹：${row.referrer}` : ''].filter(Boolean).join('・')
 
 function openRecords(row: NoDepositRecord) {
@@ -313,7 +315,7 @@ async function onStale() {
             <el-tag v-if="row.priority" :type="PRIORITY_TAG_TYPES[row.priority]" size="small" disable-transitions>潛力{{ priorityLabel(row.priority) }}</el-tag>
           </div>
           <p class="num">{{ daysAgoText(row.visit_date) }}參觀<span class="nd-quiet">（{{ slashed(row.visit_date) }}）</span></p>
-          <p class="num"><template v-if="row.last_contacted_at">上次聯絡 {{ lastContactText(row.last_contacted_at) }}</template><template v-else>還沒聯絡過</template><template v-if="row.state !== 'open' || row.follow_up_at">・<span :class="{ 'nd-due': isDue(row.follow_up_at) }">{{ row.follow_up_at ? '下次聯絡 ' : '' }}{{ nextText(row) }}</span></template></p>
+          <p class="num"><template v-if="row.last_contacted_at">上次聯絡 {{ lastContactText(row.last_contacted_at) }}</template><template v-else>還沒聯絡過</template><template v-if="row.state !== 'open' || row.follow_up_at">・<span :class="{ 'nd-due': overdue(row) }">{{ row.state === 'open' ? '下次聯絡 ' : '' }}{{ nextText(row) }}</span></template></p>
           <p v-if="row.no_deposit_reason">{{ row.no_deposit_reason }}<span v-if="row.no_deposit_reason_detail" class="nd-quiet">：{{ row.no_deposit_reason_detail }}</span></p>
           <p v-if="row.parent_response" class="nd-quiet nd-clamp">電訪回應：{{ row.parent_response }}</p>
           <div class="nd-card__actions">
@@ -341,7 +343,7 @@ async function onStale() {
               <th scope="row">{{ row.child_name }}<small v-if="who(row)">{{ who(row) }}</small></th>
               <td class="num">{{ daysAgoText(row.visit_date) }}<small>{{ slashed(row.visit_date) }}</small></td>
               <td class="num" :class="{ 'nd-quiet': !row.last_contacted_at }">{{ row.last_contacted_at ? lastContactText(row.last_contacted_at) : '還沒聯絡過' }}</td>
-              <td class="num"><span :class="{ 'nd-due': isDue(row.follow_up_at), 'nd-quiet': !row.follow_up_at }">{{ nextText(row) }}</span></td>
+              <td class="num"><span :class="{ 'nd-due': overdue(row), 'nd-quiet': row.state !== 'open' || !row.follow_up_at }">{{ nextText(row) }}</span></td>
               <td><el-tag v-if="row.priority" :type="PRIORITY_TAG_TYPES[row.priority]" size="small" disable-transitions>{{ priorityLabel(row.priority) }}</el-tag><span v-else class="nd-quiet">{{ NO_VALUE }}</span></td>
               <td class="nd-long">{{ row.no_deposit_reason ?? '未分類' }}<small v-if="row.no_deposit_reason_detail">{{ row.no_deposit_reason_detail }}</small><small v-if="fromText(row)">{{ fromText(row) }}</small></td>
               <td class="nd-long"><span class="nd-clamp">{{ orDash(row.parent_response) }}</span></td>

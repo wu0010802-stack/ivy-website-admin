@@ -576,6 +576,14 @@ describe('刪除', () => {
 })
 
 describe('手機（390）：卡片清單', () => {
+  it('印在 A4 直向上也是卡片：寬表在紙上放不下，下次聯絡、負責人、來源會被切掉', async () => {
+    // 列印時 (max-width: 720px) 成立、screen 不成立。招生統計的表放得下，才改成只看螢幕（PHONE_ON_SCREEN）。
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: !query.includes('screen'), media: query, addEventListener: () => {}, removeEventListener: () => {} }))
+    mockGet({ '/admin/admissions/records': [visit()] })
+    const { wrapper } = await mountWith(RecordsTab, { props: props() })
+    expect([wrapper.find('.records-table').exists(), wrapper.findAll('.record-card').length]).toEqual([false, 1])
+  })
+
   it('不出表格；卡片第一行姓名＋階段，接著班別・入學學期・參觀日期、下次聯絡與負責人；按鈕列有歷程、主要動作、更多', async () => {
     stubNarrow()
     mockGet({

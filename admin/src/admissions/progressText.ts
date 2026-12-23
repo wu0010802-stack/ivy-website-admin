@@ -1,7 +1,7 @@
 import type { RouteLocationRaw } from 'vue-router'
 import type { AdmissionsProgress, ProgressChange, ProgressMonth, ProgressTerm } from '../api/types'
 import { awaitingAttendanceLink } from '../composables/visitAttendance'
-import { rocMonth, termLabel } from './academic'
+import { currentTerm, rocMonth, shortDate, termLabel } from './academic'
 import { MISSING_LABELS, type MissingField } from './missing'
 import { NO_VALUE } from './statsFormat'
 
@@ -67,7 +67,6 @@ export interface TodoLink { label: string; to: RouteLocationRaw }
 export interface Todo { key: string; fact: string; advice: string; links: TodoLink[] }
 export interface TodoContext { campus: string; canOpenCases: boolean; canOpenRecords: boolean }
 
-const shortDay = (iso: string | null): string => (iso ? iso.slice(5).replace('-', '/') : '')
 /** 訪視明細的連結都帶 sy=all：這一頁不分入學學期，點過去才是同一批。 */
 export const recordsLink = (campus: string, query: Record<string, string>): RouteLocationRaw => ({ path: '/admissions', query: { campus, sy: 'all', tab: 'records', ...query } })
 export const rosterLink = (campus: string, schoolYear: number): RouteLocationRaw => ({ path: '/admissions', query: { campus, sy: String(schoolYear), tab: 'roster' } })
@@ -90,9 +89,11 @@ export function todosOf(data: AdmissionsProgress, context: TodoContext): Todo[] 
   }
   const { contact } = data
   if (contact.total) {
+    const day = (iso: string | null) => (iso ? shortDate(iso, data.recent.date_to) : '')
+    // never 不寫「還沒聯絡」：聯絡過、預繳後又取消的也在裡面，要重新聯絡。
     const parts = [
-      contact.due ? `約好的時間到了 ${contact.due} 位（最早 ${shortDay(contact.due_since)}）` : '',
-      contact.never ? `參觀後還沒聯絡、也沒排時間 ${contact.never} 位（最早 ${shortDay(contact.never_since)} 參觀）` : '',
+      contact.due ? `約好的時間到了 ${contact.due} 位（最早 ${day(contact.due_since)}）` : '',
+      contact.never ? `參觀後還沒排聯絡時間 ${contact.never} 位（最早 ${day(contact.never_since)} 參觀）` : '',
     ].filter(Boolean)
     list.push({ key: 'contact', fact: `${contact.total} 位家長該聯絡了`, advice: `${parts.join('、')}。`, links: [{ label: '看名單', to: contactLink(campus) }] })
   }
@@ -146,10 +147,10 @@ export function todosOf(data: AdmissionsProgress, context: TodoContext): Todo[] 
   return list
 }
 
-/** 編班與缺額要停在哪一學年：下一個 8 月入學的缺額在「前一學年」那一頁的下半，照直覺選 116 會看到 117 的。 */
-export function rosterYear(data: Pick<AdmissionsProgress, 'terms' | 'main_term'>): number {
-  const next = data.terms.find((term) => term.semester === 1 && term.seats)
-  return (next?.school_year ?? data.main_term.school_year) - 1
+/** 編班與缺額要停在哪一學年：一律是現在這一學年（後端算離目標也用這一頁）。下一個 8 月入學的缺額在它的下半，
+ *  照直覺選 116 會看到 117 的；不能從主要在招的學期推，那個不一定是 8 月（115 下學期會推成 114）。 */
+export function rosterYear(data: { recent: Pick<ProgressRecent, 'date_to'> }): number {
+  return currentTerm(data.recent.date_to).schoolYear
 }
 
 /** 有在用編班表、下一個 8 月卻沒設齊目標的學期。 */

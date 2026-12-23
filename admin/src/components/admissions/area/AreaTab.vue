@@ -16,7 +16,7 @@ import type {
 } from '../../../api/types'
 import { areaQuery } from '../../../admissions/areaFilter'
 import { DEFAULT_AREA_VIEW, isMapMode, type AreaTableTab, type AreaView } from '../../../admissions/areaView'
-import { useNarrowScreen } from '../../../composables/useNarrowScreen'
+import { PHONE_ON_SCREEN, useNarrowScreen } from '../../../composables/useNarrowScreen'
 import { useRequestSequence } from '../../../composables/useRequestSequence'
 import {
   MAP_MODES, RADIUS_OPTIONS, enrolledMapNote, gradeOptions, homesMapNote, opportunityUnavailable, populationPeriodText, presaleMapNote,
@@ -76,7 +76,7 @@ function patchView(patch: Partial<AreaView>) {
   view.value = { ...current, ...patch }
 }
 
-const narrow = useNarrowScreen()
+const narrow = useNarrowScreen(PHONE_ON_SCREEN)
 // 工作台單欄（卡片在地圖下方）的斷點，和下面 .area-workbench 的 @media (min-width: 1200px) 互補：1199px 以下單欄。
 const stacked = useNarrowScreen('(max-width: 1199px)')
 

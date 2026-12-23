@@ -32,14 +32,14 @@ const rateOf = (cell: Cell) => ratio(cell.deposit, cell.visit)
 
 const title = computed(() => `參觀預繳註冊統計表-${MODE_FILE_LABELS[mode.value]}`)
 const unknown = computed(() => [props.withoutDate ? `${props.withoutDate} 筆預繳` : '', props.enrolledWithoutDate ? `${props.enrolledWithoutDate} 筆註冊` : ''].filter(Boolean).join('、'))
-const headers = (groups: readonly string[]) => [
-  '月份', ...groups.flatMap((group) => [...FIELDS.map(([, label]) => `${group}${label}`), ...(cohort.value && group === '合計' ? ['合計預繳率'] : [])]),
+const headers = (groups: readonly string[], rate: boolean) => [
+  '月份', ...groups.flatMap((group) => [...FIELDS.map(([, label]) => `${group}${label}`), ...(rate && group === '合計' ? ['合計預繳率'] : [])]),
 ]
-const line = (first: CsvCell, cells: Record<string, Cell>, groups: readonly string[]): CsvCell[] => [
+const line = (first: CsvCell, cells: Record<string, Cell>, groups: readonly string[], rate: boolean): CsvCell[] => [
   first,
   ...groups.flatMap((group) => {
     const cell = cells[group] ?? { visit: 0, deposit: 0, enrolled: 0 }
-    return [cell.visit, cell.deposit, cell.enrolled, ...(cohort.value && group === '合計' ? [rateCsvCell(rateOf(cell))] : [])]
+    return [cell.visit, cell.deposit, cell.enrolled, ...(rate && group === '合計' ? [rateCsvCell(rateOf(cell))] : [])]
   }),
 ]
 function save(name: string, head: string[], lines: CsvCell[][]) {
@@ -51,26 +51,34 @@ function save(name: string, head: string[], lines: CsvCell[][]) {
 }
 function exportCsv() {
   const { groups, rows, total } = table.value
-  save(props.csvName(title.value), headers(groups), [...rows.map((row) => line(rocMonthCsv(row.month), row.cells, groups)), line('合計', total, groups)])
+  const rate = cohort.value
+  save(props.csvName(title.value), headers(groups, rate), [
+    ...rows.map((row) => line(rocMonthCsv(row.month), row.cells, groups, rate)), line('合計', total, groups, rate),
+  ])
 }
 
 const exporting = ref(false)
 async function exportAll() {
   exporting.value = true
+  // 檔名、怎麼算、有哪幾校都照按下去那一刻：還在讀時換了學年，檔名才不會寫成另一個學年。
+  const name = props.allCampusesName(title.value)
+  const campuses = [...props.campusKeys]
+  const picked = mode.value
+  const rate = cohort.value
   try {
     // 逐校讀：和換校區看到的是同一支 API、同一個條件，數字才會一樣。
-    const results = await Promise.all(props.campusKeys.map((campus_key) =>
+    const results = await Promise.all(campuses.map((campus_key) =>
       getStats({ campus_key, school_year: props.schoolYear, semester: props.semester, reference_month: null })))
-    const everyone = monthGradeTable(results.flatMap((result) => result.month_grade_rows), mode.value)
+    const everyone = monthGradeTable(results.flatMap((result) => result.month_grade_rows), picked)
     // 每一校都照各校合起來的月份與班別列（某一校才有的「未滿 2 歲」也是），欄列才對得齊。
     const { groups } = everyone
     const months = everyone.rows.map((row) => row.month)
     const block = (campus: string, { rows, total }: Pick<typeof everyone, 'rows' | 'total'>) => [
-      ...rows.map((row) => [campus, ...line(rocMonthCsv(row.month), row.cells, groups)]),
-      [campus, ...line('合計', total, groups)],
+      ...rows.map((row) => [campus, ...line(rocMonthCsv(row.month), row.cells, groups, rate)]),
+      [campus, ...line('合計', total, groups, rate)],
     ]
-    save(props.allCampusesName(title.value), ['校區', ...headers(groups)], [
-      ...results.flatMap((result, index) => block(campusLabel(props.campusKeys[index]!), monthGradeTable(result.month_grade_rows, mode.value, months))),
+    save(name, ['校區', ...headers(groups, rate)], [
+      ...results.flatMap((result, index) => block(campusLabel(campuses[index]!), monthGradeTable(result.month_grade_rows, picked, months))),
       ...block('各校合計', everyone),
     ])
   } catch {

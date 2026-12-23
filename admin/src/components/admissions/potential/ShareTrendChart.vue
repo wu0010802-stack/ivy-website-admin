@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { PotentialEvent, PotentialShareYear } from '../../../api/types'
-import { useNarrowScreen } from '../../../composables/useNarrowScreen'
+import { PHONE_ON_SCREEN, useNarrowScreen } from '../../../composables/useNarrowScreen'
 import { closureMarkers, yearTitle } from './potentialFormat'
 
 // 市佔率走勢（2026-10-20）：admin 沒有圖表套件，手寫 SVG。縱軸從 0 起、頂端取 0.5% 的倍數；橫軸依學年排，缺的學年留空；
@@ -17,7 +17,7 @@ const WIDE = { width: 1000, height: 220, left: 44, right: 28, top: 14, bottom: 3
 const NARROW = { width: 340, height: 170, left: 42, right: 22, top: 14, bottom: 30, radius: 5 }
 const MIN_LABEL_GAP = 28
 
-const narrow = useNarrowScreen()
+const narrow = useNarrowScreen(PHONE_ON_SCREEN)
 const geo = computed(() => (narrow.value ? NARROW : WIDE))
 
 interface Point {

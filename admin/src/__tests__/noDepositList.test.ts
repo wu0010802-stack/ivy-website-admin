@@ -84,7 +84,7 @@ describe('還沒預繳的家長：分成幾種（2026-12-23）', () => {
     // 全部＝還在考慮＋不用再追＋入學時間已過；「該聯絡的」是還在考慮裡面的，不另外加。
     expect(tabs.map((item) => item.text())).toEqual(['該聯絡的2', '還在考慮9', '不用再追4', '入學時間已過3', '全部16'])
     expect(tabs.map((item) => item.attributes('aria-pressed'))).toEqual(['true', 'false', 'false', 'false', 'false'])
-    expect(wrapper.get('[data-test="nd-help"]').text()).toBe('約好的時間到了，或參觀滿 3 天還沒聯絡、也沒排時間。潛力依未預繳原因自動分。')
+    expect(wrapper.get('[data-test="nd-help"]').text()).toBe('約好的時間到了，或參觀滿 3 天還沒排聯絡時間；取消預繳後還沒重新聯絡的也算。潛力依未預繳原因自動分。')
 
     wrapper.findComponent(ElPagination).vm.$emit('current-change', 3)
     await flushPromises()
@@ -149,6 +149,29 @@ describe('還沒預繳的家長：表格', () => {
     expect(rows[0]!.get('.el-tag').classes()).toContain('el-tag--primary')
     expect(rows[2]!.get('.el-tag').classes()).toContain('el-tag--info')
     expect(wrapper.find('.el-pagination').exists()).toBe(false)
+  })
+
+  it('同一個孩子另一次參觀已經預繳的：原本約的那一次不必再打，只寫「不用再追」，不寫「下次聯絡」、過了也不標紅', async () => {
+    atToday()
+    const paidElsewhere = record({ state: 'dropped', contact: null, follow_up_at: '2026-12-21T02:00:00Z' })
+    mockGet({ [PATH]: result([paidElsewhere]) })
+    const table = (await mountList()).wrapper
+    const cell = table.get('tbody tr').findAll('td')[2]!
+    expect(cell.text()).toBe('不用再追')
+    expect([cell.find('.nd-due').exists(), cell.find('.nd-quiet').exists()]).toEqual([false, true])
+    cleanup()
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: true, media: query, addEventListener() {}, removeEventListener() {} }))
+    mockGet({ [PATH]: result([paidElsewhere]) })
+    const card = (await mountList()).wrapper.get('.nd-card')
+    expect(card.findAll('p')[1]!.text()).toBe('上次聯絡 12/01・不用再追')
+    expect(card.find('.nd-due').exists()).toBe(false)
+  })
+
+  it('印在 A4 上（紙也窄於 720px）：照樣是表格，不換成手機的卡片', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: !query.includes('screen'), media: query, addEventListener() {}, removeEventListener() {} }))
+    mockGet({ [PATH]: result([LIN]) })
+    const { wrapper } = await mountList()
+    expect([wrapper.find('.nd-table').exists(), wrapper.find('.nd-card').exists()]).toEqual([true, false])
   })
 
   it('「查看」切到訪視明細並帶這筆的月份與 id（open），到了直接開這一筆', async () => {
@@ -443,7 +466,7 @@ describe('還沒預繳的家長：空狀態與讀取', () => {
     const { wrapper } = await mountList()
     const empty = wrapper.get('[data-test="nd-empty"]')
     expect(empty.text()).toContain('現在沒有該聯絡的家長。')
-    expect(empty.text()).toContain('約好的時間到了，或參觀滿 3 天還沒聯絡、也沒排時間。')
+    expect(empty.text()).toContain('約好的時間到了，或參觀滿 3 天還沒排聯絡時間；取消預繳後還沒重新聯絡的也算。')
     await button(empty, '看還在考慮的 9 位')!.trigger('click')
     await flushPromises()
     expect(lastQuery(get).get('state')).toBe('open')

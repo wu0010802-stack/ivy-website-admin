@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useNarrowScreen } from '../../composables/useNarrowScreen'
+import { PHONE_ON_SCREEN, useNarrowScreen } from '../../composables/useNarrowScreen'
 import { formatRate } from '../../admissions/statsFormat'
 
 // 月度走勢（2026-11-20）：園務總覽本來有「月度量體」「轉換率走勢」兩張圖，官網當初用月度明細表的長條代替，
@@ -12,7 +12,7 @@ const props = defineProps<{
 }>()
 
 const NARROW_MONTHS = 6
-const narrow = useNarrowScreen()
+const narrow = useNarrowScreen(PHONE_ON_SCREEN)
 const shown = computed(() => (narrow.value ? props.rows.slice(-NARROW_MONTHS) : props.rows))
 const trimmed = computed(() => shown.value.length < props.rows.length)
 

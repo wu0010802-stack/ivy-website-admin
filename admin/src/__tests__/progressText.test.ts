@@ -63,7 +63,7 @@ describe('要處理的：只列處理了就會消失的事', () => {
     const [unmarked, contact, followUp, enroll, roster, target, missing] = list
     expect(unmarked!.fact).toBe('3 筆預約過了參觀時間，還沒標記到場')
     expect(contact!.fact).toBe('7 位家長該聯絡了')
-    expect(contact!.advice).toBe('約好的時間到了 4 位（最早 12/02）、參觀後還沒聯絡、也沒排時間 3 位（最早 11/28 參觀）。')
+    expect(contact!.advice).toBe('約好的時間到了 4 位（最早 12/02）、參觀後還沒排聯絡時間 3 位（最早 11/28 參觀）。')
     expect(contact!.links).toEqual([{ label: '看名單', to: { path: '/admissions-stats', query: { campus: 'yihua', sub: 'nodeposit' } } }])
     // 已預繳的不在上面那份名單裡，另外一條。
     expect(followUp!.fact).toBe('6 位已預繳的家長，約好聯絡的時間到了')
@@ -84,7 +84,12 @@ describe('要處理的：只列處理了就會消失的事', () => {
     const [due] = todos({ contact: { total: 2, due: 2, due_since: '2026-12-20', never: 0, never_since: null } })
     expect(due!.advice).toBe('約好的時間到了 2 位（最早 12/20）。')
     const [never] = todos({ contact: { total: 1, due: 0, due_since: null, never: 1, never_since: '2026-12-10' } })
-    expect(never!.advice).toBe('參觀後還沒聯絡、也沒排時間 1 位（最早 12/10 參觀）。')
+    expect(never!.advice).toBe('參觀後還沒排聯絡時間 1 位（最早 12/10 參觀）。')
+  })
+
+  it('「最早」不是今年的寫年份：提早一年來看的，「12/20 參觀」會被讀成三天前', () => {
+    const [item] = todos({ contact: { total: 2, due: 1, due_since: '2025-12-22', never: 1, never_since: '2025-12-20' } })
+    expect(item!.advice).toBe('約好的時間到了 1 位（最早 2025/12/22）、參觀後還沒排聯絡時間 1 位（最早 2025/12/20 參觀）。')
   })
 
   it('打不開參觀案件或訪視明細的人：事情照寫，沒有點了會被擋的連結', () => {
@@ -95,8 +100,11 @@ describe('要處理的：只列處理了就會消失的事', () => {
 
   it('下一個 8 月的缺額在編班頁「前一學年」那一頁：連結停在 115，照直覺選 116 會看到 117 的', () => {
     expect(rosterYear(progressData())).toBe(115)
-    // 沒用編班表：用主要在招的學期推。
-    expect(rosterYear({ terms: [], main_term: { school_year: 117, semester: 1 } })).toBe(116)
+    // 沒用編班表、主要在招的又不是下一個 8 月（115 下學期）：一樣是現在這一學年，不能推成已經結束的 114。
+    const spring = { ...progressData(), terms: [], main_term: { school_year: 115, semester: 2 } }
+    expect(rosterYear(spring)).toBe(115)
+    const on = (date_to: string) => rosterYear({ recent: { date_to } })
+    expect([on('2027-01-05'), on('2027-07-31'), on('2027-08-01')]).toEqual([115, 115, 116])
     const [roster] = todos({ roster_stale: 1 })
     expect(roster!.links[0]!.to).toEqual({ path: '/admissions', query: { campus: 'yihua', sy: '115', tab: 'roster' } })
   })

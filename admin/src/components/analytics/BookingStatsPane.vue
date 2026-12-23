@@ -8,7 +8,7 @@ import { cancelReasonLabel, ctaEntryLabel, funnelReferralLabel, funnelSourceLabe
 import { taipeiToday } from '../../admissions/academic'
 import { DEFAULT_BOOKING_FILTER, type BookingFilter, type BookingPeriod } from '../../admissions/bookingFilter'
 import { useRequestSequence } from '../../composables/useRequestSequence'
-import { useNarrowScreen } from '../../composables/useNarrowScreen'
+import { PHONE_ON_SCREEN, useNarrowScreen } from '../../composables/useNarrowScreen'
 import AnalyticsExplainer from './AnalyticsExplainer.vue'
 import AnalyticsMeta from './AnalyticsMeta.vue'
 import BookingAttributionPanel from './BookingAttributionPanel.vue'
@@ -51,7 +51,7 @@ const refreshToken = ref(0)
 const error = ref<string | null>(null)
 const requests = useRequestSequence()
 // 手機上日期區間只顯示一個月，雙月面板約 646px 會超出 390px 螢幕。
-const narrow = useNarrowScreen()
+const narrow = useNarrowScreen(PHONE_ON_SCREEN)
 
 // 後端一次最多查 400 天，超過的自訂區間先在前端擋下來。
 const MAX_RANGE_DAYS = 400

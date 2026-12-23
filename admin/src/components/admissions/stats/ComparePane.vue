@@ -71,7 +71,7 @@ const enough = (rate: AdmissionsRate) => rate.denominator >= MIN_SAMPLE
     <template v-else-if="result">
       <section class="compare__block" aria-labelledby="matured-title" data-test="matured">
         <h3 id="matured-title">同樣給 {{ days }} 天，各校有多少家長預繳、註冊（{{ termText }}）</h3>
-        <p class="hint">只看參觀滿 {{ days }} 天的家長，在那 {{ days }} 天裡就預繳、註冊的比率。各校開始記錄的時間不一樣，下面那張表的註冊率會偏袒資料比較舊的學校，要比快慢看這一張。</p>
+        <p class="hint">只看參觀滿 {{ days }} 天的家長（事後補登的不算），在那 {{ days }} 天裡就預繳、註冊的比率。各校開始記錄的時間不一樣，下面那張表的註冊率會偏袒資料比較舊的學校，要比快慢看這一張。</p>
         <div class="matured-wrap"><table class="matured">
           <thead><tr><th scope="col">校區</th><th scope="col" class="num">參觀滿 {{ days }} 天</th><th scope="col">{{ days }} 天內預繳</th><th scope="col">{{ days }} 天內註冊</th></tr></thead>
           <tbody>

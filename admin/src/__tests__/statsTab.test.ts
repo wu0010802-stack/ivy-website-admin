@@ -975,6 +975,23 @@ describe('統計表匯出 CSV（2026-10-03）', () => {
     expect(lines.filter((item) => /^(義華|明華|各校合計),合計,/.test(item)).map((item) => item.split(',').slice(2, 5))).toEqual([['9', '4', '2'], ['0', '0', '0'], ['9', '4', '2']])
   })
 
+  it('各校一起匯出：還在讀的時候換了學年、換了算法，檔名與內容都照按下去那一刻', async () => {
+    mockGet({ '/admin/admissions/stats': stats() })
+    const { wrapper } = await mountTab({ sub: 'class', campusKeys: ['yihua', 'minghua'] })
+    const waits = [deferred<unknown>(), deferred<unknown>()]
+    const get = mockGet({ '/admin/admissions/stats': (path: string) => (queryOf(path).get('school_year') === '116' ? stats() : waits[queryOf(path).get('campus_key') === 'yihua' ? 0 : 1]!.promise) })
+    get.mockClear()
+    await wrapper.get('[data-test="month-grade-all"]').trigger('click')
+    await wrapper.findAll('.mg .el-radio-button input')[1]!.setValue()
+    await wrapper.setProps({ schoolYear: 116, semester: null })
+    waits.forEach((wait) => wait.resolve(stats()))
+    await flushPromises()
+    expect(pathsTo(get, '/admin/admissions/stats').filter((path) => queryOf(path).get('school_year') === '115')).toHaveLength(2)
+    const [name, text] = lastDownload()
+    expect(name).toBe(`招生統計-各校參觀預繳註冊統計表-依發生月份-115 上學期-${taipeiToday()}.csv`)
+    expect(text.split('\r\n')[0]).not.toContain('合計預繳率')
+  })
+
   it('沒選學年：檔名寫「全部學年」', async () => {
     mockGet({ '/admin/admissions/stats': stats() })
     const { wrapper } = await mountTab({ schoolYear: null, semester: null })

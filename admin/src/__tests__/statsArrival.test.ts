@@ -101,6 +101,7 @@ describe('捲過去、聚焦時讓開黏住的那一塊', () => {
     const margins = Object.entries(files).flatMap(([file, source]) => [...source.matchAll(/scroll-margin-top:\s*([^;]+);/g)].map((match) => `${file} ${match[1]}`))
     expect(margins.length).toBeGreaterThan(0)
     expect(margins.filter((item) => !item.includes('var(--stats-stuck'))).toEqual([])
+    expect(files['../components/admissions/StatsTab.vue']).toMatch(/--stats-stuck: var\(--stats-nav-h, \d+px\);/)
   })
 })
 

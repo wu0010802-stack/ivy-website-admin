@@ -5,14 +5,14 @@ import { campusLabel } from '../../../api/labels'
 import { taipeiToday } from '../../../admissions/academic'
 import { gapText, termName } from '../../../admissions/progressText'
 import { notifyError } from '../../../composables/notify'
-import { useNarrowScreen } from '../../../composables/useNarrowScreen'
+import { PHONE_ON_SCREEN, useNarrowScreen } from '../../../composables/useNarrowScreen'
 import { buildCsv, csvFilename, downloadCsv } from '../../../utils/csv'
 
 // 各校招生進度（2026-12-23）：一眼看出哪一校要幫忙。招生進度的右下角放精簡版，五校比較放完整版（多參觀到註冊、
 // 預估與目標、合計列、匯出）。五校都看下一個 8 月入學的那一屆，才比得起；「離目標」沒設目標或沒用編班表的寫原因，不寫 0。
 // 按校名換到那一校的招生進度。手機上完整版也只留精簡版那幾欄（離目標、該聯絡不能被切到右邊看不到），其餘在匯出檔裡。
 const props = withDefaults(defineProps<{ data: AdmissionsProgressCampuses; full?: boolean; title?: string; current?: string }>(), { full: false, title: '', current: '' })
-const narrow = useNarrowScreen()
+const narrow = useNarrowScreen(PHONE_ON_SCREEN)
 const wide = computed(() => props.full && !narrow.value)
 
 const term = computed(() => termName(props.data.term))

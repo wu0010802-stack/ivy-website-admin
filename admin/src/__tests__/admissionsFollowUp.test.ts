@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
+import { ElMessage } from 'element-plus'
 import AdmissionsView from '../views/AdmissionsView.vue'
 import DashboardView from '../views/DashboardView.vue'
 import ContactLogDialog from '../components/admissions/ContactLogDialog.vue'
@@ -301,6 +302,27 @@ describe('記錄聯絡後同步到看板與明細的版本（PATCH 改期）', (
     await flushPromises()
     const body = bodyOf(patch, '/admin/admissions/records/v-1/follow-up') as Record<string, unknown>
     expect(Object.keys(body).sort()).toEqual(['expected_version', 'follow_up_at'])
+  })
+
+  // 「不用再追」決定家長在不在「該聯絡的」名單上（2026-12-23）：沒有改成功就不能這樣說。
+  it.each([
+    ['排好的改成不用再追', { follow_up_at: '2026-10-06T02:00:00Z' }, '不用再追', 'success', '已改成不用再追'],
+    ['本來就沒排、選「不排」：什麼都沒變', { follow_up_at: null }, '不排', 'info', '沒有排下次聯絡'],
+  ] as const)('%s，存好後的提示照實說', async (_name, fields, choice, type, message) => {
+    const FollowUpDialog = (await import('../components/admissions/FollowUpDialog.vue')).default
+    mockGet({ '/admin/admissions/staff': staffList })
+    mockPatch({ '/admin/admissions/records/v-1/follow-up': visit({ follow_up_at: null }) })
+    const said = { success: vi.spyOn(ElMessage, 'success'), info: vi.spyOn(ElMessage, 'info') }
+    const { wrapper } = await mountWith(FollowUpDialog, {
+      props: { modelValue: false, campusKey: 'yihua', target: { ...target, follow_up_owner_id: 'desk', ...fields } },
+    })
+    await wrapper.setProps({ modelValue: true })
+    await flushPromises()
+    await clickRadio(choice)
+    dialogButton('儲存')!.click()
+    await flushPromises()
+    expect(said[type]).toHaveBeenCalledWith(message)
+    expect(said.success.mock.calls.length + said.info.mock.calls.length).toBe(1)
   })
 })
 
