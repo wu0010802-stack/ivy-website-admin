@@ -157,7 +157,7 @@ const canSeeResults = computed(() => can('admissions.stats') && auth.features.ad
           </template>
         </p>
         <AnalyticsMeta :period="metaPeriod" unit="造訪（不是人數）" :as-of="summary.as_of" coverage="全站五校合計" />
-        <p v-if="!sessions" class="overview__nothing" data-test="overview-nothing">官網平常有人看的話，可能是統計沒有收到資料，請轉給協助維護官網的人確認。</p>
+        <p v-if="!sessions" class="overview__nothing" data-test="overview-nothing">{{ bookings ? `這段期間有 ${formatCount(bookings)} 筆線上預約，造訪卻是 0，多半是統計沒有收到資料` : '官網平常有人看的話，可能是統計沒有收到資料' }}，請轉給協助維護官網的人確認。</p>
       </div>
 
       <section class="panel overview__sheet" aria-labelledby="overview-figures-title">

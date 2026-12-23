@@ -265,7 +265,8 @@ describe('總覽面板', () => {
       engagement: (days) => engagementSummary({ days, totals: { ...engagementSummary().totals, sessions: 0, visits: 0 }, sources: [], daily: DAILY.map((item) => ({ ...item, sessions: 0 })) }),
     })
     expect(lede()).toBe('近28天還沒有造訪紀錄。')
-    expect(wrapper.get('[data-test="overview-nothing"]').text()).toContain('可能是統計沒有收到資料')
+    // 有人預約、造訪卻是 0：不是沒人來，是統計沒收到，直接講。
+    expect(wrapper.get('[data-test="overview-nothing"]').text()).toBe('這段期間有 8 筆線上預約，造訪卻是 0，多半是統計沒有收到資料，請轉給協助維護官網的人確認。')
     expect(wrapper.find('[data-test="overview-fine"]').exists()).toBe(false)
     expect(wrapper.find('.daily-bars').exists()).toBe(false)
     expect(wrapper.find('[data-test="overview-sources"]').exists()).toBe(false)
