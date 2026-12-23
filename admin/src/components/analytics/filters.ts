@@ -11,7 +11,7 @@ export const ANALYTICS_DAY_OPTIONS = [
 export type AnalyticsDays = (typeof ANALYTICS_DAY_OPTIONS)[number]['value']
 export const DEFAULT_ANALYTICS_DAYS: AnalyticsDays = 28
 
-/** 只有內容興趣（造訪紀錄）分得出裝置；瀏覽與速度那一類自己有手機、電腦兩欄。 */
+/** 只有內容興趣的三類分得出裝置；總覽看全部，網站狀況的速度表自己有手機、電腦兩欄。 */
 export const ANALYTICS_DEVICE_OPTIONS = [
   { value: 'all', label: '全部裝置' },
   { value: 'mobile', label: '只看手機' },
@@ -21,41 +21,41 @@ export type AnalyticsDevice = (typeof ANALYTICS_DEVICE_OPTIONS)[number]['value']
 export const DEFAULT_ANALYTICS_DEVICE: AnalyticsDevice = 'all'
 
 /**
- * 四類各回答一個問題：有多少人看、看了什麼、怎麼來怎麼逛、有沒有走到預約；第五類（2026-11-20）是每月比較。
- * 代號寫在網址 `?tab=`；10-13 以前的舊連結（booking／classes）認不得，一律回到第一類。
+ * 每一類回答一個問題。代號寫在網址 `?tab=`；認不得的（10-13 以前的 booking／classes）一律回到第一類。
+ * 2026-12-23：第一類改成「總覽」——打開先看到最近好不好、有沒有預約、有沒有要處理的，再決定往哪一類看。
+ * 原本第一類的「瀏覽與速度」拆開：瀏覽次數併進總覽與「看了什麼」，速度、找不到的網址、搜尋引擎與 AI
+ * 是給協助維護官網的人看的，放最後一類「網站狀況」。
  */
 export const ANALYTICS_TABS = [
-  { key: 'traffic', label: '瀏覽與速度' },
+  { key: 'overview', label: '總覽' },
   { key: 'content', label: '看了什麼' },
   { key: 'journey', label: '怎麼來、怎麼逛' },
   { key: 'convert', label: '走到預約' },
   // 2026-11-20：每月彙總（一直留著，可以和去年同月比）。期間與裝置選單在這一類不適用。
   { key: 'monthly', label: '每月比較' },
+  { key: 'site', label: '網站狀況' },
 ] as const
 export type AnalyticsTab = (typeof ANALYTICS_TABS)[number]['key']
-export const DEFAULT_ANALYTICS_TAB: AnalyticsTab = 'traffic'
-/** 後三類都讀內容興趣的同一份資料，由 ContentInterestPanel 依這個值決定顯示哪幾張表。 */
-export type InterestView = Exclude<AnalyticsTab, 'traffic' | 'monthly'>
+export const DEFAULT_ANALYTICS_TAB: AnalyticsTab = 'overview'
+/** 這三類讀內容興趣的同一份資料，由 ContentInterestPanel 依這個值決定顯示哪幾張表；裝置篩選也只在這三類。 */
+const INTEREST_VIEWS = ['content', 'journey', 'convert'] as const
+export type InterestView = (typeof INTEREST_VIEWS)[number]
+export const isInterestView = (tab: AnalyticsTab): tab is InterestView => INTEREST_VIEWS.some((view) => view === tab)
+
+/** 從總覽（或別的地方）直接到某一類的某一張表。target 是那張表標題的 id。 */
+export interface AnalyticsPlace { tab: AnalyticsTab; target: string }
 
 /**
  * 每一類裡有哪幾張表（2026-11-26 類內目次）：條件列第二行列出來，點了捲到那一張，捲動時標出現在看到哪一張。
- * target 是那張表標題的 id（各面板 aria-labelledby 用的同一個）；畫面上還沒有那個標題（讀取中、沒有權限、
+ * target 是那張表標題的 id（各面板 aria-labelledby 用的同一個）；畫面上沒有那個標題（沒有權限、
  * 整塊沒有資料而沒畫出來）就不列。順序照畫面由上到下、兩欄時先左欄再右欄。新增一張表時在這裡補一項。
- * Google 搜尋底下的六張表共用一項（都在 Google 搜尋那一塊裡）。
+ * Google 搜尋底下的六張表共用一項（都在 Google 搜尋那一塊裡）。總覽一個畫面看得完，沒有目次。
  */
 export interface AnalyticsSection { target: string; label: string }
 export const ANALYTICS_SECTIONS: Record<AnalyticsTab, readonly AnalyticsSection[]> = {
-  traffic: [
-    { target: 'traffic-views-title', label: '瀏覽次數' },
-    { target: 'traffic-pages-title', label: '各頁瀏覽' },
-    { target: 'traffic-vitals-title', label: '網頁速度' },
-    { target: 'crux-title', label: 'Chrome 真實使用者' },
-    { target: 'not-found-title', label: '找不到的網址' },
-    { target: 'crawlers-title', label: '搜尋引擎與 AI' },
-  ],
+  overview: [],
   content: [
-    { target: 'interest-overview-title', label: '造訪概況' },
-    { target: 'interest-pages-title', label: '各頁停留' },
+    { target: 'interest-pages-title', label: '各頁' },
     { target: 'interest-sections-title', label: '各區塊' },
     { target: 'interest-actions-title', label: '點開了什麼' },
     { target: 'interest-news-title', label: '單篇消息' },
@@ -88,6 +88,12 @@ export const ANALYTICS_SECTIONS: Record<AnalyticsTab, readonly AnalyticsSection[
     { target: 'monthly-sources-title', label: '從哪裡來' },
     { target: 'monthly-form-title', label: '預約表單' },
     { target: 'monthly-pages-title', label: '各頁' },
+  ],
+  site: [
+    { target: 'speed-title', label: '網頁速度' },
+    { target: 'crux-title', label: 'Chrome 真實使用者' },
+    { target: 'not-found-title', label: '找不到的網址' },
+    { target: 'crawlers-title', label: '搜尋引擎與 AI' },
   ],
 }
 

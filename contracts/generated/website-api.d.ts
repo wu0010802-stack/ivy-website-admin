@@ -8283,6 +8283,8 @@ export interface components {
         };
         /** EngagementDailyOut */
         EngagementDailyOut: {
+            /** Bookings */
+            bookings: number | null;
             /**
              * Day
              * Format: date
@@ -8452,12 +8454,14 @@ export interface components {
             /** Sessions */
             sessions: number;
         };
-        /** EngagementPeriodOut */
-        EngagementPeriodOut: {
+        /** EngagementPreviousOut */
+        EngagementPreviousOut: {
             /** Booked Rate */
             booked_rate: number | null;
             /** Booked Sessions */
             booked_sessions: number;
+            /** Bookings */
+            bookings: number | null;
             /** Median Session Ms */
             median_session_ms: number;
             /** Pages Per Session */
@@ -8544,7 +8548,7 @@ export interface components {
             news: components["schemas"]["EngagementNewsOut"][];
             /** Pages */
             pages: components["schemas"]["EngagementPageOut"][];
-            previous: components["schemas"]["EngagementPeriodOut"] | null;
+            previous: components["schemas"]["EngagementPreviousOut"] | null;
             /** Sections */
             sections: components["schemas"]["EngagementSectionOut"][];
             /**
@@ -17204,6 +17208,8 @@ export interface operations {
         parameters: {
             query?: {
                 days?: number;
+                /** @description 瀏覽次數只看手機或電腦；省略＝全部。速度本來就分裝置，不受影響 */
+                device?: ("mobile" | "desktop") | null;
             };
             header?: {
                 "x-csrf-token"?: string | null;

@@ -688,6 +688,25 @@ a.stat:hover {
   box-shadow: var(--shadow-sm);
 }
 
+/* 已經在面板裡的一排數字（成效統計，2026-12-23）：不再各包一個框，用直線隔開。
+   手機兩欄時，第二列起上面加一條橫線。 */
+.stat-list.is-plain {
+  gap: 0;
+}
+
+.stat-list.is-plain .stat {
+  padding: 2px 16px 2px 20px;
+  border: 0;
+  border-left: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+}
+
+.stat-list.is-plain .stat:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
 .stat__label {
   font-size: var(--text-sm);
   color: var(--ink-2);
@@ -876,6 +895,25 @@ a.stat:hover {
 
   .stat__value {
     font-size: var(--text-3xl);
+  }
+
+  .stat-list.is-plain {
+    gap: 0;
+  }
+
+  .stat-list.is-plain .stat {
+    padding: 2px 8px 2px 14px;
+  }
+
+  .stat-list.is-plain .stat:nth-child(odd) {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .stat-list.is-plain .stat:nth-child(n + 3) {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
   }
 
   .panel__head {

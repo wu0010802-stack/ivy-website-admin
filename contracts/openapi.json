@@ -11128,6 +11128,17 @@
       },
       "EngagementDailyOut": {
         "properties": {
+          "bookings": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bookings"
+          },
           "day": {
             "format": "date",
             "title": "Day",
@@ -11145,7 +11156,8 @@
         "required": [
           "day",
           "visits",
-          "sessions"
+          "sessions",
+          "bookings"
         ],
         "title": "EngagementDailyOut",
         "type": "object"
@@ -11677,7 +11689,7 @@
         "title": "EngagementPathOut",
         "type": "object"
       },
-      "EngagementPeriodOut": {
+      "EngagementPreviousOut": {
         "properties": {
           "booked_rate": {
             "anyOf": [
@@ -11693,6 +11705,17 @@
           "booked_sessions": {
             "title": "Booked Sessions",
             "type": "integer"
+          },
+          "bookings": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bookings"
           },
           "median_session_ms": {
             "title": "Median Session Ms",
@@ -11724,9 +11747,10 @@
           "booked_sessions",
           "booked_rate",
           "median_session_ms",
-          "pages_per_session"
+          "pages_per_session",
+          "bookings"
         ],
-        "title": "EngagementPeriodOut",
+        "title": "EngagementPreviousOut",
         "type": "object"
       },
       "EngagementSectionOut": {
@@ -11967,7 +11991,7 @@
           "previous": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/EngagementPeriodOut"
+                "$ref": "#/components/schemas/EngagementPreviousOut"
               },
               {
                 "type": "null"
@@ -37445,6 +37469,28 @@
               "minimum": 7,
               "title": "Days",
               "type": "integer"
+            }
+          },
+          {
+            "description": "瀏覽次數只看手機或電腦；省略＝全部。速度本來就分裝置，不受影響",
+            "in": "query",
+            "name": "device",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "mobile",
+                    "desktop"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "瀏覽次數只看手機或電腦；省略＝全部。速度本來就分裝置，不受影響",
+              "title": "Device"
             }
           },
           {

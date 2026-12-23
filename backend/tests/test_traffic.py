@@ -129,6 +129,23 @@ async def test_admin_summary_p75_and_ratings(admin_client, minghua_client, publi
 
 
 @pytest.mark.asyncio
+async def test_views_can_be_limited_to_one_device(admin_client, public_client):
+    """2026-12-23：各頁瀏覽併進「看了什麼」的各頁表，跟著那一類的裝置篩選；速度本來就分裝置，不受影響。"""
+    for device in ("mobile", "mobile", "desktop"):
+        assert (await public_client.post(URL, json=_view(device=device))).status_code == 204
+    await public_client.post(URL, json=_vital("LCP", 1000))
+    base = "/api/website/v1/admin/analytics/traffic?days=7"
+    everything = (await admin_client.get(base)).json()
+    mobile = (await admin_client.get(f"{base}&device=mobile")).json()
+    desktop = (await admin_client.get(f"{base}&device=desktop")).json()
+    assert (everything["device"], everything["total_views"]) == (None, 3)
+    assert (mobile["device"], mobile["total_views"], mobile["pages"][0]["views"], mobile["devices"]) == ("mobile", 2, 2, {"mobile": 2})
+    assert (desktop["device"], desktop["total_views"], desktop["daily"][-1]["views"]) == ("desktop", 1, 1)
+    assert everything["vitals"] == mobile["vitals"] == desktop["vitals"] and len(everything["vitals"]) == 1
+    assert (await admin_client.get(f"{base}&device=tablet")).status_code == 422
+
+
+@pytest.mark.asyncio
 async def test_stats_start_trims_views_and_vitals(app, admin_client, db_session):
     """2026-11-20：起算日（設定 analytics_stats_start）以前的瀏覽與速度樣本不列入，期間從起算日開始。"""
     today = today_local()

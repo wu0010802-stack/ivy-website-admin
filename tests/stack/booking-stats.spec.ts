@@ -76,17 +76,23 @@ test('分校管理者看不到招生統計：側欄沒有，直接開網址被�
 })
 
 for (const { name, device } of VIEWPORTS) {
-  // 2026-11-12 起成效統計分四類（按鈕群組，不是 role=tab）；舊連結的 ?tab=booking 認不得，回到第一類「瀏覽與速度」。
-  test(`${name}px：成效統計沒有參觀預約的統計，舊連結回到瀏覽與速度`, async ({ browser }) => {
+  // 2026-11-12 起成效統計分幾類（按鈕群組，不是 role=tab）；舊連結的 ?tab=booking 認不得，回到第一類
+  // （2026-12-23 起是「總覽」：線上預約只有合計與各校筆數，流程、結果、班別都在招生統計）。
+  test(`${name}px：成效統計沒有參觀預約的統計，舊連結回到總覽`, async ({ browser }) => {
     const { context, page } = await openAs(browser, 'super_admin', device)
     await gotoAdmin(page, '/analytics?tab=booking', '成效統計')
-    await expect(page.getByRole('heading', { level: 2, name: /^瀏覽次數/ })).toBeVisible()
+    await expect(page.getByRole('button', { name: '總覽', pressed: true })).toBeVisible()
+    await expect(page.locator('[data-test="overview-lede"]')).toBeVisible()
+    await expect(page.locator('[data-test="overview-figure-sessions"]')).toBeVisible()
+    // 另一頭的「網站狀況」也開得起來。
+    await page.getByRole('button', { name: '網站狀況' }).click()
     await expect(page.getByRole('heading', { level: 2, name: /^網頁速度/ })).toBeVisible()
+    await page.getByRole('button', { name: '總覽' }).click()
     await expect(page.getByRole('tab')).toHaveCount(0)
     await expect(page.getByRole('heading', { name: /預約流程|預約結果|預約孩子的班別/ })).toHaveCount(0)
     await expectNoHorizontalOverflow(page)
     mkdirSync(SHOTS, { recursive: true })
-    await page.screenshot({ path: path.join(SHOTS, `analytics-traffic-only-${name}.png`), fullPage: true })
+    await page.screenshot({ path: path.join(SHOTS, `analytics-overview-${name}.png`), fullPage: true })
     await context.close()
   })
 }

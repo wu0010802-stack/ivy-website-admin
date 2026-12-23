@@ -17,10 +17,14 @@ const Host = defineComponent({
     sections: { type: Array as PropType<readonly AnalyticsSection[]>, required: true },
     shown: { type: Array as PropType<string[]>, default: () => [] },
     hidden: { type: Array as PropType<string[]>, default: () => [] },
+    /** 還有面板在讀。 */
+    busy: { type: Boolean, default: false },
   },
-  setup: (props) => () =>
+  emits: ['wait', 'change'],
+  setup: (props, { emit }) => () =>
     h('div', { class: 'page' }, [
-      h(AnalyticsToc, { sections: props.sections, line: () => LINE }),
+      h(AnalyticsToc, { sections: props.sections, line: () => LINE, onWait: (target: string) => emit('wait', target), onChange: (state: unknown) => emit('change', state) }),
+      h('section', { 'aria-busy': String(props.busy) }),
       ...props.shown.map((id) => h('section', { key: id, class: 'panel', 'data-panel': id }, [h('h2', { id }, id)])),
       h('div', { style: 'display: none' }, props.hidden.map((id) => h('section', { key: id, class: 'panel' }, [h('h2', { id }, id)]))),
     ]),
@@ -32,7 +36,7 @@ const SECTIONS: AnalyticsSection[] = [
   { target: 'toc-c', label: '丙表' },
 ]
 
-async function mountHost(props: { sections?: readonly AnalyticsSection[]; shown?: string[]; hidden?: string[] } = {}) {
+async function mountHost(props: { sections?: readonly AnalyticsSection[]; shown?: string[]; hidden?: string[]; busy?: boolean } = {}) {
   const wrapper = mount(Host, { attachTo: document.body, props: { sections: SECTIONS, ...props } })
   wrappers.push(wrapper)
   await flushPromises()
@@ -76,6 +80,38 @@ describe('類內目次', () => {
     await wrapper.setProps({ shown: ['toc-a', 'toc-b'] })
     await flushPromises()
     expect(labels()).toEqual(['甲表', '乙表'])
+  })
+
+  // 2026-12-23：各面板讀完的先後不一樣，一張一張補會整排往右跳；先照設定全部列出來，都讀好再拿掉沒有的。
+  it('第一次讀取時先全部列出來，都讀好再拿掉沒有的；之後換期間重讀不再列回來', async () => {
+    const { wrapper, labels } = await mountHost({ shown: ['toc-a'], busy: true })
+    expect(labels()).toEqual(['甲表', '乙表', '丙表'])
+    await wrapper.setProps({ shown: ['toc-a', 'toc-c'], busy: false })
+    await flushPromises()
+    expect(labels()).toEqual(['甲表', '丙表'])
+    await wrapper.setProps({ busy: true })
+    await flushPromises()
+    expect(labels()).toEqual(['甲表', '丙表'])
+  })
+
+  it('點到還沒讀好的那一張：標起來、交給頁面等它出來', async () => {
+    const { wrapper, links, current } = await mountHost({ shown: ['toc-a'], busy: true })
+    await links()[2]!.trigger('click')
+    expect(wrapper.emitted('wait')).toEqual([['toc-c']])
+    expect(current()).toEqual(['丙表'])
+    expect(scrollTo).not.toHaveBeenCalled()
+  })
+
+  it('有哪些表、看到哪一張會告訴頁面（手機捲過去之後的那一條用）；從那裡也能直接跳', async () => {
+    const { wrapper, place, scroll } = await mountHost({ shown: ['toc-a', 'toc-b'] })
+    place('toc-a', 0)
+    place('toc-b', 400)
+    await scroll()
+    expect(wrapper.emitted('change')!.at(-1)).toEqual([{ sections: SECTIONS.slice(0, 2), active: 'toc-a' }])
+    ;(wrapper.findComponent(AnalyticsToc).vm as unknown as { jump: (target: string) => void }).jump('toc-b')
+    await flushPromises()
+    expect(document.activeElement?.id).toBe('toc-b')
+    expect(wrapper.emitted('change')!.at(-1)).toEqual([{ sections: SECTIONS.slice(0, 2), active: 'toc-b' }])
   })
 
   it('順序照設定，不照畫面上出現的先後；每一項是連到那張表標題的連結', async () => {
@@ -150,14 +186,15 @@ describe('類內目次', () => {
 
 describe('每一類的目次設定', () => {
   const sources = [
-    '../components/SiteTrafficPanel.vue', '../components/CruxPanel.vue', '../components/analytics/NotFoundPanel.vue',
+    '../components/analytics/SpeedPanel.vue', '../components/CruxPanel.vue', '../components/analytics/NotFoundPanel.vue',
     '../components/analytics/CrawlerPanel.vue', '../components/ContentInterestPanel.vue', '../components/SearchInsightsPanel.vue',
     '../components/analytics/BusinessProfilePanel.vue', '../components/LineInsightsPanel.vue',
     '../components/analytics/BookingAttributionPanel.vue', '../components/analytics/ContactHoursPanel.vue', '../components/analytics/MonthlyPanel.vue',
   ].map(read).join('\n')
 
-  it('五類都有目次，每一項都對得到某一張表的標題 id（改了標題 id 要一起改）', () => {
-    for (const tab of ANALYTICS_TABS) {
+  it('總覽一個畫面看得完，沒有目次；其他每一類都有，每一項都對得到某一張表的標題 id（改了標題 id 要一起改）', () => {
+    expect(ANALYTICS_SECTIONS.overview).toEqual([])
+    for (const tab of ANALYTICS_TABS.filter((item) => item.key !== 'overview')) {
       const sections = ANALYTICS_SECTIONS[tab.key]
       expect(sections.length, tab.label).toBeGreaterThan(1)
       for (const item of sections) expect(sources, `${tab.label}／${item.label}`).toContain(`id="${item.target}"`)

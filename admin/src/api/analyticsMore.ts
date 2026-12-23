@@ -17,11 +17,7 @@ export type CrawlerBot = Schemas['CrawlerBotOut']
 export type ContactHours = Schemas['ContactHoursOut']
 export type SearchQueryGroup = Schemas['SearchQueryGroupOut']
 
-export const getMonthly = () => api.get<MonthlySummary>('/admin/analytics/monthly')
 export const getStatsHealth = () => api.get<StatsHealth>('/admin/analytics/health')
-export const getNotFound = (days: number) => api.get<NotFoundSummary>(`/admin/analytics/not-found?days=${days}`)
-export const getCrawlers = (days: number) => api.get<CrawlerSummary>(`/admin/analytics/crawlers?days=${days}`)
-export const getContactHours = (days: number) => api.get<ContactHours>(`/admin/analytics/contact-hours?days=${days}`)
 
 // ---- 爬蟲 ----
 // 代碼要和 web/shared/crawlers.ts、backend/app/operations/crawler_service.py 一致（測試會比對）。

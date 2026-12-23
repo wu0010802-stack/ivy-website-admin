@@ -66,37 +66,70 @@ describe('每月比較', () => {
   })
   const summary = (months: MonthlyItem[]): MonthlySummary => ({ months, stats_start: '2026-11-13', as_of: '2026-11-20T02:00:00Z' })
 
-  it('一列一個月：涵蓋天數、手機與回訪占比、沒有去年同月時說明何時開始能比', async () => {
+  /** 某一張表裡某一項的那一列（表頭以外的格子文字）。 */
+  const cells = (wrapper: VueWrapper, table: string, label: string) =>
+    wrapper.get(`[data-test="${table}"]`).findAll('tbody tr').find((row) => row.get('th').text().startsWith(label))!.findAll('td').map((cell) => cell.text())
+  const heads = (wrapper: VueWrapper, table: string) => wrapper.get(`[data-test="${table}"]`).findAll('thead th').map((cell) => cell.text())
+
+  // 2026-12-23：一列一項、一欄一個月（新的在左），兩個月的同一項並排；原本一列一個月，要左右捲才比得到。
+  it('一欄一個月：涵蓋天數、手機與回訪占比、次數多寫平均每天；只有一個月時說明什麼時候能比', async () => {
     const { wrapper, get } = await mountWith(MonthlyPanel, summary([month({})]))
     expect(get).toHaveBeenCalledWith('/admin/analytics/monthly')
-    const row = wrapper.get('[data-test="monthly-2026-11"]').text()
-    expect(row).toContain('2026 年 11 月')
-    expect(row).toContain('11/13–11/19')
-    expect(row).toContain('75%')
-    expect(row).toContain('25%')
-    expect(row).toContain('1 分 5 秒')
-    expect(wrapper.get('[data-test="monthly-lede"]').text()).toContain('2027 年 11 月起')
+    expect(heads(wrapper, 'monthly-overview')).toEqual(['項目', '2026 年 11 月11/13–11/19'])
+    // 11/13–11/19 是 7 天：500 ÷ 7、200 ÷ 7；預約少，換成平均每週。
+    expect(cells(wrapper, 'monthly-overview', '瀏覽')[0]).toBe('500每天 71')
+    expect(cells(wrapper, 'monthly-overview', '造訪')[0]).toBe('200每天 29')
+    expect(cells(wrapper, 'monthly-overview', '手機占')[0]).toBe('75%')
+    expect(cells(wrapper, 'monthly-overview', '回訪占')[0]).toBe('25%')
+    expect(cells(wrapper, 'monthly-overview', '每次停留')[0]).toBe('1 分 5 秒')
+    expect(cells(wrapper, 'monthly-overview', '實際預約')[0]).toBe('3每週 3')
+    expect(wrapper.get('[data-test="monthly-lede"]').text()).toBe('滿 7 天的月份還不到兩個；之後這裡會寫最近一個月比前一個月多還是少。')
+    expect(wrapper.text()).toContain('到 2027 年 11 月起，每一格下面會多一行「比去年同月」')
     expect(wrapper.get('[data-test="monthly-sources"]').text()).toContain('AI 助理')
   })
 
-  it('有去年同月時每一格下面寫增減；沒有預約權限就不列實際預約', async () => {
+  // 本月只算到昨天、第一個月從月中起算：總數差很多只是天數不同，一律比平均每天（預約比平均每週）。
+  it('兩個月：開頭那一句用平均每天比，不比總數', async () => {
     const { wrapper } = await mountWith(MonthlyPanel, summary([
-      month({ month: '2027-11', page_views: 600, bookings: null, complete: true, first_day: '2027-11-01', last_day: '2027-11-30' }),
+      month({ month: '2026-12', first_day: '2026-12-01', last_day: '2026-12-10', sessions: 600, bookings: 10 }),
+      month({ month: '2026-11', first_day: '2026-11-13', last_day: '2026-11-30', complete: true, sessions: 900, bookings: 9 }),
+    ]))
+    // 60 比 50 多兩成；總數 600 比 900 少。
+    expect(wrapper.get('[data-test="monthly-lede"]').text().replace(/\s+/g, '')).toBe('12月（到12/10）平均每天60次造訪，比11月多20%；線上預約平均每週7筆，11月是4筆。')
+    expect(heads(wrapper, 'monthly-overview')).toEqual(['項目', '2026 年 12 月12/01–12/10', '11 月11/13 起'])
+  })
+
+  it('這個月還不到 7 天時先不比；沒有預約權限時那一句不寫預約', async () => {
+    const early = await mountWith(MonthlyPanel, summary([
+      month({ month: '2026-12', first_day: '2026-12-01', last_day: '2026-12-03', sessions: 30 }),
+      month({ month: '2026-11', first_day: '2026-11-13', last_day: '2026-11-30', complete: true, sessions: 900 }),
+    ]))
+    expect(early.wrapper.get('[data-test="monthly-lede"]').text()).toContain('滿 7 天的月份還不到兩個')
+    vi.restoreAllMocks()
+    const limited = await mountWith(MonthlyPanel, summary([
+      month({ month: '2026-12', first_day: '2026-12-01', last_day: '2026-12-10', sessions: 510, bookings: null }),
+      month({ month: '2026-11', first_day: '2026-11-13', last_day: '2026-11-30', complete: true, sessions: 900, bookings: null }),
+    ]))
+    expect(limited.wrapper.get('[data-test="monthly-lede"]').text().replace(/\s+/g, '')).toBe('12月（到12/10）平均每天51次造訪，和11月差不多。')
+  })
+
+  it('有去年同月時每一格下面寫增減，天數不同時比平均每天；沒有預約權限就不列實際預約', async () => {
+    const { wrapper } = await mountWith(MonthlyPanel, summary([
+      // 30 天 3,000 次是每天 100；去年 7 天 500 次是每天 71，多四成（比總數會變成 +500%）。
+      month({ month: '2027-11', page_views: 3000, bookings: null, complete: true, first_day: '2027-11-01', last_day: '2027-11-30' }),
       month({ bookings: null }),
     ]))
-    const row = wrapper.get('[data-test="monthly-2027-11"]').text()
-    expect(row).toContain('去年 +20%')
+    expect(cells(wrapper, 'monthly-overview', '瀏覽')).toEqual(['3,000每天 100去年 +40%', '500每天 71'])
     expect(wrapper.get('[data-test="monthly-overview"]').text()).not.toContain('實際預約')
-    expect(wrapper.get('[data-test="monthly-lede"]').text()).toContain('比去年同月')
+    expect(wrapper.text()).toContain('「去年」是和去年同月比')
   })
 
   it('2026-11-20 可讀性：次數加千分位（比例、停留照舊）', async () => {
     const { wrapper } = await mountWith(MonthlyPanel, summary([month({ page_views: 14840, sessions: 2930, visits: 6800, sources: [{ key: 'search', sessions: 1200, visits: 0, booked_sessions: 2, median_ms: null }], pages: [{ key: 'home', sessions: 1500, visits: 2650, booked_sessions: 0, median_ms: 30_000 }], form: [{ key: 'visit', sessions: 1030, visits: 0, booked_sessions: 0, median_ms: null }] })]))
-    const row = wrapper.get('[data-test="monthly-2026-11"]').text()
-    expect(row).toContain('14,840')
-    expect(row).toContain('2,930')
-    expect(row).toContain('2.3')
-    expect(wrapper.get('[data-test="monthly-sources"]').text()).toContain('1,200（41%）')
+    expect(cells(wrapper, 'monthly-overview', '瀏覽')[0]).toContain('14,840')
+    expect(cells(wrapper, 'monthly-overview', '造訪')[0]).toContain('2,930')
+    expect(cells(wrapper, 'monthly-overview', '每次看幾頁')[0]).toBe('2.3')
+    expect(cells(wrapper, 'monthly-sources', '搜尋引擎')[0]).toBe('1,20041%')
     expect(wrapper.get('[data-test="monthly-form"]').text()).toContain('1,030')
     expect(wrapper.get('[data-test="monthly-pages"]').text()).toContain('2,650')
   })
@@ -218,7 +251,7 @@ describe('電話與 LINE 的時段', () => {
     const { wrapper, get } = await mountWith(ContactHoursPanel, data, { days: 28 })
     expect(get).toHaveBeenCalledWith('/admin/analytics/contact-hours?days=28')
     const lede = wrapper.get('[data-test="contact-hours-lede"]').text()
-    expect(lede).toContain('3 次（75%）在上班時間（週一到週五 8–18 點）以外')
+    expect(lede).toBe('電話按鈕被點 2 次、LINE 按鈕 2 次；3 次（75%）在上班時間以外（上班時間是週一到週五 8–18 點）。')
     const monday = wrapper.findAll('[data-test="contact-hours-grid"] tbody tr')[0]!
     expect(monday.findAll('td').map((cell) => cell.text())).toEqual(['0', '0', '1', '0', '0', '0', '2'])
     expect(monday.findAll('td')[2]!.classes()).toContain('is-office')
