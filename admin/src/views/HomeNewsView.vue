@@ -49,8 +49,10 @@ onMounted(editor.load)
 <template>
   <ContentEditor :editor="editor" :sections="navSections">
     <template #lead>
-      首頁「最新消息」與「近期活動」，適用全校或指定幾校（各校自己的消息在「各校 → 各校消息與活動」）。
-      官網上的消息依日期新到舊排列；活動只顯示今天以後的，<strong>日期過了會自動從官網下架</strong>。
+      首頁「最新消息」與「近期活動」，適用全校或指定幾校；活動<strong>日期過了會自動從官網下架</strong>。
+    </template>
+    <template #lead-more>
+      各校自己的消息在「各校 → 各校消息與活動」。官網上的消息依日期新到舊排列。
       每一則也可以設定上架、下架日期，時間到官網自動顯示或隱藏，不用再回來發布一次。
       沒有消息時可以全部刪掉，官網會改列各校的粉絲專頁。
     </template>

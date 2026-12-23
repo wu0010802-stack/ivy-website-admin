@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { Roster, RosterClassWithStudents, RosterStudent } from '../../../api/roster'
-import { GRADE_ORDER, gapText, markOf, planText, sideParts } from '../../../admissions/roster'
+import { GRADE_ORDER, gapText, markOf, noticeText, planText, sideParts } from '../../../admissions/roster'
 import { useNumberDrafts } from './numberDrafts'
 
 // 編班表（2026-11-15，規格 §8.1）：照各校原本的 Excel 編班表，一班一欄（姓名＋備註欄），年級分底色。
@@ -180,7 +180,7 @@ function changeTarget(room: RosterClassWithStudents, event: Event) {
           @click="openStudent($event, student)"
           @dragstart="startDrag($event, student)"
           @dragend="endDrag"
-        >{{ student.child_name }}<small>{{ student.grade ?? '缺班別' }}・{{ termText(student) }}</small></button>
+        >{{ student.child_name }}<small>{{ student.grade ?? '缺班別' }}・{{ termText(student) }}</small><span v-if="noticeText(student)" class="roster-label">{{ noticeText(student) }}</span></button>
       </template>
       <span v-else class="roster-muted">目前沒有。看板新增的預繳生會先出現在這裡，再拖進班級。</span>
     </div>
@@ -307,7 +307,7 @@ function changeTarget(room: RosterClassWithStudents, event: Event) {
                 class="roster-kid is-mark-new"
                 :data-student-id="roster.next_year[row - 1]!.id"
                 @click="openStudent($event, roster.next_year[row - 1]!)"
-              >{{ roster.next_year[row - 1]!.child_name }}({{ GRADE_SHORT[roster.next_year[row - 1]!.grade ?? ''] ?? '?' }})</button>
+              >{{ roster.next_year[row - 1]!.child_name }}({{ GRADE_SHORT[roster.next_year[row - 1]!.grade ?? ''] ?? '?' }})<span v-if="noticeText(roster.next_year[row - 1]!)" class="roster-label">{{ noticeText(roster.next_year[row - 1]!) }}</span></button>
             </td>
           </tr>
         </tbody>
@@ -335,7 +335,7 @@ function changeTarget(room: RosterClassWithStudents, event: Event) {
             </td>
             <td class="is-grade-start"></td>
           </tr>
-          <tr class="roster-sub">
+          <tr class="roster-sub roster-row-gap">
             <th class="roster-rn">缺額</th>
             <td v-for="(room, index) in classes" :key="room.id" colspan="2" :class="{ 'is-grade-start': startsGrade(room, index) }">
               <span :class="`is-gap-${gapText(room.gap).kind}`">{{ gapText(room.gap).text }}</span>
@@ -358,6 +358,7 @@ function changeTarget(room: RosterClassWithStudents, event: Event) {
   </div>
 </template>
 
+<style src="./rosterLabel.css"></style>
 <style scoped>
 .roster-hint {
   display: flex;
@@ -435,6 +436,8 @@ function changeTarget(room: RosterClassWithStudents, event: Event) {
 .roster-scroll {
   max-height: min(82vh, 1040px);
   overflow: auto;
+  /* 缺額那一列黏在下緣（34px）：用 Enter、Tab 往下一格填時捲到它上面，正在打字的那一格不會被蓋住。 */
+  scroll-padding-bottom: 36px;
 }
 
 .roster-table {
@@ -606,14 +609,11 @@ thead .roster-rn {
 .is-mark-sped { color: var(--roster-mark-sped); }
 .is-mark-indigenous { color: var(--roster-mark-indigenous); }
 
-.roster-label {
-  display: inline-block;
-  margin-left: 2px;
-  padding: 0 3px;
-  border: 1px solid var(--line-strong);
-  border-radius: 3px;
-  color: var(--ink-2);
-  line-height: 16px;
+/* 下學年那一欄只有 128px，提醒放在姓名下一行。 */
+.roster-next .roster-label {
+  display: block;
+  width: fit-content;
+  margin: 0 0 5px;
 }
 
 .roster-table tfoot th,
@@ -634,6 +634,19 @@ thead .roster-rn {
 .roster-sub th,
 .roster-sub td {
   font-weight: 400;
+}
+
+/* 表格比畫面高：缺額這一列固定在下緣，往上捲看姓名時也看得到各班還缺幾人；捲到底就回到原本的位置。 */
+.roster-table .roster-row-gap th,
+.roster-table .roster-row-gap td {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  box-shadow: 0 -1px 0 var(--line-strong);
+}
+
+.roster-table .roster-row-gap th {
+  z-index: 3;
 }
 
 .roster-target {

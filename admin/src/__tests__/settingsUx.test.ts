@@ -36,6 +36,17 @@ function saveButton(wrapper: VueWrapper) {
 }
 
 describe('設定頁的編輯保護', () => {
+  it('改了才把儲存列黏在畫面下緣（is-dirty），改回原樣就放開（2026-12-22）', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({ ...config(), parent_email_enabled: false })
+    const wrapper = await booking()
+    const bar = () => wrapper.get('.form-actions').classes()
+    expect(bar()).not.toContain('is-dirty')
+    await wrapper.get('textarea').setValue('改過的說明')
+    expect(bar()).toContain('is-dirty')
+    await wrapper.get('textarea').setValue('yihua 原本說明')
+    expect(bar()).not.toContain('is-dirty')
+  })
+
   it('自選場次沒有人工確認開關，並顯示確認信狀態', async () => {
     vi.spyOn(api, 'get').mockResolvedValue({ ...config(), parent_email_enabled: false })
     const patch = vi.spyOn(api, 'patch').mockResolvedValue({ ...config(), version: 2, mode: 'slots', parent_email_enabled: false })

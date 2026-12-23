@@ -80,6 +80,7 @@ describe('後台導覽與編輯操作', () => {
   })
 
   it('搜尋展開相符功能，但不會讓校區管理者看到帳號管理入口', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue([] as never)
     const { global } = await setup('/', 'campus_admin')
     const wrapper = mount(AdminSidebar, { global, attachTo: document.body })
     wrappers.push(wrapper)
@@ -88,7 +89,8 @@ describe('後台導覽與編輯操作', () => {
     expect(wrapper.get('#nav-library').isVisible()).toBe(true)
     await wrapper.get('input').setValue('使用者')
     expect(wrapper.findAll('.sidebar__nav a')).toHaveLength(0)
-    expect(wrapper.text()).toContain('找不到符合的功能')
+    // 同一個框也找家長（2026-12-22）：查完是空的才說找不到。
+    await vi.waitFor(() => expect(wrapper.text()).toContain('找不到符合的功能'), { timeout: 4000 })
   })
 
   it('從捷徑前往內容頁時自動展開目前分組並清除搜尋', async () => {
@@ -261,7 +263,7 @@ describe('2026-10-02 跨頁提示與確認框', () => {
       ['views/MediaLibraryView.vue', '刪除'],
       ['views/PublishHistoryView.vue', '整站還原'],
       ['views/PoliciesView.vue', '執行清理'],
-      ['composables/visitAttendance.ts', '標記沒來'],
+      ['composables/visitAttendance.ts', '標記未到場'],
     ]
 
     it.each(CASES)('%s「%s」', (file, label) => {
@@ -729,9 +731,21 @@ describe('2026-10-05 後台第九輪 UI/UX', () => {
       expect(source).not.toContain("data-group='pending'")
     })
 
-    it('清單標題寫目前看的是哪一組，不重複頁名', async () => {
+    it('清單標題只留給報讀軟體：看的是哪一組，頁籤和已套用的條件已經寫出來', async () => {
       const { wrapper } = await mountList('/visit-requests?group=cancelled', [])
-      expect(wrapper.get('.visit-list__head h2').text()).toBe('已取消')
+      expect(wrapper.get('.status-tab.is-active').text()).toBe('已取消')
+      expect(wrapper.get('.visit-list h2').text()).toBe('已取消')
+      expect(wrapper.get('.visit-list h2').classes()).toContain('visually-hidden')
+      const due = await mountList('/visit-requests?due=1', [])
+      expect(due.wrapper.get('.filter-chip').text()).toContain('到期待追蹤')
+      expect(due.wrapper.get('.visit-list h2').text()).toBe('到期待追蹤')
+    })
+
+    it('搜尋框與校區不再另外寫標籤：提示文字與「全部校區」已經說明，報讀名稱留著', async () => {
+      const { wrapper } = await mountList('/visit-requests', [])
+      expect(wrapper.find('.filter-field--search > span').exists()).toBe(false)
+      expect(wrapper.get('.filter-field--search input').attributes('aria-label')).toContain('姓名、電話')
+      expect(wrapper.get('.requests-filters .list-count').text()).toBe('本頁 0 件')
     })
   })
 

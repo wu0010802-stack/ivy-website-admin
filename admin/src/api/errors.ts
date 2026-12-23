@@ -212,6 +212,12 @@ function validationMessage(type: string, msg: string): string {
   return CJK.test(text) ? text : '格式不正確'
 }
 
+/** 消息內文的段落依 type 區分，後端的位置會多一層型別（body, 1, "image", "image"）；畫面上沒有這一層，拿掉才對得到欄位。 */
+function withoutBlockType(path: (string | number)[]): (string | number)[] {
+  const tag = path.findIndex((segment, i) => typeof segment === 'string' && typeof path[i - 1] === 'number' && path[i - 2] === 'body')
+  return tag >= 0 && tag < path.length - 1 ? path.filter((_, i) => i !== tag) : path
+}
+
 /**
  * 內容存檔被後端擋下時，逐筆寫出「哪一則的哪一欄、為什麼」；不是 422 驗證錯誤回空陣列。
  * 和 apiErrorMessage 分開：其他頁面靠那邊的 join 格式，不能跟著改。
@@ -223,8 +229,9 @@ export function contentFieldErrors(err: unknown, kind?: string): ContentFieldErr
     .map((e) => {
       const loc = Array.isArray(e.loc) ? e.loc.filter((s): s is string | number => typeof s === 'string' || typeof s === 'number') : []
       // 整包請求驗證的 loc 以 body／payload 開頭；內容存檔的 loc 直接從欄位開始。
-      const path = loc[0] === 'body' ? loc.slice(1) : loc
+      let path = loc[0] === 'body' ? loc.slice(1) : loc
       if (path[0] === 'payload') path.shift()
+      path = withoutBlockType(path)
       return {
         path,
         label: path.length ? contentPathLabel(kind, path) : '',

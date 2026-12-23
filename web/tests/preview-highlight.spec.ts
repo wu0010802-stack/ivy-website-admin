@@ -41,6 +41,50 @@ describe('findProbeElement', () => {
     expect(findProbeElement(root, '常', rendered)).toBeNull()
   })
 
+  // 2026-12-22：官網標題會拿掉「，。」（plainTitleLine），後台送來的仍是原文，兩邊都忽略才對得到。
+  it('標題的「，。」官網拿掉了也找得到；內文留著標點照樣對得到', () => {
+    document.body.innerHTML = '<main id="main"><h2>吃得安心 長得健康</h2><p>每天現煮，五穀雜糧輪流上桌。</p></main>'
+    const root = document.querySelector('main')!
+    expect(findProbeElement(root, '吃得安心，長得健康。', rendered)?.tagName).toBe('H2')
+    expect(findProbeElement(root, '每天現煮，五穀雜糧輪流上桌。', rendered)?.tagName).toBe('P')
+  })
+
+  it('標題拆成兩個 span、中間有換行縮排也找得到，框的是整個標題', () => {
+    document.body.innerHTML = '<main id="main"><h2><span>在這裡</span>\n  <span>慢慢長大</span></h2><p>內文</p></main>'
+    expect(findProbeElement(document.querySelector('main')!, '在這裡，慢慢長大', rendered)?.tagName).toBe('H2')
+  })
+
+  // 2026-12-23：兩行標題以前只拿第一行去找，短短的第一行常先出現在別段文字裡（首屏介紹的「近三十年來」、章名「五件事」），會框錯地方。
+  it('兩行標題用整段找：前面的介紹、章名剛好含第一行也不會框錯', () => {
+    document.body.innerHTML = `<main id="main">
+      <p class="lede">近三十年來，我們守著同一份理念。</p><a class="chapter">五件事</a>
+      <h2 class="story"><span>近三十年</span><span>長出五所校園</span></h2>
+      <h2 class="daily"><span>五件事</span><span>陪孩子慢慢練習</span></h2></main>`
+    const root = document.querySelector('main')!
+    expect(findProbeElement(root, '近三十年，\n長出五所校園。', rendered)?.className).toBe('story')
+    expect(findProbeElement(root, '五件事，\n陪孩子慢慢練習。', rendered)?.className).toBe('daily')
+  })
+
+  it('整段剛好就是這段文字的優先，不選前面只是剛好含著它的', () => {
+    document.body.innerHTML = '<main id="main"><h1>從一間幼兒園 長成五所校園</h1><section><h2>五所校園</h2></section></main>'
+    expect(findProbeElement(document.querySelector('main')!, '五所校園', rendered)?.tagName).toBe('H2')
+  })
+
+  it('整段找不到（官網把各行分開放）就退回第一行；整段只對得到最外層也一樣', () => {
+    document.body.innerHTML = '<main id="main"><p class="one">第一段文字</p><div><p>別的</p></div><p class="two">第二段文字</p></main>'
+    const root = document.querySelector('main')!
+    expect(findProbeElement(root, '第一段文字\n第二段文字', rendered)?.className).toBe('one')
+    document.body.innerHTML = '<main id="main"><p class="one">第一段文字</p><p class="two">第二段文字</p></main>'
+    expect(findProbeElement(document.querySelector('main')!, '第一段文字\n第二段文字', rendered)?.className).toBe('one')
+  })
+
+  it('去掉標點與空白後不到兩個字：不找，免得短字亂框', () => {
+    document.body.innerHTML = '<main id="main"><h2>畫，</h2></main>'
+    const root = document.querySelector('main')!
+    expect(findProbeElement(root, '畫，', rendered)).toBeNull()
+    expect(findProbeElement(root, '， 。', rendered)).toBeNull()
+  })
+
   it('隱藏的副本不算，找畫得出來的那份', () => {
     document.body.innerHTML = '<footer class="footer"><p class="mobile" hidden>新標語</p><p class="desktop">新標語</p></footer>'
     expect(findProbeElement(document.querySelector('footer')!, '新標語', rendered)?.className).toBe('desktop')

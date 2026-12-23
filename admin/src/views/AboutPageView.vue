@@ -46,7 +46,10 @@ onMounted(editor.load)
 <template>
   <ContentEditor :editor="editor" :sections="navSections">
     <template #lead>
-      官網 <code>/about</code> 關於常春藤頁的文字與照片。章節、沿革五站與版面是固定的，這裡只改字、換照片；校名、地址電話與沿革上的校舍手繪圖跟著「五校介紹」，家長分享影片在各校的五校介紹裡編。
+      官網 <code>/about</code> 關於常春藤頁的文字與照片。
+    </template>
+    <template #lead-more>
+      章節、沿革五站與版面是固定的，這裡只改字、換照片；校名、地址電話與沿革上的校舍手繪圖跟著「五校介紹」，家長分享影片在各校的五校介紹裡編。
     </template>
 
     <el-form v-readonly-values="editor.readOnly.value" label-position="top" :disabled="editor.readOnly.value" @submit.prevent>
@@ -70,7 +73,7 @@ onMounted(editor.load)
         builtin="官網內建的校外教學照片（兩個孩子和老師）"
         :builtin-src="builtinPhotoSrc(ABOUT_BUILTIN_PHOTOS.hero)"
         :previews="ABOUT_PHOTO_PREVIEWS.hero"
-        help="首屏的大照片：電腦上在標題右邊、裁成 6:5（左右會裁掉一些），手機上在標題底下、3:2；請用寬 2000 以上的橫式照片，並在下面點選焦點（點在主角臉上）。"
+        help="首屏的大照片：電腦上在標題右邊、裁成 6:5（左右會裁掉一些），手機上在標題底下、3:2；請用寬 2000 以上的橫式照片，並在上面的照片點選焦點（點在主角臉上）。"
         :disabled="editor.readOnly.value"
       />
 
@@ -128,7 +131,7 @@ onMounted(editor.load)
         builtin="官網內建的長輩與孩子合照"
         :builtin-src="builtinPhotoSrc(ABOUT_BUILTIN_PHOTOS.hope)"
         :previews="ABOUT_PHOTO_PREVIEWS.hope"
-        help="第三章深綠底上的那張大照片，裁成 3:2；請用寬 1400 以上的橫式照片，選人臉清楚的，並在下面點選焦點。換了照片以後，照片底下「創辦人和常春藤的孩子」那行字不會出現。"
+        help="第三章深綠底上的那張大照片，裁成 3:2；請用寬 1400 以上的橫式照片，選人臉清楚的，並在上面的照片點選焦點。換了照片以後，照片底下「創辦人和常春藤的孩子」那行字不會出現。"
         :disabled="editor.readOnly.value"
       />
 

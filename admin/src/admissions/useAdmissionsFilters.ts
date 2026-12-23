@@ -1,11 +1,13 @@
 import { ref, watch } from 'vue'
 import { useRoute, useRouter, type LocationQuery } from 'vue-router'
 import { useCampusScope } from '../composables/useCampusScope'
+import { writeHistoryState } from '../composables/historyState'
 import { currentTerm } from './academic'
 import { DEFAULT_AREA_VIEW, areaViewQuery, parseAreaViewQuery, type AreaView } from './areaView'
 import { parseAreaQuery } from './areaFilter'
 import { isWithdrawFilter } from './constants'
 import { DEFAULT_JOURNEY_FILTER, journeyQuery, parseJourneyQuery, type JourneyFilter } from './journeyFormat'
+import { RECORDS_STATE } from './useRecordsFilters'
 
 // 名額規劃（intake）與官網預約（arrivals）2026-10-05 拿掉、待追蹤（followups）2026-10-06 拿掉，
 // 舊連結的 tab=intake、tab=arrivals、tab=followups 退回漏斗看板。統計分析 2026-10-16 抽成獨立的
@@ -176,12 +178,13 @@ export function useAdmissionsFilters(page: AdmissionsPage = 'admissions') {
     if (areaView.value.village === DEFAULT_AREA_VIEW.village) return
     areaView.value = { ...areaView.value, village: DEFAULT_AREA_VIEW.village }
   }, { flush: 'sync' })
-  // 離開訪視明細就放掉區域與退出原因篩選。
+  // 離開訪視明細就放掉區域與退出原因篩選，記在瀏覽歷程的分頁內篩選也一起。
   watch(tab, (value) => {
     if (value !== 'records') {
       area.value = ''
       withdraw.value = ''
       openRecordId.value = ''
+      writeHistoryState(RECORDS_STATE, undefined)
     }
   })
   watch(sub, (value) => {

@@ -13,6 +13,8 @@ import { testUser } from './fixtures'
 import type { UserOut } from '../api/types'
 import AdminLayout from '../layouts/AdminLayout.vue'
 import AdminSidebar from '../components/AdminSidebar.vue'
+import RecordDialog from '../components/admissions/RecordDialog.vue'
+import { visit as admissionsVisit } from './admissionsTestKit'
 
 beforeAll(() => { Element.prototype.scrollIntoView = () => {} })
 const wrappers: VueWrapper[] = []
@@ -33,10 +35,12 @@ const week = () => [
   { campus_key: 'renwu', mode: 'paused', booked: 0, open: null },
 ]
 
-async function mountDashboard(data: object, user: UserOut = testUser('super_admin')) {
-  vi.spyOn(api, 'get').mockImplementation(async path => (path === '/admin/dashboard' ? data : []) as never)
+async function mountDashboard(data: object, user: UserOut = testUser('super_admin'), options: { admissions?: boolean; records?: unknown[] } = {}) {
+  vi.spyOn(api, 'get').mockImplementation(async path => (path === '/admin/dashboard' ? data : String(path).startsWith('/admin/admissions/records') ? options.records ?? [] : []) as never)
   const pinia = createPinia()
-  useAuthStore(pinia).user = user
+  const auth = useAuthStore(pinia)
+  auth.user = user
+  if (options.admissions) auth.features = { ...auth.features, admissions: true }
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: DashboardView }, { path: '/:rest(.*)', component: defineComponent({ template: '<div />' }) }] })
   await router.push('/'); await router.isReady()
   const wrapper = mount({ template: '<router-view />' }, { global: { plugins: [pinia, router, ElementPlus] }, attachTo: document.body })
@@ -82,6 +86,7 @@ describe('總覽＝今天的行程板', () => {
     const wrapper = await mountDashboard({ ...base(), campuses_without_active_booking: ['chongde', 'renwu'], week_campuses: week() })
     const rows = wrapper.findAll('.dash__week tbody tr')
     expect(rows.map(r => r.get('th').text())).toEqual(['義華', '明華', '崇德', '國際', '仁武'])
+    expect(wrapper.get('#week-title').text()).toBe('本週五校')
     expect(rows[0]!.text()).toContain('5')
     expect(rows[0]!.text()).toContain('7')
     expect(rows[0]!.get('a').attributes('href')).toBe('/visit-calendar?campus=yihua')
@@ -96,6 +101,9 @@ describe('總覽＝今天的行程板', () => {
     const wrapper = await mountDashboard({ ...base(), campuses_without_active_booking: ['chongde'], week_campuses: week().filter(w => ['yihua', 'chongde'].includes(w.campus_key)) }, desk)
     const rows = wrapper.findAll('.dash__week tbody tr')
     expect(rows).toHaveLength(2)
+    // 只列自己的學校，標題不寫「五校」；各校的「場次」連結報讀時分得出是哪一校。
+    expect(wrapper.get('#week-title').text()).toBe('本週名額')
+    expect(rows[0]!.get('a').attributes('aria-label')).toBe('場次：義華')
     expect(rows[1]!.text()).toContain('未開放')
     expect(rows[1]!.find('a').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('校區尚未開放預約')
@@ -121,6 +129,40 @@ describe('總覽＝今天的行程板', () => {
 })
 
 // 2026-11-26 總覽 UI/UX 優化：結構照 10-06 行程板，修現況截圖看到的問題。
+describe('今天到場、招生資料還沒填的（2026-12-22）', () => {
+  // 標記到場時按了「之後再填」：回到總覽沒有任何地方看得出是哪一位還沒填。
+  const arrived = (id: string, parent_name: string, admissions_filled: boolean | null) => visit({ id, parent_name, status: 'completed', admissions_filled })
+  const data = () => ({ ...base(), today_visits: 3, today_visit_list: [arrived('v1', '林小姐', false), arrived('v2', '王先生', true), visit({ id: 'v3', parent_name: '黃媽媽' })] })
+  const fillButtons = (wrapper: VueWrapper) => wrapper.findAll('button').filter(b => b.text() === '填招生資料')
+
+  it('只有還沒填的那一列有「填招生資料」；填好存檔就收掉，取消鈕寫「取消」', async () => {
+    const record = admissionsVisit({ visit_request_id: 'v1', has_visit_request: true })
+    const wrapper = await mountDashboard(data(), testUser('super_admin'), { admissions: true, records: [record] })
+    expect(fillButtons(wrapper).map(b => b.attributes('aria-label'))).toEqual(['填招生資料：林小姐'])
+    await fillButtons(wrapper)[0]!.trigger('click')
+    await vi.waitFor(() => expect(wrapper.findComponent(RecordDialog).props('modelValue')).toBe(true))
+    const dialog = wrapper.findComponent(RecordDialog)
+    expect(dialog.props('lead')).toBe('')
+    expect(dialog.props('cancelText')).not.toBe('之後再填')
+    dialog.vm.$emit('saved', { ...record, tour_guide_name: '林老師' })
+    await flushPromises()
+    expect(fillButtons(wrapper)).toHaveLength(0)
+  })
+
+  it('還沒有招生訪視（招生入學開著之前到場的）：打開那一筆案件，頁首就能建立', async () => {
+    const wrapper = await mountDashboard({ ...base(), today_visits: 1, today_visit_list: [arrived('v1', '林小姐', null)] }, testUser('super_admin'), { admissions: true, records: [] })
+    await fillButtons(wrapper)[0]!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.dashboard').exists()).toBe(false)
+  })
+
+  it('招生入學沒開、或不能改招生資料的帳號：沒有這顆鈕', async () => {
+    expect(fillButtons(await mountDashboard(data()))).toHaveLength(0)
+    const viewer = testUser('reception', { campus_keys: ['yihua'], effective_capabilities: ['booking.read', 'booking.handle', 'admissions.read'] })
+    expect(fillButtons(await mountDashboard(data(), viewer, { admissions: true }))).toHaveLength(0)
+  })
+})
+
 describe('總覽優化（2026-11-26）', () => {
   it('「現在」線畫在第一組還沒開始的參觀前面，報讀器不唸；「N 組結束了還沒標記」加粗', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(new Date('2026-11-26T14:20:00+08:00').getTime())
@@ -648,7 +690,8 @@ describe('2026-09-28 總覽跟著時間走（F）', () => {
       const wrapper = await mountDashboard(testUser('reception', { id: 'desk', campus_keys: ['yihua'] }))
       expect(wrapper.find('.dash__lead').exists()).toBe(false)
       const links = wrapper.findAll('.dash__links a').map(link => [link.text(), link.attributes('href')])
-      expect(links).toEqual([['補登案件', '/visit-requests'], ['查看參觀場次', '/visit-calendar']])
+      // 直接打開補登對話框（2026-12-22），不是到了案件列表再按一次。
+      expect(links).toEqual([['補登案件', '/visit-requests?group=upcoming&new=1'], ['查看參觀場次', '/visit-calendar']])
     })
 
     it('總管理者多了設定場次與內容入口', async () => {

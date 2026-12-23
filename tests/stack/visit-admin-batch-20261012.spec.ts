@@ -86,10 +86,12 @@ test('時間已過、還沒標記：勾兩筆一次標記沒來', async ({ brows
     await page.locator('.visit-row', { hasText: family.parent }).locator('.visit-row__check .el-checkbox').click()
   }
   await page.getByRole('button', { name: '標記沒來' }).click()
-  const confirm = page.getByRole('dialog', { name: '批次標記沒來' })
-  await expect(confirm).toContainText('把 2 筆標成沒來？會結案、停用家長的修改連結，名額不會釋出。')
+  // 確認框列出是哪幾位，按下去就不能改回（2026-12-22）。
+  const confirm = page.getByRole('dialog', { name: '2 位標記沒來？' })
+  for (const family of families) await expect(confirm).toContainText(family.parent)
+  await expect(confirm).toContainText('會結案、停用家長的修改連結，不能改回；名額不會釋出。')
   await page.screenshot({ path: path.join(SHOTS, 'admin-batch-no-show-confirm-1440.png') })
-  await answerMessageBox(page, '批次標記沒來', '標記沒來')
+  await answerMessageBox(page, '2 位標記沒來？', '標記沒來')
   for (const family of families) await expect(page.locator('.visit-row', { hasText: family.parent })).toHaveCount(0)
   for (const family of families) expect((await findVisit(api, family.parent)).status).toBe('no_show')
   await context.close()

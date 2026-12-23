@@ -127,8 +127,10 @@ function onPickMedia(asset: MediaAssetOut) {
     width="wide"
   >
     <template #lead>
-      官網「常春藤環境」頁「五所校園」一章的照片與說明，由總部統一管理。每校最多 {{ MAX_SCENES }} 個場景，每個場景一張照片、一個名稱和一段說明；排第一的場景在官網放大顯示。
-      發布後會整組取代該校原本的內容。
+      官網「常春藤環境」頁「五所校園」一章的照片與說明，發布後會整組取代該校原本的內容。
+    </template>
+    <template #lead-more>
+      由總部統一管理。每校最多 {{ MAX_SCENES }} 個場景，每個場景一張照片、一個名稱和一段說明；排第一的場景在官網放大顯示。
     </template>
     <template #toolbar>
       <CampusSelect v-model="campus" :keys="visibleCampusKeys" :disabled="campusLocked" />

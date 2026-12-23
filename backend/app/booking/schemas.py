@@ -568,6 +568,9 @@ class VisitRequestDetailOut(BaseModel):
     # 案件列表的顯示與排序輔助，只有 GET /admin/visit-requests 會填。有場次＝場次日期；
     # 沒有場次、已完成（提早到場釋出了場次）＝標記到場當天（台北日期）；其餘 None。
     visited_on: date | None = None
+    # 招生資料填過沒有（2026-12-22，booking/admissions_filled.py），只有案件列表與明細會填：true＝招生訪視
+    # 有帶參觀老師或來源分類、false＝有招生訪視但兩欄都空；沒有招生訪視、招生沒開或看不到招生的人是 None。
+    admissions_filled: bool | None = None
     confirmed_at: datetime | None
     cancelled_at: datetime | None
     cancel_reason: str | None = None
@@ -960,6 +963,9 @@ class VisitRequestFullOut(VisitRequestDetailOut):
     # 已依保存政策匿名化（visit_request.anonymized_at 有值）：資料已被換掉，後台不再開放修改。
     # 後台靠這個旗標判斷，不再比對稱呼字串。
     anonymized: bool
+    # 參觀那天園方休假（含停班停課）而且還沒過，家長不能照常來（2026-12-22，parent_policy.day_closed）。
+    # 只看日期與場次，不看案件狀態。
+    day_closed: bool
 
 
 class AdminDetailsUpdateOut(VisitRequestFullOut):
@@ -1088,6 +1094,8 @@ class VisitScheduleSlotSyncOut(BaseModel):
     capacity_updated: int
     # 不符合新規則，但已有家長排入而維持原樣的場次。
     kept_booked: int
+    # 上面那些場次在哪幾天（由近到遠、不重複；沒有就是空陣列），園方才知道要點月曆上的哪一天。
+    kept_booked_dates: list[date]
     # 存檔當下依新規則補到最遠開放天數的新場次數。
     created: int = 0
 

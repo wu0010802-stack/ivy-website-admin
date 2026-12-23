@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, useTemplateRef } from 'vue'
 import type { EditorSection } from '../composables/editorSections'
-import { Delete, Plus } from '@element-plus/icons-vue'
+import { Plus } from '@element-plus/icons-vue'
 import { useContentItem } from '../composables/useContentItem'
 import { moveKeepingFocus } from '../composables/moveKeepingFocus'
+import { removeKeepingFocus } from '../composables/removeKeepingFocus'
 import { revealListItem } from '../composables/newsContent'
 import {
   PRIVACY_POLICY_PENDING_MARKER,
@@ -13,6 +14,7 @@ import {
 } from '../composables/privacyPolicyDraft'
 import type { PrivacyPolicyPayload } from '../api/types'
 import ContentEditor from '../components/ContentEditor.vue'
+import RemoveItemButton from '../components/RemoveItemButton.vue'
 import { vReadonlyValues } from '../composables/readonlyValues'
 
 // 從未存過任何版本時帶入初稿：載入、讀取錯誤後的「重新載入」、「放棄修改」都由 useContentItem
@@ -44,7 +46,7 @@ function addSection() {
 }
 
 function removeSection(index: number) {
-  form.value.sections.splice(index, 1)
+  void removeKeepingFocus(form.value.sections, index, sectionsList.value)
 }
 
 function move(index: number, delta: number) {
@@ -62,7 +64,10 @@ onMounted(editor.load)
 <template>
   <ContentEditor :editor="editor" :sections="navSections">
     <template #lead>
-      官網 <code>/privacy</code> 的隱私權政策。發布後頁尾與預約表單會多一個「隱私權政策」連結；還沒發布時官網沒有這一頁。
+      官網 <code>/privacy</code> 的隱私權政策。
+    </template>
+    <template #lead-more>
+      發布後頁尾與預約表單會多一個「隱私權政策」連結；還沒發布時官網沒有這一頁。
     </template>
 
     <el-form v-readonly-values="editor.readOnly.value" label-position="top" :disabled="editor.readOnly.value" @submit.prevent>
@@ -111,7 +116,7 @@ onMounted(editor.load)
             <span v-if="!editor.readOnly.value" class="policy__row-actions">
               <el-button text size="small" :disabled="index === 0" :data-move-row="index" data-move-dir="-1" :aria-label="`上移第 ${index + 1} 段`" @click="move(index, -1)">上移</el-button>
               <el-button text size="small" :disabled="index === sections.length - 1" :data-move-row="index" data-move-dir="1" :aria-label="`下移第 ${index + 1} 段`" @click="move(index, 1)">下移</el-button>
-              <el-button text size="small" type="danger" :icon="Delete" @click="removeSection(index)">移除</el-button>
+              <RemoveItemButton :name="section.heading.trim() || `第 ${index + 1} 段`" note="內文要重新填。" :filled="Boolean(section.body.trim())" @remove="removeSection(index)" />
             </span>
           </div>
           <el-form-item label="小標" required>

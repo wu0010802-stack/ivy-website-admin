@@ -29,7 +29,7 @@ const RecordDialog = lazyComponent(() => import('./RecordDialog.vue'))
 // 換欄一律先跳確認框（園務 needsDialog 等於所有合法轉換），所以不做樂觀移動：
 // 409 時重讀看板，卡片就停在伺服器的欄（Review Focus 3）。
 const props = defineProps<{ campusKey: string; schoolYear: number | null; semester: Semester | null }>()
-const emit = defineEmits<{ 'show-unscoped': [] }>()
+const emit = defineEmits<{ 'show-unscoped': []; 'view-term': [term: { schoolYear: number; semester: Semester | null }] }>()
 
 const { can } = usePermissions()
 const router = useRouter()
@@ -319,7 +319,15 @@ function openEvents(card: BoardCard) {
     </template>
 
     <TransitionDialog v-model="transitionOpen" :target="transitionTarget" @done="onTransitioned" @stale="onTransitioned" />
-    <RecordDialog v-model="addOpen" mode="add" :campus-key="campusKey" :options="options" @saved="load({ keep: true })" />
+    <RecordDialog
+      v-model="addOpen"
+      mode="add"
+      :campus-key="campusKey"
+      :options="options"
+      :scope="{ schoolYear: boardYear, semester }"
+      @saved="load({ keep: true })"
+      @view-term="emit('view-term', $event)"
+    />
     <EventsDrawer v-model="eventsOpen" :visit-id="eventsFor?.id ?? null" :child-name="eventsFor?.child_name ?? ''" @changed="load({ keep: true })" />
   </section>
 </template>

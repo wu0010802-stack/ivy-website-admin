@@ -45,6 +45,11 @@ describe('找人的搜尋字', () => {
     const visit = visitHit({ id: 'v1', parent_name: '王媽媽', child_name: '小明', campus_key: 'yihua', visited_on: null, slot: { id: 's', slot_date: '2026-12-03', start_time: '10:00', end_time: '11:00' }, display_status: '預約成功' } as unknown as VisitRequestDetailOut)
     expect(visit).toMatchObject({ title: '王媽媽・小明', to: { path: '/visit-requests/v1' } })
     expect(visit.detail).toContain('12/3 參觀')
+    // 同一位家長有好幾筆時，結案的寫出狀態，分得出哪一筆是現在有效的預約（2026-12-22）。
+    const closed = (status: string) => visitHit({ id: 'v2', parent_name: '王媽媽', child_name: null, campus_key: 'yihua', visited_on: null, status, slot: { id: 's', slot_date: '2026-12-03', start_time: '10:00', end_time: '11:00' } } as unknown as VisitRequestDetailOut).detail
+    expect(['cancelled', 'completed', 'no_show', 'confirmed'].map(closed)).toEqual([
+      '義華校・12/3 參觀・已取消', '義華校・12/3 參觀・已到場', '義華校・12/3 參觀・未到場', '義華校・12/3 參觀',
+    ])
     const record = recordHit({ id: 'r1', child_name: '小明', contact_name: null, campus_key: 'chongde', month: '115.11' } as unknown as RecruitmentVisit)
     expect(record.to).toEqual({ path: '/admissions', query: { campus: 'chongde', sy: 'all', tab: 'records', open: 'r1' } })
   })
@@ -93,6 +98,18 @@ describe('側欄搜尋順便找人', () => {
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/visit-requests/v1')
     expect((input.element as HTMLInputElement).value).toBe('')
+  })
+
+  it('還有效的預約排在已取消、已到場的前面，Enter 開的就是現在這一筆（2026-12-22）', async () => {
+    vi.useFakeTimers()
+    const row = (id: string, status: string) => ({ id, parent_name: '王媽媽', child_name: '小明', campus_key: 'yihua', status, slot: { id: 's', slot_date: '2026-12-03', start_time: '10:00', end_time: '11:00' } })
+    vi.spyOn(api, 'get').mockImplementation(async (path: string) =>
+      (path.startsWith('/admin/visit-requests?') ? [row('newest', 'cancelled'), row('old', 'completed'), row('active', 'confirmed')] : []) as never)
+    const { wrapper } = await mountSidebar()
+    await wrapper.get('input[aria-label="搜尋後台功能"]').setValue('王媽媽')
+    await vi.advanceTimersByTimeAsync(400)
+    await flushPromises()
+    expect(wrapper.findAll('.sidebar__person').map(link => link.attributes('href'))).toEqual(['/visit-requests/active', '/visit-requests/newest', '/visit-requests/old'])
   })
 
   it('看不到參觀與招生的角色不查', async () => {

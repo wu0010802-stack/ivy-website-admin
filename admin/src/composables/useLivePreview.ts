@@ -1,6 +1,6 @@
 import { computed, effectScope, onBeforeUnmount, ref, watch, type EffectScope, type Ref } from 'vue'
 import { buildDraftMessage, PREVIEW_MESSAGE, readPreviewReply, sendDraftMessage } from './previewProtocol'
-import { lastEdit, probeText } from './previewProbe'
+import { lastEdit, onlyFocusMoved, probeText } from './previewProbe'
 import type { PreviewNotice, PreviewPaneState, PreviewTarget } from './previewTargets'
 
 // 內容編輯頁右側的即時預覽（2026-10-06 方向 D）：等預覽頁說 ready，之後把「還沒存的表單」
@@ -91,7 +91,9 @@ export function useLivePreview(options: LivePreviewOptions) {
     const probe = edit ? (edit.text === null ? null : probeText(edit.text)) : lastProbe
     // 分頁有 fields 時，改到不在這一塊的欄位就不框不捲（例如網站描述只用在搜尋結果）。
     const inTarget = !target.fields || key === null || target.fields.includes(key)
-    message.focus = { block: target.block, campusKey, probe: inTarget ? probe : null, mark: inTarget }
+    // 連續調同一張照片的焦點：第一下已經帶到它的標題了，之後不再捲，照片才留在預覽畫面裡（2026-12-23）。
+    const settled = edit !== null && edit.key === lastKey && probe === lastProbe && onlyFocusMoved(lastPayload?.[edit.key], message.payload[edit.key])
+    message.focus = { block: target.block, campusKey, probe: inTarget && !settled ? probe : null, mark: inTarget }
     if (!sendDraftMessage(frameWindow, options.origin, message)) return
     seq = nextSeq
     lastPayload = message.payload

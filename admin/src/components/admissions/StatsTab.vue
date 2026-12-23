@@ -42,6 +42,7 @@ const props = defineProps<{ campusKey: string; schoolYear: number | null; semest
 const emit = defineEmits<{
   'open-records': [filter: { month?: string; area?: string; withdraw?: string; open?: string }]
   'open-area': [campusKey: string]
+  'clear-term': []
 }>()
 
 // 統計表的匯出檔名：招生統計-表名-校區-學期-日期（沒選學年寫「全部學年」，只選學期就接上學期，
@@ -478,7 +479,7 @@ function openWithdrawRecords(row: { code: string }) {
       </template>
 
       <div v-if="visited.has('overview') && stats" v-show="sub === 'overview'" id="stats-pane-overview" role="tabpanel" aria-labelledby="stats-tab-overview" tabindex="0">
-        <StatsOverview v-if="hasData" :stats="stats" :csv-name="csvName" @navigate="navigate">
+        <StatsOverview v-if="hasData" :stats="stats" :csv-name="csvName" @navigate="navigate" @clear-term="emit('clear-term')">
           <template #reference-month>
             <div class="stats-month-field">
               <span id="stats-month-label">參考月份</span>

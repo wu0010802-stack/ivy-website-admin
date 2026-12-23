@@ -21,6 +21,21 @@ function toClock(total: number): string {
   return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
 }
 
+// 每週固定場次與「加開一場」的時間選單：07:00 到 18:00，每半小時。
+export const SESSION_STARTS: readonly string[] = Array.from({ length: 23 }, (_, i) => toClock(7 * 60 + i * 30))
+
+/** 新增場次時先帶的時間：照 options 的先後，第一個和 taken 都不重疊的；全部會撞就回第一個。 */
+export function freeStart(options: readonly string[], minutes: number, taken: readonly { start: string; end: string }[]): string | undefined {
+  const fits = (option: string) => {
+    const from = toMinutes(option)
+    return taken.every(({ start, end }) => from + minutes <= toMinutes(start) || from >= toMinutes(end))
+  }
+  return options.find(fits) ?? options[0]
+}
+
+/** 場次結束的時間（HH:MM）。 */
+export const endOf = (session: Pick<Session, 'start' | 'minutes'>) => toClock(toMinutes(session.start) + session.minutes)
+
 export function ruleWindows(rule: RuleRow): { start: string; end: string }[] {
   const out: { start: string; end: string }[] = []
   const end = toMinutes(rule.end_time)

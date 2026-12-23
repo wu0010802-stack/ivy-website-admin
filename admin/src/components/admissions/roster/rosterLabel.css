@@ -1,0 +1,11 @@
+/* 編班的小標記（不足齡、特教、看板已退預繳…）：編班表、預繳名單、姓名選單共用。 */
+.roster-label {
+  display: inline-block;
+  margin-left: 2px;
+  padding: 0 3px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  line-height: 16px;
+}

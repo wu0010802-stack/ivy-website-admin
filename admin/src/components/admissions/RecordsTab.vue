@@ -15,9 +15,10 @@ import {
 } from '../../admissions/constants'
 import type { Semester } from '../../admissions/useAdmissionsFilters'
 import { FOLLOW_UP_SCOPES, FOLLOW_UP_SCOPE_LABELS, followUpText, isDue, ownerLabel } from '../../admissions/followUp'
-import { useRecordsFilters } from '../../admissions/useRecordsFilters'
+import { RECORDS_STATE, useRecordsFilters } from '../../admissions/useRecordsFilters'
 import { sourceCategoryLabel } from '../../admissions/sourceCategories'
 import { areaNotice } from '../../admissions/areaFilter'
+import { readHistoryState, writeHistoryState } from '../../composables/historyState'
 import { notifyError, notifyWarning } from '../../composables/notify'
 import { useNarrowScreen } from '../../composables/useNarrowScreen'
 import { useColumnPrefs, type ColumnOption } from '../../composables/useColumnPrefs'
@@ -63,6 +64,7 @@ const emit = defineEmits<{
   'update:withdrawCategory': [value: string]
   'update:openRecordId': [value: string]
   'clear-term': []
+  'view-term': [term: { schoolYear: number; semester: Semester | null }]
 }>()
 
 const PAGE_SIZE = 50
@@ -78,10 +80,9 @@ const narrow = useNarrowScreen()
 const auth = useAuthStore()
 
 const staff = ref<AdmissionsStaff[]>([])
-const page = ref(1)
 // 篩選、匯出條件、收合標籤與清除篩選：見 admissions/useRecordsFilters.ts。
 const {
-  grade, source, referrer, hasDeposit, noDepositReason, followUp, owner, search, areaFilter,
+  grade, source, referrer, hasDeposit, noDepositReason, followUp, owner, search, page, remembered, areaFilter,
   filtered, hasFilters, currentFilters, filterKey, setMonth, setWithdrawCategory, clearFilters,
   moreFiltersOpen, hiddenFilters, showChips, snapshot, applySnapshot,
 } = useRecordsFilters(props, {
@@ -90,7 +91,8 @@ const {
   area: (value) => emit('update:area', value),
   withdrawCategory: (value) => emit('update:withdrawCategory', value),
   clearTerm: () => emit('clear-term'),
-}, { narrow, staff })
+}, { narrow, staff, saved: readHistoryState(router, RECORDS_STATE) })
+watch(remembered, (value) => writeHistoryState(RECORDS_STATE, value))
 
 // 顯示哪些欄（2026-11-27）：姓名與操作固定，其餘可以勾掉；記在這台裝置。手機是卡片，不適用。
 const COLUMN_OPTIONS: ColumnOption[] = [
@@ -124,6 +126,9 @@ const emptyText = computed(() => {
   if (props.semester) return `${campus}在各學年的${SEMESTER_LABELS[props.semester]}還沒有招生訪視。`
   return `${campus}還沒有招生訪視。`
 })
+// 頁首預設只看一個入學學年：篩完是空的，常常是要找的人明年才入學，不是沒有這個人（2026-12-22）。
+const termNote = computed(() =>
+  page.value === 1 && filtered.value && props.schoolYear !== null ? `只看 ${termLabel(props.schoolYear, props.semester)}入學的訪視。` : '')
 
 async function load() {
   if (!props.campusKey) return
@@ -160,15 +165,17 @@ async function loadOptions() {
   staff.value = people.status === 'fulfilled' && Array.isArray(people.value) ? people.value : []
 }
 
-// 換校：來源、家長介紹是各校自己的選項，一起清掉。
-watch(() => props.campusKey, () => {
+// 換校：來源、家長介紹是各校自己的選項，一起清掉。剛掛載（previous 是 undefined）不清：可能是從案件返回，篩選剛還原。
+watch(() => props.campusKey, (_campus, previous) => {
   // 上一校的名單不能留在載入遮罩下（同 FunnelBoard）。
   rows.value = []
   options.value = null
   staff.value = []
-  source.value = ''
-  referrer.value = ''
-  owner.value = ''
+  if (previous !== undefined) {
+    source.value = ''
+    referrer.value = ''
+    owner.value = ''
+  }
   void loadOptions()
 }, { immediate: true })
 
@@ -294,7 +301,8 @@ function onMore(row: RecruitmentVisit, command: MoreCommand) {
   else if (command === 'seat') {
     seatFor.value = row
     seatOpen.value = true
-  } else if (command === 'withdraw') openTransition(row, row.stage === 'enrolled' ? 'enrolled' : 'deposited', 'withdrawn')
+  } else if (command === 'back') openTransition(row, row.stage === 'enrolled' ? 'enrolled' : 'deposited', row.stage === 'enrolled' ? 'deposited' : 'visited')
+  else if (command === 'withdraw') openTransition(row, row.stage === 'enrolled' ? 'enrolled' : 'deposited', 'withdrawn')
   else void remove(row)
 }
 
@@ -352,7 +360,7 @@ async function remove(row: RecruitmentVisit) {
     <div class="toolbar records-filters" :class="{ 'is-open': moreFiltersOpen }">
       <div class="filter-field records-filters__search">
         <span>搜尋</span>
-        <el-input v-model="search" clearable maxlength="100" :prefix-icon="Search" placeholder="姓名、地址或備註" aria-label="搜尋訪視" />
+        <el-input v-model="search" clearable maxlength="100" :prefix-icon="Search" :placeholder="narrow ? '姓名或電話' : '姓名、電話、地址或備註'" aria-label="搜尋訪視" />
       </div>
       <template v-if="!narrow">
         <div class="filter-field">
@@ -494,6 +502,7 @@ async function remove(row: RecruitmentVisit) {
             <strong>{{ emptyText }}</strong>
             <el-button v-if="page > 1" @click="page = 1">回到第 1 頁</el-button>
             <span v-else-if="!filtered" class="hint">手動新增，或在參觀案件標記家長已到場後，訪視會出現在這裡。</span>
+            <span v-else-if="termNote">{{ termNote }}<el-button text type="primary" @click="emit('clear-term')">看所有學年</el-button></span>
           </div>
           <ul v-else class="records-cards">
             <li v-for="row in rows" :key="row.id" class="record-card" :class="{ 'record-card--deposit': row.has_deposit }">
@@ -545,6 +554,7 @@ async function remove(row: RecruitmentVisit) {
               <strong>{{ emptyText }}</strong>
               <el-button v-if="page > 1" @click="page = 1">回到第 1 頁</el-button>
               <span v-else-if="!filtered" class="hint">手動新增，或在參觀案件標記家長已到場後，訪視會出現在這裡。</span>
+              <span v-else-if="termNote">{{ termNote }}<el-button text type="primary" @click="emit('clear-term')">看所有學年</el-button></span>
             </div>
           </template>
           <!-- 欄寬以 1280 寬桌機（表格約 962px）不橫捲為準；地址、家長介紹、備註等收進展開列。 -->
@@ -612,7 +622,17 @@ async function remove(row: RecruitmentVisit) {
       </div>
     </div>
 
-    <RecordDialog v-model="dialogOpen" :mode="dialogMode" :campus-key="campusKey" :record="editing" :options="options" @saved="onSaved" @stale="load" />
+    <RecordDialog
+      v-model="dialogOpen"
+      :mode="dialogMode"
+      :campus-key="campusKey"
+      :record="editing"
+      :options="options"
+      :scope="{ schoolYear, semester }"
+      @saved="onSaved"
+      @stale="load"
+      @view-term="emit('view-term', $event)"
+    />
     <EventsDrawer v-model="eventsOpen" :visit-id="eventsFor?.id ?? null" :child-name="eventsFor?.child_name ?? ''" @changed="load" />
     <TransitionDialog v-model="transitionOpen" :target="transitionTarget" @done="load" @stale="load" />
     <SeatDialog v-model="seatOpen" :record="seatFor" @saved="load" @stale="load" />
@@ -750,6 +770,10 @@ async function remove(row: RecruitmentVisit) {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
+}
+
+.records__head-actions .el-button + .el-button {
+  margin-left: 0;
 }
 
 /* 姓名是開歷程的按鈕，長得像連結。有預繳的列是淡綠底，連結色用深一階才夠 4.5:1。 */

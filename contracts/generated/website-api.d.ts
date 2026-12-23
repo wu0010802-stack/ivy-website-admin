@@ -4963,6 +4963,8 @@ export interface components {
             access_link: components["schemas"]["ParentAccessLinkOut"] | null;
             /** Access Link Reset */
             access_link_reset: boolean;
+            /** Admissions Filled */
+            admissions_filled?: boolean | null;
             /** Admissions Skipped Fields */
             admissions_skipped_fields: string[];
             /** Admissions Synced Fields */
@@ -5003,6 +5005,8 @@ export interface components {
             created_at: string;
             /** Created By */
             created_by?: string | null;
+            /** Day Closed */
+            day_closed: boolean;
             /** Details Version */
             details_version: number;
             /**
@@ -11013,6 +11017,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Done By */
+            done_by?: ("parent" | "staff") | null;
             /**
              * Id
              * Format: uuid
@@ -13762,6 +13768,8 @@ export interface components {
         };
         /** VisitRequestDetailOut */
         VisitRequestDetailOut: {
+            /** Admissions Filled */
+            admissions_filled?: boolean | null;
             /** Age */
             age: string | null;
             /** Campus Key */
@@ -13882,6 +13890,8 @@ export interface components {
          */
         VisitRequestFullOut: {
             access_link: components["schemas"]["ParentAccessLinkOut"] | null;
+            /** Admissions Filled */
+            admissions_filled?: boolean | null;
             /** Age */
             age: string | null;
             /** Anonymized */
@@ -13916,6 +13926,8 @@ export interface components {
             created_at: string;
             /** Created By */
             created_by?: string | null;
+            /** Day Closed */
+            day_closed: boolean;
             /** Details Version */
             details_version: number;
             /**
@@ -14154,6 +14166,8 @@ export interface components {
             created: number;
             /** Kept Booked */
             kept_booked: number;
+            /** Kept Booked Dates */
+            kept_booked_dates: string[];
             /** Removed */
             removed: number;
             /** Reopened */

@@ -24,7 +24,7 @@ from app.admissions.schemas._common import (
     clean_text,
     OptionalText,
     _required_text,
-    _not_future,
+    _check_birthday,
     _roc_date,
     _roc_visit_date,
 )

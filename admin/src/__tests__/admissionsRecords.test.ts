@@ -11,6 +11,8 @@ import { admissionsViewer, button, cleanup, deferred, hasButton, mockDelete, moc
 import FunnelBoard from '../components/admissions/FunnelBoard.vue'
 import FunnelCard from '../components/admissions/FunnelCard.vue'
 import { canDragFrom, moveTargets, transitionCapability } from '../admissions/constants'
+import { currentTerm } from '../admissions/academic'
+import { BIRTHDAY_PLACEHOLDER } from '../utils/birthday'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -376,7 +378,7 @@ describe('篩選、分頁與權限', () => {
     const { wrapper } = await mountWith(RecordsTab, { props: props(), user: reception() })
     // 退註冊、刪除都要 convert。
     expect(labelsOf(await moreItems(wrapper, 'v-e'))).toEqual(['編輯'])
-    expect(labelsOf(await moreItems(wrapper, 'v-d'))).toEqual(['編輯', '保留座位', '退預繳', '刪除'])
+    expect(labelsOf(await moreItems(wrapper, 'v-d'))).toEqual(['編輯', '保留座位', '退回上一步', '退預繳', '刪除'])
     expect(hasButton(wrapper, '標記註冊')).toBe(false)
   })
 
@@ -391,7 +393,7 @@ describe('篩選、分頁與權限', () => {
     cleanup()
     mockGet({ '/admin/admissions/records': rows })
     const admin = await mountWith(RecordsTab, { props: props() })
-    expect(labelsOf(await moreItems(admin.wrapper, 'v-e'))).toEqual(['編輯', '退註冊', '刪除'])
+    expect(labelsOf(await moreItems(admin.wrapper, 'v-e'))).toEqual(['編輯', '退回上一步', '退註冊', '刪除'])
   })
 
   it('已匿名化的列：有標籤、沒有編輯、標記與退出，點列不開表單；歷程與刪除照常', async () => {
@@ -853,7 +855,7 @@ describe('2026-10-06 後台 bug 稽核：招生入學（第 9–13 條）', () =
       expect(semester(wrapper).props('disabled')).toBe(true)
       expect(select(wrapper, '請選擇班別').props('disabled')).toBe(true)
       expect(bodyText()).toContain('要改入學學期請先取消註冊')
-      wrapper.findAllComponents({ name: 'ElDatePicker' }).find((picker) => picker.props('placeholder') === '選擇生日')!.vm.$emit('update:modelValue', '2022-03-02')
+      wrapper.findAllComponents({ name: 'ElDatePicker' }).find((picker) => picker.props('placeholder') === BIRTHDAY_PLACEHOLDER)!.vm.$emit('update:modelValue', '2022-03-02')
       await flushPromises()
       expect(select(wrapper, '請選擇班別').props('modelValue')).toBeNull()
     })
@@ -874,10 +876,24 @@ describe('2026-10-06 後台 bug 稽核：招生入學（第 9–13 條）', () =
     })
 
     it('一般訪視照常可改', async () => {
-      const wrapper = await openEdit(visit())
+      const term = currentTerm()
+      const wrapper = await openEdit(visit({ target_school_year: term.schoolYear, target_semester: term.semester }))
       expect(select(wrapper, '學年').props('disabled')).toBeFalsy()
       expect(semester(wrapper).props('disabled')).toBeFalsy()
       expect(bodyText()).toContain('預設當前學期，可改。')
+    })
+
+    it('家長預約時選了明年入學：寫出不同，不說是「預設當前學期」（2026-12-22）', async () => {
+      const term = currentTerm()
+      await openEdit(visit({ target_school_year: term.schoolYear + 1, target_semester: 1, has_visit_request: true }))
+      expect(bodyText()).toContain('和當前學期不同，家長預約時選的就不用改。')
+      expect(bodyText()).not.toContain('預設當前學期')
+    })
+
+    it('不是從預約來的：學期不同也不提家長預約', async () => {
+      const term = currentTerm()
+      await openEdit(visit({ target_school_year: term.schoolYear + 1, target_semester: 1 }))
+      expect(bodyText()).not.toContain('家長預約時選的')
     })
   })
 

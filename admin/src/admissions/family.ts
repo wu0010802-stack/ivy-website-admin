@@ -1,6 +1,6 @@
 // 預約明細當家庭頁（docs/specs/2026-10-05-visit-family-page-design.md）的純函式：合併參觀前後的
 // 聯絡紀錄與歷程、頁首「最後處理」、招生入學點列時要去哪、返回鍵的來源。
-import type { ContactLog, RecruitmentEvent, VisitContactNoteOut, VisitHistoryOut } from '../api/types'
+import type { ContactLog, RecruitmentEvent, RecruitmentVisit, VisitContactNoteOut, VisitHistoryOut } from '../api/types'
 import { RECRUITMENT_FIELD_LABELS, formatDateTime, staffLabel, staffOf } from '../api/labels'
 import { lastHandled, type LastHandled } from '../api/visitHistory'
 import { termLabel } from './academic'
@@ -27,6 +27,12 @@ export function arrivedLabel(visitDate: string): string {
 export function personLabel(name: string | null | undefined): string {
   if (!name) return ''
   return staffLabel(name.includes('@') ? { email: name } : { display_name: name }, '')
+}
+
+/** 招生資料有沒有人填過：標到場時自動建立的招生訪視不帶「帶參觀老師」與「來源分類」，任一欄有值就是填過。
+ *  和後端 booking/admissions_filled.py 同一條規則；列表與總覽用後端算好的 admissions_filled。 */
+export function admissionsFilled(visit: Pick<RecruitmentVisit, 'tour_guide_user_id' | 'tour_guide_name' | 'source_category'>): boolean {
+  return Boolean(visit.tour_guide_user_id || visit.tour_guide_name || visit.source_category)
 }
 
 export interface FamilyNote {
@@ -171,13 +177,19 @@ export function visitRequestPath(visitRequestId: string | null | undefined, can:
   return visitRequestId && can('booking.read') ? `/visit-requests/${visitRequestId}` : null
 }
 
-export type DetailOrigin = 'admissions' | 'visit-list' | 'other'
+export type DetailOrigin = 'admissions' | 'visit-list' | 'dashboard' | 'calendar' | 'notifications' | 'other'
 
-/** 預約明細的上一頁（router history.state.back）是招生入學、案件列表或其他（規格 6.2）。 */
+const ORIGIN_PAGES: Record<string, DetailOrigin> = {
+  '': 'dashboard',
+  '/admissions': 'admissions',
+  '/visit-requests': 'visit-list',
+  '/visit-calendar': 'calendar',
+  '/notifications': 'notifications',
+}
+
+/** 預約明細的上一頁（router history.state.back）是哪一頁（規格 6.2）。總覽、參觀場次、站內通知
+ *  2026-12-22 起也回到原本那一頁：在月曆某一天、通知某一則點進來的，返回要接著看。 */
 export function detailOrigin(back: unknown): DetailOrigin {
   if (typeof back !== 'string') return 'other'
-  const path = back.split(/[?#]/)[0]!.replace(/\/+$/, '')
-  if (path === '/admissions') return 'admissions'
-  if (path === '/visit-requests') return 'visit-list'
-  return 'other'
+  return ORIGIN_PAGES[back.split(/[?#]/)[0]!.replace(/\/+$/, '')] ?? 'other'
 }

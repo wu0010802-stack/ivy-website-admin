@@ -301,13 +301,19 @@ function visitRequestId(n: NotificationOut): string | null {
   return typeof id === 'string' ? id : null
 }
 
+const DONE_BY_LABELS: Record<string, Record<'parent' | 'staff', string>> = {
+  visit_request_cancelled: { parent: '家長取消', staff: '園方取消' },
+  visit_request_rescheduled: { parent: '家長改期', staff: '園方改期' },
+}
+
 // 案件的參觀場次是後端讀取時查的（不存在通知裡），只有日期時段、不含家長
-// 個資；還沒排場次或案件已清除時不顯示。全部校區時前面帶校名。
+// 個資；還沒排場次或案件已清除時不顯示。全部校區時前面帶校名，取消與改期後面寫是誰做的。
 function summary(n: NotificationOut): string {
   const parts: string[] = []
   if (multiCampus.value && !campusFilter.value) parts.push(campusLabel(n.campus_key))
   if (isAreaNotice(n.kind)) parts.push(areaNoticeMeta(n.kind, n.payload ?? {}))
   if (n.slot) parts.push(`參觀 ${formatShortSlotWhen(n.slot)}`)
+  if (n.done_by) parts.push(DONE_BY_LABELS[n.kind]?.[n.done_by] ?? '')
   return parts.filter(Boolean).join('・')
 }
 

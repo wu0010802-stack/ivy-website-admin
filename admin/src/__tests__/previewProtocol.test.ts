@@ -396,12 +396,47 @@ describe('lastEdit／probeText', () => {
     expect(lastEdit({ home_display_count: 3 }, { home_display_count: 4 })).toEqual({ key: 'home_display_count', text: null })
   })
 
+  // 2026-12-22：素材 id 不會出現在官網畫面上，換照片時送同一項的名稱，預覽才捲得到那一項。
+  it('換照片、調焦點：送同一項的 title／label／name，不送素材 id', () => {
+    const slot = (id: string, x: number | null = null) => ({ media_id: id, focus_x: x, focus_y: x })
+    const spaces = (photo: unknown, alt = '') => ({ spaces: [{ photo: slot('m0'), photo_alt: '', title: '圖書角' }, { photo, photo_alt: alt, title: '遊戲場' }] })
+    expect(lastEdit(spaces(slot('m1')), spaces(slot('m2'), '新說明'))).toEqual({ key: 'spaces', text: '遊戲場' })
+    expect(lastEdit(spaces(slot('m1', 50)), spaces(slot('m1', 20)))).toEqual({ key: 'spaces', text: '遊戲場' })
+    expect(lastEdit(spaces(null), spaces(slot('m2')))).toEqual({ key: 'spaces', text: '遊戲場' })
+    expect(lastEdit(spaces(slot('m1')), spaces(null))).toEqual({ key: 'spaces', text: '遊戲場' })
+    expect(lastEdit({ artworks: [{ photo: null, label: '水墨' }] }, { artworks: [{ photo: slot('m'), label: '水墨' }] })).toEqual({ key: 'artworks', text: '水墨' })
+    expect(lastEdit({ scenes: [{ name: '操場', image: 'a' }] }, { scenes: [{ name: '操場', image: 'b' }] })).toEqual({ key: 'scenes', text: '操場' })
+  })
+
+  // 特色教學有兩件「畫布上的人」：名稱分不出是哪一件，框到前面那一件會以為照片沒換成功。
+  it('清單裡有同名的項目：不送名稱', () => {
+    const works = (second: string, last = 'c') => ({ artworks: [{ photo: { media_id: 'a' }, label: '畫布上的人' }, { photo: { media_id: second }, label: '畫布上的人' }, { photo: { media_id: last }, label: '木頭飛機' }] })
+    expect(lastEdit(works('b'), works('b2'))).toEqual({ key: 'artworks', text: null })
+    expect(lastEdit(works('b'), works('b', 'c2'))).toEqual({ key: 'artworks', text: '木頭飛機' })
+  })
+
+  it('消息內文的圖片沒有自己的名稱：往外找到那一則的標題', () => {
+    const article = (image: string) => ({ articles: [{ id: 'a1', title: '開學典禮', body: [{ type: 'image', image, alt: '', caption: '' }] }] })
+    expect(lastEdit(article('m1'), article('m2'))).toEqual({ key: 'articles', text: '開學典禮' })
+  })
+
+  it('頂層的 care_photo 送 care_title；沒有對應標題的（單張 photo、封面、影片）送 null，由預覽框整塊', () => {
+    const slot = { media_id: 'm1', focus_x: null, focus_y: null }
+    expect(lastEdit({ care_title: '用心照顧', care_photo: null, care_photo_alt: '' }, { care_title: '用心照顧', care_photo: slot, care_photo_alt: '說明' })).toEqual({ key: 'care_photo', text: '用心照顧' })
+    expect(lastEdit({ title: '理念', photo: null }, { title: '理念', photo: slot })).toEqual({ key: 'photo', text: null })
+    expect(lastEdit({ name: '義華校', cover: null }, { name: '義華校', cover: slot })).toEqual({ key: 'cover', text: null })
+    expect(lastEdit({ hero_title: '環境', hero_back_photo: null }, { hero_title: '環境', hero_back_photo: slot })).toEqual({ key: 'hero_back_photo', text: '環境' })
+  })
+
   it('拿掉的欄位也算改', () => {
     expect(lastEdit({ a: '1', b: '2' }, { a: '1' })).toEqual({ key: 'b', text: null })
   })
 
-  it('probeText：第一個至少兩個字的行、壓空白、最多 40 字', () => {
-    expect(probeText('\n  第一行  有空白 \n第二行')).toBe('第一行 有空白')
+  // 2026-12-23：每一行都送（換行留著），官網先用整段找、找不到才退回第一行；只送第一行時，短短的第一行會先對到別段文字。
+  it('probeText：每一行壓空白、空行拿掉，最多 40 字；沒有任何一行滿兩個字就不送', () => {
+    expect(probeText('\n  第一行  有空白 \n\n第二行')).toBe('第一行 有空白\n第二行')
+    expect(probeText('近三十年，\n長出五所校園。')).toBe('近三十年，\n長出五所校園。')
+    expect(probeText('畫\n畫')).toBeNull()
     expect(probeText('字'.repeat(60))).toHaveLength(PROBE_LENGTH)
     expect(probeText('a')).toBeNull()
     expect(probeText('')).toBeNull()

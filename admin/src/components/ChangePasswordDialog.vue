@@ -4,6 +4,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api, ApiError } from '../api/client'
 import { apiErrorMessage, loginLimitedMessage } from '../api/errors'
+import { focusField } from '../composables/focusField'
 import { PASSWORD_MAX_CHARS, passwordHint, passwordOk } from '../composables/passwordRules'
 
 const props = defineProps<{ modelValue: boolean }>()
@@ -11,6 +12,7 @@ const emit = defineEmits<{ (e: 'update:modelValue', value: boolean): void }>()
 const visible = computed({ get: () => props.modelValue, set: (v: boolean) => emit('update:modelValue', v) })
 
 const form = reactive({ current: '', next: '', confirm: '' })
+const currentInput = ref<{ focus: () => void } | null>(null)
 const saving = ref(false)
 const error = ref<string | null>(null)
 
@@ -52,10 +54,10 @@ async function submit() {
 </script>
 
 <template>
-  <el-dialog v-model="visible" title="更改密碼" width="400px" append-to-body :close-on-click-modal="!saving">
+  <el-dialog v-model="visible" title="更改密碼" width="400px" append-to-body :close-on-click-modal="!saving" @opened="focusField(currentInput)">
     <el-form label-position="top" :disabled="saving" @submit.prevent="submit">
       <el-form-item label="目前的密碼">
-        <el-input v-model="form.current" type="password" show-password autocomplete="current-password" :maxlength="PASSWORD_MAX_CHARS" />
+        <el-input ref="currentInput" v-model="form.current" type="password" show-password autocomplete="current-password" :maxlength="PASSWORD_MAX_CHARS" />
       </el-form-item>
       <el-form-item label="新密碼">
         <el-input v-model="form.next" type="password" show-password autocomplete="new-password" :maxlength="PASSWORD_MAX_CHARS" />

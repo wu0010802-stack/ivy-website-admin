@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { useRouter } from 'vue-router'
+import { admissionsFilled } from '../admissions/family'
 import { api } from '../api/client'
-import { apiErrorCode, apiErrorMessage } from '../api/errors'
-import { notifyError } from '../composables/notify'
-import { confirmAttendance, submitAttendance, type AttendanceKind } from '../composables/visitAttendance'
-import { ARRIVAL_FORM_CANCEL_TEXT, useArrivalAdmissionsForm } from '../composables/useArrivalAdmissionsForm'
+import type { RecruitmentVisit } from '../api/types'
+import type { AttendanceKind } from '../composables/visitAttendance'
+import { ARRIVAL_FORM_CANCEL_TEXT } from '../composables/useArrivalAdmissionsForm'
+import { useAttendanceMarking } from '../composables/useAttendanceMarking'
 import { lazyComponent } from '../composables/lazyComponent'
 import { BOOKING_MODE_LABELS, CAMPUS_LABELS, attentionListPath, campusLabel, campusLabels, contentEditorPath, contentItemLabel, formatTime } from '../api/labels'
 import { usePermissions } from '../composables/usePermissions'
@@ -24,6 +25,8 @@ interface TodayVisit {
   child_name?: string | null
   phone?: string | null
   status?: string
+  // 招生資料填過沒有；沒有招生訪視、招生沒開或看不到招生的人是 null。
+  admissions_filled?: boolean | null
 }
 
 // 本週五校（今天起七天）：已預約幾組、還可約幾組（只有自選場次的校有數字）。
@@ -96,6 +99,7 @@ const reviewsFailed = ref(false)
 const reviewsLoading = ref(false)
 let reviewsRequest = 0
 
+const router = useRouter()
 const authStore = useAuthStore()
 const openRequests = useOpenRequestsStore()
 const { can } = usePermissions()
@@ -282,34 +286,24 @@ const nowLineBefore = computed(() => {
 // 今天的名單直接標記到場（2026-10-05 第九輪）：場次開始後（進行中、已結束）才出現，同案件列表；
 // 先確認一次，寫出家長與場次。標完就離開名單（後端只列還沒標記的），重讀彙總。
 const canHandleVisits = computed(() => can('booking.handle'))
-const attendanceBusy = ref<string | null>(null)
-// 標記已到場後接著打開招生資料表單（2026-10-06，同案件列表）：表單上方寫出已到場，不另跳成功訊息。
-const arrival = useArrivalAdmissionsForm()
-const { open: arrivalOpen, record: arrivalRecord, options: arrivalOptions, lead: arrivalLead } = arrival
-// 表單（連同日期、下拉元件約 55 KB gzip）另切 chunk，總覽一打開不必先下載：到場標記成功後才掛上，
-// 和找招生訪視的請求同時下載。不在送出到場之前掛：剛部署完 chunk 載入失敗會整頁重載，不能打斷到場的請求。
 const RecordDialog = lazyComponent(() => import('../components/admissions/RecordDialog.vue'))
-const arrivalFormMounted = ref(false)
-async function markTodayAttendance(visit: TodayVisit, kind: AttendanceKind) {
-  const row = { status: 'confirmed', parent_name: visit.parent_name, slot: { slot_date: taipeiDay(clockNow.value), start_time: visit.start_time, end_time: visit.end_time } }
-  const withAdmissions = kind === 'complete' && Boolean(authStore.features.admissions)
-  const opensForm = withAdmissions && arrival.opensForm.value
-  if (attendanceBusy.value || !(await confirmAttendance(kind, row, withAdmissions, opensForm))) return
-  attendanceBusy.value = visit.id
-  try {
-    await submitAttendance(visit.id, kind)
-    if (opensForm) {
-      arrivalFormMounted.value = true
-      void arrival.openFor(visit)
-    }
-    else ElMessage.success(kind === 'no_show' ? `已標記 ${visit.parent_name} 未到場` : `已標記 ${visit.parent_name} 已到場${withAdmissions ? '，招生訪視已建立' : ''}`)
-  } catch (err) {
-    notifyError(apiErrorCode(err) === 'INVALID_TRANSITION' ? `${visit.parent_name} 這筆剛被其他人處理過，名單已更新` : apiErrorMessage(err, '操作失敗'))
-  } finally {
-    attendanceBusy.value = null
-    await load({ quiet: true })
-  }
+const { busyId: attendanceBusy, formMounted: arrivalFormMounted, mark, arrival } = useAttendanceMarking({ listName: '名單', onSettled: () => load({ quiet: true }) })
+const { open: arrivalOpen, record: arrivalRecord, options: arrivalOptions, lead: arrivalLead } = arrival
+// 剛標記到場打開的寫「之後再填」；從「填招生資料」打開的維持「取消」（同案件列表）。
+const arrivalCancelText = computed(() => (arrivalLead.value ? ARRIVAL_FORM_CANCEL_TEXT : undefined))
+// 標記到場時按了「之後再填」的，回到總覽要看得出是哪一位（2026-12-22）。
+const showFill = (visit: TodayVisit) => arrival.opensForm.value && visit.status === 'completed' && visit.admissions_filled !== true
+async function fillAdmissions(visit: TodayVisit) {
+  arrivalFormMounted.value = true
+  // 還沒有招生訪視（招生入學開著之前到場的）：打開案件，頁首就能建立。
+  if ((await arrival.openFor(visit, { justArrived: false })) === 'missing') void router.push(`/visit-requests/${visit.id}`)
 }
+function onAdmissionsSaved(saved: RecruitmentVisit) {
+  const visit = todayList.value.find((item) => item.id === saved.visit_request_id)
+  if (visit) visit.admissions_filled = admissionsFilled(saved)
+}
+const markTodayAttendance = (visit: TodayVisit, kind: AttendanceKind) =>
+  mark({ ...visit, status: 'confirmed', slot: { slot_date: taipeiDay(clockNow.value), start_time: visit.start_time, end_time: visit.end_time } }, kind)
 
 // 草稿、排程這類清單只要知道哪一天幾點，不寫年份：「09/28 21:45」。
 function shortDateTime(value: string | null | undefined): string {
@@ -370,10 +364,10 @@ const failedJobs = computed(() => openableContent(summary.value?.failed_publish_
 const visibleReviews = computed(() => openableContent(reviews.value))
 
 // 常用：一列文字連結（2026-10-06 行程板），只列點得進去的。櫃台常接電話或現場預約，
-// 補登從案件列表的「補登案件」進去；參觀場次一頁同時是場次設定與接待月曆，只放一個入口。
+// 補登直接打開案件列表的對話框（new=1），關掉後停在「接下來」；參觀場次一頁同時是場次設定與接待月曆，只放一個入口。
 const shortcuts = computed(() =>
   [
-    ...(can('booking.handle') ? [{ to: '/visit-requests', title: '補登案件' }] : []),
+    ...(can('booking.handle') ? [{ to: '/visit-requests?group=upcoming&new=1', title: '補登案件' }] : []),
     { to: '/visit-calendar', title: canManageBooking.value ? '設定參觀場次' : '查看參觀場次' },
     { to: '/content/home-hero', title: '更新首頁文字' },
     { to: '/content/campus-profile', title: '修改各校資料' },
@@ -482,6 +476,7 @@ const hasTodo = computed(() => visitTodo.value || contentTodo.value || systemTod
                     <el-button size="small" type="primary" plain :loading="attendanceBusy === visit.id" :disabled="Boolean(attendanceBusy)" :aria-label="`標記 ${visit.parent_name} 已到場`" @click="markTodayAttendance(visit, 'complete')">到了</el-button>
                     <el-button size="small" :disabled="Boolean(attendanceBusy)" :aria-label="`標記 ${visit.parent_name} 未到場`" @click="markTodayAttendance(visit, 'no_show')">沒來</el-button>
                   </span>
+                  <el-button v-else-if="showFill(visit)" class="today__fill" size="small" link type="primary" :aria-label="`填招生資料：${visit.parent_name}`" @click="fillAdmissions(visit)">填招生資料</el-button>
                 </li>
               </template>
             </template>
@@ -492,7 +487,7 @@ const hasTodo = computed(() => visitTodo.value || contentTodo.value || systemTod
       </div>
 
       <!-- 要處理在本週五校前面（2026-11-26）：要動手的事先看，本週五校是參考用的小表。 -->
-      <aside class="dash__rail">
+      <aside class="dash__rail" aria-label="要處理與本週名額">
         <section class="dash__tasks" aria-labelledby="tasks-title">
           <div class="panel__head"><h2 id="tasks-title">要處理</h2></div>
           <!-- 背景重讀（切回分頁也會發生）只把待辦區標成忙碌，不讓整頁暫時不唸。 -->
@@ -616,7 +611,7 @@ const hasTodo = computed(() => visitTodo.value || contentTodo.value || systemTod
         </section>
 
         <section v-if="weekCampuses.length" class="panel dash__week" aria-labelledby="week-title">
-          <div class="panel__head"><h2 id="week-title">本週五校</h2><span class="hint">今天起 7 天</span></div>
+          <div class="panel__head"><h2 id="week-title">{{ weekCampuses.length === Object.keys(CAMPUS_LABELS).length ? '本週五校' : '本週名額' }}</h2><span class="hint">今天起 7 天</span></div>
           <table>
             <thead><tr><th scope="col">校區</th><th scope="col">已預約</th><th scope="col">還可約</th><th scope="col"><span class="visually-hidden">前往</span></th></tr></thead>
             <tbody>
@@ -626,7 +621,7 @@ const hasTodo = computed(() => visitTodo.value || contentTodo.value || systemTod
                 <!-- 自選場次但這 7 天已經沒有名額（2026-11-26）：0 用警示色，不必逐列比數字才看得出來。 -->
                 <td :class="{ num: row.open !== null, 'is-short': row.mode === 'slots' && row.open === 0 }">{{ row.open !== null ? row.open : weekModeText(row) }}</td>
                 <td>
-                  <router-link v-if="row.mode === 'slots'" :to="`/visit-calendar?campus=${row.campus_key}`">場次</router-link>
+                  <router-link v-if="row.mode === 'slots'" :to="`/visit-calendar?campus=${row.campus_key}`" :aria-label="`場次：${campusLabel(row.campus_key)}`">場次</router-link>
                   <router-link v-else-if="canOpen('/booking')" to="/booking">{{ weekBookingLinkText(row) }}</router-link>
                 </td>
               </tr>
@@ -644,14 +639,15 @@ const hasTodo = computed(() => visitTodo.value || contentTodo.value || systemTod
     </div>
     <!-- 第一次標記到場後一直掛著：RecordDialog 在打開的那一刻（open 變 true，或掛上時已是 true）才把 record 帶進表單。 -->
     <RecordDialog
-      v-if="canHandleVisits && arrivalFormMounted"
+      v-if="arrivalFormMounted"
       v-model="arrivalOpen"
       mode="edit"
       :campus-key="arrivalRecord?.campus_key ?? ''"
       :record="arrivalRecord"
       :options="arrivalOptions"
       :lead="arrivalLead"
-      :cancel-text="ARRIVAL_FORM_CANCEL_TEXT"
+      :cancel-text="arrivalCancelText"
+      @saved="onAdmissionsSaved"
     />
   </div>
 </template>
@@ -771,7 +767,10 @@ a.task:hover { text-decoration: none; background: var(--surface-2); }
   .dash__intro { flex-direction: column; gap: 14px; }
   .dash__primary { width: 100%; }
   .dash__title { font-size: var(--text-2xl); }
-  .today__row { grid-template-columns: 72px minmax(0, 1fr); gap: 4px 12px; padding: 14px 16px; }
+  /* 整列空白處都等同點家長名字（同案件列表）：名字只有一行字高，緊接著就是電話，手指偏一點就會撥出去。 */
+  .today__row { position: relative; grid-template-columns: 72px minmax(0, 1fr); gap: 4px 12px; padding: 14px 16px; }
+  .today__name::after { position: absolute; inset: 0; content: ''; }
+  .today__meta a, .today__attendance, .today__fill.el-button { position: relative; z-index: 1; }
   /* 電話是 44px 高的點擊範圍，校區要和它置中對齊：原本校區貼上緣、電話在中間，看起來像錯開的兩行。 */
   .today__meta { align-items: center; margin-top: 0; }
   .today__meta a { display: inline-flex; align-items: center; min-height: 44px; }
@@ -781,6 +780,7 @@ a.task:hover { text-decoration: none; background: var(--surface-2); }
   .today__attendance { grid-column: 1 / -1; }
   .today__attendance .el-button { flex: 1 1 0; min-height: 44px; }
   .today__row:has(.today__meta a) .today__attendance { margin-bottom: 10px; }
+  .today__fill.el-button { grid-column: 2; justify-self: start; min-height: 44px; }
   .task { padding: 12px 14px; }
   .task-group__label { padding-inline: 14px; }
   /* inline-flex 會吃掉文字和箭頭之間的空白，用 gap 補回來（桌機是行內文字，空白還在）。 */
@@ -790,6 +790,9 @@ a.task:hover { text-decoration: none; background: var(--surface-2); }
   .task__rows li > span { margin-top: -10px; }
   .task__more.el-button { min-height: 44px; margin-top: 0; }
   .dash__links a { display: inline-flex; align-items: center; min-height: 44px; }
+  /* 「場次」連結的點擊範圍是整格、44px 高。 */
+  .dash__week tbody th, .dash__week td { position: relative; padding-block: 13px; }
+  .dash__week td a::before { position: absolute; inset: 0; content: ''; }
   /* 手機：更新時間自成一行，不要行首的分隔點。 */
   .dash__updated { flex-basis: 100%; }
   .dash__updated::before { display: none; }

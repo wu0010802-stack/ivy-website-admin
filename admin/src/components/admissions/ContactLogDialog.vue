@@ -186,13 +186,15 @@ async function submit() {
 <template>
   <el-dialog
     v-model="open"
-    class="contact-log-dialog"
+    class="contact-log-dialog dialog-fit"
     title="記錄聯絡"
+    top="5vh"
     width="min(580px, calc(100vw - 32px))"
     :fullscreen="narrow"
     append-to-body
     :close-on-click-modal="false"
     :before-close="beforeClose"
+    destroy-on-close
   >
     <div class="contact-log__who">
       <span class="contact-log__child">幼生：{{ target?.child_name }}<template v-if="target?.grade">（{{ target.grade }}）</template></span>
@@ -341,7 +343,8 @@ async function submit() {
   column-gap: 16px;
 }
 
-.contact-log__when {
+/* Element Plus 的日期欄自己有寬度，選擇器要比它具體才有作用。 */
+.contact-log__when.el-date-editor {
   width: 200px;
 }
 
@@ -354,7 +357,7 @@ async function submit() {
 }
 
 @media (max-width: 720px) {
-  .contact-log__when {
+  .contact-log__when.el-date-editor {
     width: 100%;
   }
 

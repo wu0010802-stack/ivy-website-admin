@@ -202,7 +202,7 @@ Mock-up：`~/Desktop/ivy-website-admin/design/visit-family-page-mockup-20261005/
 ### 6.2 返回
 
 - 預約明細判斷來源的方式同今天的 `cameFromVisitList()`（`VisitDetailView.vue:804-813`，讀 `history.state.back`）。上一頁路徑是 `/admissions` 時，返回鍵文字改成「招生入學」，按下去 `router.back()`。招生的分頁、學年、學期、子分頁都存在網址，回去會停在原處。
-- 其他來源維持今天的行為（從案件列表來用 `router.back()`，其他情況開 `/visit-requests`）。
+- 其他來源維持今天的行為（從案件列表來用 `router.back()`，其他情況開 `/visit-requests`）。（2026-12-23 起從營運總覽、參觀場次、站內通知來也用 `router.back()`，按鈕寫那一頁的名字。）
 - 「下一筆」維持只在從案件列表進來（帶 `list`）時出現。
 - 招生頁沒有 keep-alive，返回會重新掛載、重新讀看板，剛換的階段會反映出來。
 - 側欄高亮與麵包屑維持「參觀案件」（`AdminLayout.vue:45`）。

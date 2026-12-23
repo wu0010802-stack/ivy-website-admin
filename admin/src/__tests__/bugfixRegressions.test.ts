@@ -386,7 +386,7 @@ describe('2026-10-06 後台 bug 稽核：預約與總覽（第 1–8 條）', ()
         if (path.includes('campus_key=yihua')) return slow.promise as never
         return [slotOf('m1', 'minghua', '14:00')] as never
       })
-      const wrapper = mount(ManualVisitDialog, { props: { campusKeys: ['yihua', 'minghua'], modelValue: false }, global: { plugins: [ElementPlus] }, attachTo: document.body })
+      const wrapper = mount(ManualVisitDialog, { props: { campusKeys: ['yihua', 'minghua'], defaultCampus: 'yihua', modelValue: false }, global: { plugins: [ElementPlus] }, attachTo: document.body })
       wrappers.push(wrapper)
       await wrapper.setProps({ modelValue: true })
       await flushPromises()
@@ -394,7 +394,7 @@ describe('2026-10-06 後台 bug 稽核：預約與總覽（第 1–8 條）', ()
       await flushPromises()
       slow.resolve([slotOf('y1', 'yihua', '09:00')])
       await flushPromises()
-      const select = wrapper.findAllComponents({ name: 'ElSelect' }).find((s) => s.props('placeholder') === '選擇場次')!
+      const select = wrapper.findAllComponents({ name: 'ElSelect' }).find((s) => s.props('placeholder')?.startsWith('選擇場次'))!
       expect(select.findAllComponents({ name: 'ElOption' }).map((option) => option.props('value'))).toEqual(['m1'])
     })
   })
@@ -461,6 +461,26 @@ describe('2026-10-06 後台 bug 稽核：預約與總覽（第 1–8 條）', ()
       fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ detail: '這個場次已經有人改過' }), { status: 409 }) as never)
       const backendError = await api.get('/admin/slots').catch((err: unknown) => err)
       expect(apiErrorMessage(backendError, '讀取失敗')).toBe('這個場次已經有人改過')
+    })
+
+    // 部署或重啟時官網代理自己回的錯誤（2026-12-22）：本文也是 JSON，原本直接跳出英文「Bad Gateway」「fetch failed」。
+    it('官網代理連不到後端的 JSON 錯誤也用各頁自己的說法，送出與上傳都一樣', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      const respond = (status: number, body: object) => fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify(body), { status }) as never)
+      const proxied = { statusCode: 502, statusMessage: 'Bad Gateway', message: 'fetch failed' }
+
+      respond(502, proxied)
+      const posted = await api.post('/admin/visit-requests', {}).catch((err: unknown) => err)
+      expect(apiErrorMessage(posted, '送出失敗')).toBe('送出失敗')
+      respond(502, proxied)
+      const uploaded = await api.upload('/admin/media', new FormData()).catch((err: unknown) => err)
+      expect(apiErrorMessage(uploaded, '上傳失敗')).toBe('上傳失敗')
+      // 有些頁面直接讀 detail.message，那裡也不能留英文。
+      expect((uploaded as ApiError).detail).toEqual({})
+
+      respond(500, { detail: { code: 'INTERNAL_ERROR', message: '系統錯誤', request_id: 'abcdef0123456789' } })
+      const backend = await api.get('/admin/slots').catch((err: unknown) => err)
+      expect(apiErrorMessage(backend, '讀取失敗')).toBe('系統錯誤（錯誤編號 abcdef01）')
     })
   })
 

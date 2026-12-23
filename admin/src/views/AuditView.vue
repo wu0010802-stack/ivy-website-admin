@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter, type LocationQuery } from 'vue-router'
 import { api } from '../api/client'
 import { auditActionLabel, auditTargetLabel, campusLabel, contentEditorPath, formatDateTime, staffEmail, staffLabel } from '../api/labels'
 import { auditMetadataDetails, auditSearchTerms, type AuditDetails } from '../api/auditLabels'
 import { apiErrorMessage } from '../api/errors'
-import { searchHeaders } from '../api/searchHeader'
+import { historySearch, LIST_SEARCH_STATE, searchHeaders } from '../api/searchHeader'
 import type { AuditActorOut, AuditLogEntryOut } from '../api/types'
 import { taipeiToday } from '../admissions/academic'
 import { useCampusScope } from '../composables/useCampusScope'
@@ -54,6 +55,61 @@ const hasMore = ref(false)
 const loadingMore = ref(false)
 const moreError = ref<string | null>(null)
 const requests = useRequestSequence()
+
+// 條件寫進網址（router.replace，不堆歷史），點「查看案件」再返回或重新整理都還在。搜尋字常是同仁 Email 或 IP，
+// 和參觀案件列表一樣只放這一筆瀏覽歷程的 state；網址只寫 search=1，點側欄的「操作紀錄」才會真的換頁、清掉條件。
+const route = useRoute()
+const router = useRouter()
+const AUDIT_PATH = route.path
+const savedSearch = () => historySearch(router.options.history.state)
+// 不能看全站紀錄的人一定要選一校，預設第一校。
+const defaultCampus = () => (isSuperAdmin.value ? '' : visibleCampusKeys.value[0] ?? '')
+const queryText = (value: unknown): string => (typeof value === 'string' ? value : '')
+
+function applyQuery(query: LocationQuery) {
+  const campus = queryText(query.campus)
+  const from = queryText(query.created_from)
+  const to = queryText(query.created_to)
+  const validPeriod = [from, to].every(day => /^\d{4}-\d{2}-\d{2}$/.test(day)) && from <= to
+  campusFilter.value = visibleCampusKeys.value.includes(campus) ? campus : defaultCampus()
+  actorFilter.value = queryText(query.actor)
+  hideLogins.value = query.logins === 'hide'
+  if (!validPeriod) period.value = null
+  else if (period.value?.join() !== `${from},${to}`) period.value = [from, to]
+  search.value = savedSearch()
+  appliedSearch.value = search.value.trim()
+}
+
+function filterQuery(): Record<string, string> {
+  const query: Record<string, string> = {}
+  if (appliedSearch.value) query.search = '1'
+  if (campusFilter.value !== defaultCampus()) query.campus = campusFilter.value
+  if (actorFilter.value) query.actor = actorFilter.value
+  if (hideLogins.value) query.logins = 'hide'
+  if (period.value) [query.created_from, query.created_to] = period.value
+  return query
+}
+
+function matchesRoute(): boolean {
+  const query = filterQuery()
+  return Object.keys(query).length === Object.keys(route.query).length
+    && Object.entries(query).every(([key, value]) => route.query[key] === value)
+    && savedSearch() === appliedSearch.value
+}
+
+// 自己寫的網址還在路上時，不把它讀回畫面：慢一步的舊網址會蓋掉剛改的條件。
+let writing = 0
+function syncUrl() {
+  if (route.path !== AUDIT_PATH || matchesRoute()) return
+  writing += 1
+  // force：只換了搜尋字時網址一樣，不加的話 router 當成重複導覽、不更新 state。
+  void router
+    .replace({ query: filterQuery(), state: { [LIST_SEARCH_STATE]: appliedSearch.value }, force: true })
+    .catch(() => {})
+    .finally(() => { writing -= 1 })
+}
+// 要在下面的監聽器登記之前還原，第一次讀清單就帶著全部條件，不會先讀一次預設的。
+applyQuery(route.query)
 
 // 預約設定、開放規則這類有修改前後值的紀錄直接列出改了什麼；授權變更講清楚
 // 是授予還是收回哪一項；識別碼不顯示，還沒有中文寫法的新欄位收進「其他細節」
@@ -229,12 +285,16 @@ async function loadActors() {
     if (actorRequests.isCurrent(request)) actorOptions.value = []
   }
 }
-const accountOptions = computed(() =>
-  actorOptions.value
+const accountOptions = computed(() => {
+  const options = actorOptions.value
     .filter((row): row is AuditActorOut & { actor_user_id: string } => Boolean(row.actor_user_id))
-    .map(row => ({ value: row.actor_user_id, label: staffLabel(row), email: row.email ?? '' })),
-)
-const hasSystemActor = computed(() => actorOptions.value.some(row => !row.actor_user_id))
+    .map(row => ({ value: row.actor_user_id, label: staffLabel(row), email: row.email ?? '' }))
+  // 從網址還原的人，名單還沒讀到前下拉會直接印出帳號代碼。
+  const picked = actorFilter.value
+  if (picked && picked !== 'system' && !options.some(option => option.value === picked)) options.push({ value: picked, label: '正在讀取…', email: '' })
+  return options
+})
+const hasSystemActor = computed(() => actorFilter.value === 'system' || actorOptions.value.some(row => !row.actor_user_id))
 
 const applySearch = useDebouncedFn((value: string) => { appliedSearch.value = value.trim() }, AUDIT_SEARCH_DEBOUNCE_MS)
 watch(search, value => applySearch(value))
@@ -245,15 +305,19 @@ watch(campusFilter, () => {
 watch(actorOptions, options => {
   if (actorFilter.value && actorFilter.value !== 'system' && !options.some(row => row.actor_user_id === actorFilter.value)) actorFilter.value = ''
 })
-watch([campusFilter, hideLogins, period, actorFilter, appliedSearch], load)
+watch([campusFilter, hideLogins, period, actorFilter, appliedSearch], () => {
+  syncUrl()
+  void load()
+})
+watch(() => route.query, query => {
+  if (route.path !== AUDIT_PATH || writing || matchesRoute()) return
+  applyQuery(query)
+})
 
 onMounted(() => {
-  if (!isSuperAdmin.value && visibleCampusKeys.value.length > 0) {
-    campusFilter.value = visibleCampusKeys.value[0]!
-  } else {
-    void loadActors()
-    load()
-  }
+  syncUrl()
+  void loadActors()
+  void load()
 })
 </script>
 
@@ -288,6 +352,7 @@ onMounted(() => {
     <div v-else-if="loading" class="panel list-skeleton"><el-skeleton animated :rows="5" /></div>
     <div v-else-if="!visibleEntries.length" class="panel">
       <el-empty :description="appliedSearch || actorFilter ? '找不到符合條件的紀錄' : '還沒有操作紀錄'">
+        <p v-if="appliedSearch" class="hint audit-empty__hint">這裡不記家長姓名；要看某位家長是誰處理的，請到<router-link to="/visit-requests">參觀案件</router-link>打開那一筆，看「最後處理」。</p>
         <el-button v-if="appliedSearch" @click="search = ''">清除搜尋</el-button>
         <el-button v-if="actorFilter" @click="actorFilter = ''">看全部操作者</el-button>
       </el-empty>
@@ -361,6 +426,11 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.audit-empty__hint {
+  max-width: 44ch;
+  margin: 0 auto 16px;
+}
+
 .audit-day + .audit-day {
   margin-top: 20px;
 }

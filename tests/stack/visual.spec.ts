@@ -82,7 +82,8 @@ test.describe('後台畫面基準', () => {
   test('使用者', async ({ page }) => {
     await gotoAdmin(page, '/users', '使用者')
     await settle(page)
-    await expect(page).toHaveScreenshot('users.png', { mask: dynamicParts(page) })
+    // 「最後登入」是當天的日期，不是 <time>，另外遮。
+    await expect(page).toHaveScreenshot('users.png', { mask: [...dynamicParts(page), page.locator('[data-test="last-login"]')] })
   })
 })
 

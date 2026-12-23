@@ -24,7 +24,7 @@ from app.auth.permissions import (
     has_capability,
     require_scope,
 )
-from app.booking import remembered_stats
+from app.booking import admissions_filled, remembered_stats
 from app.campuses.models import CAMPUS_KEYS, Campus
 from app.common import ratelimit
 from app.common.search_header import SEARCH_HEADER, SEARCH_HEADER_DESCRIPTION, search_term_list
@@ -723,6 +723,9 @@ async def get_dashboard(
         campus_keys,
         include_shared_content=can_edit_shared_content(current_user),
         include_shared_reviews=can_publish_shared_content(current_user),
+        include_admissions=admissions_filled.visible(
+            current_user, admissions_enabled=request.app.state.settings.admissions_enabled
+        ),
     )
     if not has_capability(current_user, "booking.read"):
         # 今日名單帶家長姓名；沒有案件讀取權的角色只看數字。

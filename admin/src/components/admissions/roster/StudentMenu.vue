@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { RosterClass, RosterStudent } from '../../../api/roster'
-import { rocDate } from '../../../admissions/roster'
+import { noticeText, rocDate } from '../../../admissions/roster'
 
 // 點姓名開的選單（2026-11-15，規格 §8.1）：資訊、已入園、編輯資料、移到其他班級（給不方便拖拉的裝置）、
 // 離園（在籍）或退預繳（預繳未入園）。位置貼著被點的那顆按鈕，點選單外面或按 Esc 收起。
@@ -73,6 +73,7 @@ function pickClass(event: Event) {
         <span v-if="student.deposit_date">預繳日期：{{ rocDate(student.deposit_date) }}</span>
         <span>生日：{{ student.birthday ? rocDate(student.birthday) : '未填' }}</span>
         <span v-if="underage !== null">不足齡：{{ underage }}<template v-if="student.birthday">（依生日）</template></span>
+        <span v-if="noticeText(student)" class="roster-label roster-menu__notice">{{ noticeText(student) }}</span>
       </div>
       <button v-if="canEnter" type="button" role="menuitem" @click="emit('enter')">已入園</button>
       <button type="button" role="menuitem" @click="emit('edit')">編輯資料</button>
@@ -90,6 +91,7 @@ function pickClass(event: Event) {
   </Teleport>
 </template>
 
+<style src="./rosterLabel.css"></style>
 <style scoped>
 .roster-menu {
   position: fixed;
@@ -118,6 +120,11 @@ function pickClass(event: Event) {
 .roster-menu__info b {
   color: var(--ink);
   font-size: var(--text-md);
+}
+
+.roster-menu__notice {
+  align-self: flex-start;
+  margin: 4px 0 0;
 }
 
 .roster-menu button {

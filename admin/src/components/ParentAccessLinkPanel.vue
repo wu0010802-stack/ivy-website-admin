@@ -185,6 +185,11 @@ async function copy() {
   margin-top: 8px;
 }
 
+/* 間距由 gap 決定：Element Plus 相鄰按鈕的外距會再加 12px，換行後第二行也會縮進去。 */
+.access__actions .el-button + .el-button {
+  margin-left: 0;
+}
+
 @media (max-width: 480px) {
   .access__copy {
     flex-direction: column;

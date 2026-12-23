@@ -43,6 +43,7 @@ function onPicked(asset: MediaAssetOut, previousId: string | null) {
       :focus="props.noFocus ? false : undefined"
       :focus-previews="focusPreviews"
       :disabled="props.disabled"
+      alt-on-page
       @picked="onPicked"
       @cleared="alt = ''"
     />

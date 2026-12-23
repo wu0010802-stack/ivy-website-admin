@@ -3,6 +3,7 @@
 // /admin/visit-requests/{id}/complete、/no-show，不在這裡另包。
 import { api } from './client'
 import { searchHeaders } from './searchHeader'
+import { searchTerm } from './visitListQuery'
 import type {
   AdConversionStatus, AdRoi, AdSpendEntry, AdSpendList, AdSpendPlatform, MetaCampaigns, AdmissionsArea, AdmissionsCompare, AdmissionsJourney, AdmissionsOptions, AdmissionsStaff, AdmissionsStats, AreaBabycare, AreaChanges, AreaChildrenHistory, AreaCompare, AreaEnrolled, AreaKindergartenRecords, AreaKindergartens, AreaOpportunity, AreaPeerFees, AreaPresale, AreaTrends, ContactLog, ContactLogCreate,
   ContactLogResult, EnrolledApplyResult, EnrolledClearResult, EnrolledImportPayload, EnrolledPreview, EnrolledPreviewRequest, EnrollmentHistoryPayload,
@@ -53,7 +54,9 @@ function toQuery(params: Record<string, QueryValue>): string {
 // 搜尋字、家長介紹與來源備註可能是人名或電話：放 X-Ivy-Search header，不進網址（2026-10-22 資安稽核）。
 function splitRecordFilters(params: RecordFilters & { page?: number; page_size?: number }): { query: string; headers: Record<string, string> } {
   const { q, referrer, source, ...rest } = params
-  return { query: toQuery(rest), headers: searchHeaders({ q, referrer, source }) }
+  // 帶國碼的電話換成國內寫法。其他照原字送：也搜地址與備註，門牌「100-1」去掉連字號就找不到；電話的符號由後端去掉再比。
+  const term = q && /^\s*\+?886/.test(q) ? searchTerm(q) : q
+  return { query: toQuery(rest), headers: searchHeaders({ q: term, referrer, source }) }
 }
 
 export function listRecords(params: RecordFilters & { page: number; page_size: number }): Promise<RecruitmentVisit[]> {

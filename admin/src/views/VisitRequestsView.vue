@@ -3,8 +3,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter, type LocationQuery } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ChatLineSquare, Download, Filter, Plus, Search } from '@element-plus/icons-vue'
+import { admissionsFilled } from '../admissions/family'
 import { api } from '../api/client'
-import { apiErrorMessage } from '../api/errors'
 import type { RecruitmentVisit, VisitRequestDetailOut } from '../api/types'
 import { campusLabel, VISIT_SOURCE_LABELS } from '../api/labels'
 import { DEFAULT_TAB, LIST_TABS, LIST_TAB_LABELS, groupsByDay, listApiHeaders, listApiOrder, listApiParams, listStateQuery, parseListQuery, searchTerm, type ListOrder, type ListState, type ListTab } from '../api/visitListQuery'
@@ -14,12 +14,13 @@ import { useNarrowScreen } from '../composables/useNarrowScreen'
 import { usePermissions } from '../composables/usePermissions'
 import { useOpenRequestsStore } from '../stores/openRequests'
 import { useAuthStore } from '../stores/auth'
-import { notifyError, notifyWarning } from '../composables/notify'
+import { notifyWarning } from '../composables/notify'
 import {
-  attendanceChanged, attendanceDue, confirmAttendance, confirmBatchArrival, confirmBatchNoShow, markInOrder, submitAttendance,
+  attendanceDue, confirmBatchArrival, confirmBatchNoShow, markInOrder,
   type AttendanceKind, type BatchFailure, type BatchMarkKind,
 } from '../composables/visitAttendance'
-import { ARRIVAL_FORM_CANCEL_TEXT, useArrivalAdmissionsForm } from '../composables/useArrivalAdmissionsForm'
+import { ARRIVAL_FORM_CANCEL_TEXT } from '../composables/useArrivalAdmissionsForm'
+import { useAttendanceMarking } from '../composables/useAttendanceMarking'
 import { useDebouncedFn } from '../composables/useDebouncedFn'
 import { useServerCsvExport } from '../composables/useServerCsvExport'
 import { csvFilename } from '../utils/csv'
@@ -45,7 +46,8 @@ const canHandle = computed(() => can('booking.handle'))
 const canExport = computed(() => can('booking.export'))
 // 聯絡片語（2026-11-29 從側欄「系統」搬來）：總管理者維護、聯絡紀錄輸入框上方用的那組片語。
 const canManagePhrases = computed(() => can('contact_phrases.manage'))
-const manualOpen = ref(false)
+// 總覽「補登案件」帶 ?new=1 進來，直接打開對話框；參數在第一次讀清單、寫回網址時拿掉。
+const manualOpen = ref(canHandle.value && route.query.new === '1')
 const openRequests = useOpenRequestsStore()
 
 // 只負責一校的帳號（櫃台、單校管理者）：校區欄每列都一樣、校區下拉只有一個
@@ -379,35 +381,24 @@ onBeforeUnmount(() => {
 // ── 列表上直接標記到場（2026-10-05 第九輪）──
 // 參觀當天幾組家長陸續到，不必一筆筆點進明細。時鐘每 30 秒更新，場次一開始按鈕就出現（同明細）。
 const authStore = useAuthStore()
-const attendanceBusy = ref<string | null>(null)
 const showAttendance = (row: VisitRequestDetailOut) => canHandle.value && attendanceDue(row, clockNow.value)
-// 標記已到場後接著打開招生資料表單（2026-10-06）：表單上方寫出已到場，所以不另跳成功訊息。
-const arrival = useArrivalAdmissionsForm()
+const { busyId: attendanceBusy, mark, arrival } = useAttendanceMarking({
+  listName: '列表',
+  onSettled: async (id) => {
+    void openRequests.refresh(true)
+    await load({ quiet: true })
+    reloadPreviewFor([id])
+  },
+})
 const { open: arrivalOpen, record: arrivalRecord, options: arrivalOptions, lead: arrivalLead } = arrival
 // 已到場的列「填招生資料」（2026-10-06 R18）：同一份表單，不是剛標記到場，所以不寫「已標記…已到場」、取消鈕維持「取消」。
 const canFillAdmissions = computed(() => arrival.opensForm.value)
 // 剛標記到場才有說明，取消鈕寫「之後再填」；從「填招生資料」打開的維持「取消」（同明細的 VisitCaseDialogs）。
 const arrivalCancelText = computed(() => (arrivalLead.value ? ARRIVAL_FORM_CANCEL_TEXT : undefined))
 
-async function markAttendance(row: VisitRequestDetailOut, kind: AttendanceKind) {
-  // 招生入學開著時，標記已到場會同時建立招生訪視（後端看部署開關，不看個人權限）。
-  const withAdmissions = kind === 'complete' && Boolean(authStore.features.admissions)
-  const opensForm = withAdmissions && arrival.opensForm.value
-  if (attendanceLocked.value || !(await confirmAttendance(kind, row, withAdmissions, opensForm))) return
-  attendanceBusy.value = row.id
-  try {
-    await submitAttendance(row.id, kind)
-    if (opensForm) void arrival.openFor(row)
-    else ElMessage.success(kind === 'no_show' ? `已標記 ${row.parent_name} 未到場` : `已標記 ${row.parent_name} 已到場${withAdmissions ? '，招生訪視已建立' : ''}`)
-  } catch (err) {
-    // 同事剛處理過同一筆（兩人都開著列表）：後端拒絕轉換，重讀後列表就是現在的狀態。
-    notifyError(attendanceChanged(err) ? `${row.parent_name} 這筆剛被其他人處理過，列表已更新` : apiErrorMessage(err, '操作失敗'))
-  } finally {
-    attendanceBusy.value = null
-    void openRequests.refresh(true)
-    await load({ quiet: true })
-    reloadPreviewFor([row.id])
-  }
+// 批次標記、讀取中也不能按（attendanceLocked），不只是同一時間只標一筆。
+function markAttendance(row: VisitRequestDetailOut, kind: AttendanceKind) {
+  if (!attendanceLocked.value) void mark(row, kind)
 }
 
 // ── 批次標記已到場／沒來（2026-10-05 從招生入學「官網預約」分頁搬來；2026-10-12 加批次沒來）──
@@ -440,7 +431,8 @@ async function markSelected(kind: BatchMarkKind) {
   const rows = [...selected.value]
   const withAdmissions = kind === 'arrived' && Boolean(authStore.features.admissions)
   if (!rows.length || attendanceLocked.value) return
-  if (!(await (kind === 'arrived' ? confirmBatchArrival(rows.length, withAdmissions) : confirmBatchNoShow(rows.length)))) return
+  const names = rows.map(row => row.parent_name)
+  if (!(await (kind === 'arrived' ? confirmBatchArrival(names, withAdmissions) : confirmBatchNoShow(names)))) return
   batchFailures.value = []
   batch.value = { done: 0, total: rows.length, kind }
   const { succeeded, failures } = await markInOrder(rows, kind, (done) => { batch.value = { done, total: rows.length, kind } })
@@ -522,6 +514,11 @@ async function selectNext() {
   if (nextId.value) await select(nextId.value)
 }
 
+// 預覽裡按 Esc：焦點回到清單上選取的那一列。
+function focusSelectedRow() {
+  document.querySelector<HTMLElement>('.visit-row.is-selected a.visit-row__main')?.focus()
+}
+
 // 點列選取後，焦點移進預覽（鍵盤按 Enter 開的，才知道內容出現在哪裡）；「下一筆」留在按鈕上，不搶焦點。
 async function openPreview(id: string) {
   if (!(await select(id))) return
@@ -556,6 +553,12 @@ function openDetail(row: VisitRequestDetailOut) {
 // 所以把案件打開（預覽或明細），頁首就是「已到場，但還沒有招生訪視」＋「建立招生訪視」（同明細，不在列表偷偷建立）。
 async function fillAdmissions(row: VisitRequestDetailOut) {
   if ((await arrival.openFor(row, { justArrived: false })) === 'missing') openDetail(row)
+}
+// 存好的那一列當場收掉「填招生資料」，不必重讀整份列表。
+function onAdmissionsSaved(saved: RecruitmentVisit) {
+  const row = requests.value.find((item) => item.id === saved.visit_request_id)
+  if (row) row.admissions_filled = admissionsFilled(saved)
+  reloadPreviewFor([saved.visit_request_id])
 }
 
 function onManualCreated(created: VisitRequestDetailOut) {
@@ -616,8 +619,8 @@ onMounted(() => {
     </div>
 
     <div class="toolbar requests-filters" :class="{ 'is-open': moreFiltersOpen }">
-      <div class="filter-field filter-field--search"><span>搜尋</span>
-      <el-input v-model="search" placeholder="姓名、電話或 Email" clearable :prefix-icon="Search" aria-label="搜尋家長／孩子姓名、電話或 Email" />
+      <div class="filter-field filter-field--search">
+      <el-input v-model="search" :placeholder="narrow ? '姓名或電話' : '姓名、電話或 Email'" clearable :prefix-icon="Search" aria-label="搜尋家長／孩子姓名、電話或 Email" />
       </div>
       <!-- 多校帳號在桌機常駐校區；手機與單校帳號收進更多篩選（單校時 CampusSelect 自己帶「校區」字樣）。 -->
       <div v-if="multiCampus" class="filter-field filter-field--campus"><span>校區</span>
@@ -628,6 +631,9 @@ onMounted(() => {
       </button>
       <SavedViews scope="visit-requests" :current="viewSnapshot" @apply="applyView" />
       <el-button v-if="hasFilters" text class="clear-filters" @click="clearFilters">清除篩選</el-button>
+      <span class="list-count hint">{{ loading ? '載入中…' : `本頁 ${requests.length} 件` }}</span>
+      <!-- 換頁籤、搜尋、翻頁後，報讀軟體唸出現在看的是哪一組、剩幾件。 -->
+      <span class="visually-hidden" role="status">{{ loading || error ? '' : `${listTitle}，本頁 ${requests.length} 件` }}</span>
       <div id="requests-more-filters" class="requests-filters__more">
         <div v-if="!multiCampus" class="filter-field">
         <CampusSelect v-model="campusFilter" :keys="visibleCampusKeys" />
@@ -671,10 +677,10 @@ onMounted(() => {
       <el-button size="small" @click="load()">重新載入</el-button>
     </el-alert>
 
-    <div class="visit-split" :class="{ 'has-preview': wide && !error }">
+    <div class="visit-split" :class="{ 'has-preview': wide && !error, 'is-previewing': wide && !error && selectedId }">
       <div v-if="!error" class="visit-list" :aria-busy="loading">
-        <!-- 頁首已經是「參觀案件」，這裡寫目前看的是哪個頁籤或子篩選，不重複頁名。 -->
-        <div class="visit-list__head"><h2>{{ listTitle }}</h2><span class="hint">{{ loading ? '載入中…' : `本頁 ${requests.length} 件` }}</span></div>
+        <!-- 只給報讀軟體（2026-12-22）：看的是哪一組，上面的頁籤與已套用的條件已經寫了，不再佔一行把清單往下推。 -->
+        <h2 class="visually-hidden">{{ listTitle }}</h2>
         <div v-if="batchMode && requests.length" class="requests-batch">
           <el-checkbox :model-value="allSelected" :indeterminate="someSelected" :disabled="attendanceLocked || !selectableRows.length" @update:model-value="(on: string | number | boolean) => selectAll(Boolean(on))">全選這一頁</el-checkbox>
           <el-button type="primary" plain :disabled="!selected.length || attendanceLocked" :loading="batch?.kind === 'arrived'" class="requests-batch__button" @click="markSelected('arrived')">
@@ -728,7 +734,13 @@ onMounted(() => {
           </section>
         </template>
         <!-- 翻到最後一頁之後（page > 1）是到底了，不是篩不到：引導回上一頁，不叫人清除篩選。 -->
-        <div v-else class="requests-empty"><strong>{{ emptyText }}</strong><p>{{ emptyHint('家長送出需求後會顯示在這裡，可查看聯絡資訊並安排參觀。') }}</p><el-button v-if="page > 1" @click="page -= 1">回上一頁</el-button><el-button v-else-if="hasFilters" @click="clearFilters">清除篩選</el-button></div>
+        <div v-else class="requests-empty"><strong>{{ emptyText }}</strong><p>{{ emptyHint('家長送出需求後會顯示在這裡，可查看聯絡資訊並安排參觀。') }}</p><el-button v-if="page > 1" @click="page -= 1">回上一頁</el-button>
+          <template v-else>
+            <!-- 搜尋只找目前這個頁籤：上週來過、已取消的不在「接下來」，要能一鍵換到全部再找，才不會以為沒有這一筆又補登一次。 -->
+            <el-button v-if="search.trim() && activeTab !== 'all'" @click="activeTab = 'all'">到「全部」找</el-button>
+            <el-button v-if="hasFilters" @click="clearFilters">清除篩選</el-button>
+          </template>
+        </div>
 
         <div class="pager" v-if="page > 1 || hasNext">
           <el-button size="small" :disabled="page <= 1 || loading" @click="page -= 1">上一頁</el-button>
@@ -745,6 +757,7 @@ onMounted(() => {
           :has-next="Boolean(nextId)"
           @next="selectNext"
           @changed="onPreviewChanged"
+          @leave="focusSelectedRow"
         />
         <aside v-else class="visit-preview-empty panel" aria-label="案件預覽">
           <p class="hint">點一筆就會在這裡看到重點、聯絡紀錄與處理按鈕。</p>
@@ -769,7 +782,7 @@ onMounted(() => {
       :options="arrivalOptions"
       :lead="arrivalLead"
       :cancel-text="arrivalCancelText"
-      @saved="(saved: RecruitmentVisit) => reloadPreviewFor([saved.visit_request_id])"
+      @saved="onAdmissionsSaved"
     />
   </div>
 </template>
@@ -792,6 +805,7 @@ onMounted(() => {
 .filter-chip__x { font-size: var(--text-lg); line-height: 1; }
 .filter-chips__clear { display: none; }
 .requests-batch { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.requests-batch .el-button + .el-button { margin-left: 0; }
 .requests-batch__failures { margin: 12px 0 0; width: auto; }
 .requests-batch__failure-list { margin: 4px 0 0; padding-left: 18px; }
 .order-select { width: 150px; }
@@ -812,23 +826,31 @@ onMounted(() => {
 .visit-list { container: visit-list / inline-size; }
 /* 1280 以上右側預覽（2026-10-06 方向 B）：清單一欄、預覽 400px 黏在視窗右側。 */
 .visit-split.has-preview { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 20px; align-items: start; }
+/* 清單只有兩三筆時也留得出往下捲的空間：面板黏到頁首下面，才有整個視窗高可以看。 */
+.visit-split.is-previewing { min-height: calc(100vh - var(--top-h) - 32px); }
 .visit-preview-empty { position: sticky; top: calc(var(--top-h) + 16px); margin-top: 32px; padding: 24px 20px; }
-.visit-list__head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.visit-list__head h2 { font-size: var(--text-lg); }
+.list-count { align-self: center; margin-left: auto; }
 .visit-day { margin-top: 16px; }
+.visit-list > h2 + .visit-day { margin-top: 0; }
 .visit-day__title { display: flex; align-items: baseline; gap: 10px; margin: 0 0 8px; font-size: var(--text-lg); font-weight: 700; }
 .visit-day--today .visit-day__title { color: var(--admin-accent-hover); }
 .visit-day__count { font-size: var(--text-sm); font-weight: 400; color: var(--ink-3); }
 .visit-rows { list-style: none; margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
 .visit-list__skeleton, .requests-empty { margin-top: 12px; padding: 24px 16px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
 .pager { display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 16px; }
+/* 桌機常駐的校區下拉自己寫著「全部校區」，不另外放標籤；手機收進更多篩選，和其他欄位一樣有標籤。 */
+@media (min-width: 721px) {
+  .filter-field--campus > span:first-child { display: none; }
+}
 @media (max-width: 720px) {
   .filter-field { flex: 1 1 130px; min-width: 0; font-size: var(--text-base); }
   /* 搜尋是手機上最常用的入口，給整行才放得下提示文字 */
   .filter-field--search { flex: 1 1 0; max-width: none; }
-  /* 八個頁籤在 360–390px 排成兩列、各列撐滿，全部一眼看得到。 */
-  .status-tab { flex: 1 1 auto; justify-content: center; min-height: 44px; padding: 0 8px; }
-  .filter-field--campus { display: none; }
+  /* 五個頁籤連件數在 360px 也排成一行（2026-12-22）：內距收小，不讓「全部」自己掉到第二行。 */
+  .status-tabs { gap: 0; padding: 4px 2px; }
+  .status-tab { flex: 1 1 auto; justify-content: center; gap: 4px; min-width: 44px; min-height: 44px; padding: 0 5px; }
+  .status-tab .status-tab__count { min-width: 18px; padding: 0 5px; }
+  .filter-field--campus, .list-count { display: none; }
   .requests-filters.is-open .filter-field--campus { display: grid; order: 2; flex-basis: 100%; }
   .requests-filters__more { order: 3; }
   .filter-chip { min-height: 44px; }

@@ -619,11 +619,14 @@ onMounted(async () => {
       v-model="uploadDialogVisible"
       title="上傳素材"
       width="min(520px, 100%)"
+      class="dialog-fit"
+      top="5vh"
       :close-on-click-modal="false"
       :close-on-press-escape="!queue.running.value"
       :show-close="!queue.running.value"
+      destroy-on-close
     >
-      <el-form label-position="top" @submit.prevent="submitUpload">
+      <el-form label-position="top" class="media-form" @submit.prevent="submitUpload">
         <el-form-item label="檔案">
           <!-- 上傳中拖放與選檔都不收，仍要 prevent，否則瀏覽器會直接打開拖進來的檔案。 -->
           <label
@@ -671,22 +674,25 @@ onMounted(async () => {
       v-model="editDialogVisible"
       :title="editingAsset?.kind === 'video' ? '編輯影片說明' : '編輯素材'"
       width="min(520px, 100%)"
+      class="dialog-fit"
+      top="5vh"
+      destroy-on-close
       :before-close="beforeCloseEdit"
     >
-      <el-form v-if="editingAsset" label-position="top">
+      <el-form v-if="editingAsset" label-position="top" class="media-form">
+        <p v-if="editingAsset.kind === 'video'" class="field-help">
+          {{ formatDuration(editingAsset.duration_seconds) }}<template v-if="editingAsset.width && editingAsset.height">・{{ editingAsset.width }}×{{ editingAsset.height }}</template>・{{ formatFileSize(editingAsset.size_bytes) }}
+        </p>
+        <el-form-item :label="editingAsset.kind === 'image' ? '圖片說明' : '影片說明'">
+          <el-input v-model="editAltText" maxlength="500" :placeholder="editingAsset.kind === 'image' ? '簡短描述照片內容，例如：孩子在戶外沙坑玩耍' : '簡短描述影片內容，例如：孩子在菜園澆水'" />
+          <span class="field-help">給看不見畫面的家長與搜尋引擎用，也是素材庫搜尋的依據。</span>
+        </el-form-item>
         <el-form-item v-if="editingAsset.kind === 'image'" label="預設裁切焦點">
           <FocusPicker v-model="editFocus" :src="mediaFocusUrl(editingAsset)" label="預設裁切焦點" reset-label="清除（置中）" />
           <span class="field-help">
             點照片上最重要的位置（也可以用方向鍵）。首屏、關於、孩子的一天、分校封面與消息封面把照片裁成不同比例時，
             沒有另外設定焦點的版位以這一點為中心；各版位可以在內容頁自己調整，不受這裡影響。校園探索的場景照片在官網照原比例整張顯示、不裁切，不套用。
           </span>
-        </el-form-item>
-        <p v-else class="field-help">
-          {{ formatDuration(editingAsset.duration_seconds) }}<template v-if="editingAsset.width && editingAsset.height">・{{ editingAsset.width }}×{{ editingAsset.height }}</template>・{{ formatFileSize(editingAsset.size_bytes) }}
-        </p>
-        <el-form-item :label="editingAsset.kind === 'image' ? '圖片說明' : '影片說明'">
-          <el-input v-model="editAltText" maxlength="500" :placeholder="editingAsset.kind === 'image' ? '簡短描述照片內容，例如：孩子在戶外沙坑玩耍' : '簡短描述影片內容，例如：孩子在菜園澆水'" />
-          <span class="field-help">給看不見畫面的家長與搜尋引擎用，也是素材庫搜尋的依據。</span>
         </el-form-item>
         <el-form-item label="內部備註（不會顯示在官網）">
           <el-input v-model="editCaption" maxlength="500" placeholder="方便搜尋，例如：2025 畢業典禮大合照" />
@@ -718,6 +724,8 @@ onMounted(async () => {
 
 <style scoped>
 .media-tabs { margin-bottom: 12px; }
+/* 對話框的內容自己捲，兩側留一點，焦點圖與選檔框的焦點外框才不會被裁掉。 */
+.media-form { padding-inline: 4px; }
 /* 類型分段鈕和旁邊的輸入框一樣高，標籤才會對齊。 */
 .media-kind :deep(.el-radio-button__inner) { display: inline-flex; align-items: center; min-height: var(--control-h); }
 .media__tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
@@ -762,6 +770,9 @@ onMounted(async () => {
 
 .media__thumb {
   position: relative;
+  /* 直式照片照 4:3 裁切，不把整排卡片撐高。 */
+  min-height: 0;
+  overflow: hidden;
   aspect-ratio: 4 / 3;
   background: var(--surface-3);
 }

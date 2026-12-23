@@ -37,7 +37,7 @@ async function openDialog(metaLead?: MetaLeadOut | null) {
   vi.spyOn(api, 'get').mockResolvedValue([slot] as never)
   const wrapper = mount(ManualVisitDialog, {
     props: { campusKeys: ['yihua', 'minghua'], modelValue: false, metaLead },
-    global: { plugins: [ElementPlus] },
+    global: { plugins: [ElementPlus], stubs: { RouterLink: true } },
     attachTo: document.body,
   })
   wrappers.push(wrapper)
@@ -49,7 +49,7 @@ async function openDialog(metaLead?: MetaLeadOut | null) {
 const input = (selector: string) => document.body.querySelector<HTMLInputElement>(selector)!
 const submitButton = () => [...document.body.querySelectorAll('button')].find((b) => b.textContent?.trim() === '補登案件')!
 async function pickSlot(wrapper: VueWrapper) {
-  wrapper.findAllComponents({ name: 'ElSelect' }).find((s) => s.props('placeholder') === '選擇場次')!.vm.$emit('update:modelValue', 'slot-f')
+  wrapper.findAllComponents({ name: 'ElSelect' }).find((s) => s.props('placeholder')?.startsWith('選擇場次'))!.vm.$emit('update:modelValue', 'slot-f')
   await flushPromises()
 }
 
@@ -112,12 +112,16 @@ describe('補登對話框：帶入廣告名單', () => {
     expect(document.body.textContent).toContain('這筆廣告名單已經轉成案件了，請重新整理')
   })
 
-  it('沒傳名單：標題、欄位全空、送出不帶 meta_lead_id、校區照原本的清單', async () => {
+  it('沒傳名單：標題、欄位全空（負責兩校以上時校區也要自己選）、送出不帶 meta_lead_id、校區照原本的清單', async () => {
     const post = vi.spyOn(api, 'post').mockResolvedValue({ id: 'v1', status: 'confirmed', slot } as never)
     const wrapper = await openDialog()
     expect(document.body.textContent).toContain('補登參觀案件')
     expect(input('input[placeholder="例如：王媽媽"]').value).toBe('')
-    expect(wrapper.findComponent({ name: 'CampusSelect' }).props('keys')).toEqual(['yihua', 'minghua'])
+    const campusSelect = wrapper.findComponent({ name: 'CampusSelect' })
+    expect(campusSelect.props('keys')).toEqual(['yihua', 'minghua'])
+    expect(campusSelect.props('modelValue')).toBe('')
+    campusSelect.vm.$emit('update:modelValue', 'yihua')
+    await flushPromises()
     input('input[placeholder="例如：王媽媽"]').value = '李先生'
     input('input[placeholder="例如：王媽媽"]').dispatchEvent(new Event('input'))
     input('input[placeholder="0912345678"]').value = '0922333444'
@@ -125,6 +129,7 @@ describe('補登對話框：帶入廣告名單', () => {
     await pickSlot(wrapper)
     submitButton().click()
     await flushPromises()
+    expect(post.mock.calls[0]![1]).toMatchObject({ campus_key: 'yihua', parent_name: '李先生' })
     expect(post.mock.calls[0]![1]).not.toHaveProperty('meta_lead_id')
   })
 })

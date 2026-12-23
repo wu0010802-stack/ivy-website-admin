@@ -710,6 +710,17 @@
             "title": "Access Link Reset",
             "type": "boolean"
           },
+          "admissions_filled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Admissions Filled"
+          },
           "admissions_skipped_fields": {
             "items": {
               "type": "string"
@@ -864,6 +875,10 @@
               }
             ],
             "title": "Created By"
+          },
+          "day_closed": {
+            "title": "Day Closed",
+            "type": "boolean"
           },
           "details_version": {
             "title": "Details Version",
@@ -1211,6 +1226,7 @@
           "parent_change_deadline_hours",
           "details_version",
           "anonymized",
+          "day_closed",
           "changed_fields",
           "admissions_synced_fields",
           "admissions_skipped_fields",
@@ -19378,6 +19394,21 @@
             "title": "Created At",
             "type": "string"
           },
+          "done_by": {
+            "anyOf": [
+              {
+                "enum": [
+                  "parent",
+                  "staff"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Done By"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -27951,6 +27982,17 @@
       },
       "VisitRequestDetailOut": {
         "properties": {
+          "admissions_filled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Admissions Filled"
+          },
           "age": {
             "anyOf": [
               {
@@ -28442,6 +28484,17 @@
               }
             ]
           },
+          "admissions_filled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Admissions Filled"
+          },
           "age": {
             "anyOf": [
               {
@@ -28575,6 +28628,10 @@
               }
             ],
             "title": "Created By"
+          },
+          "day_closed": {
+            "title": "Day Closed",
+            "type": "boolean"
           },
           "details_version": {
             "title": "Details Version",
@@ -28918,6 +28975,7 @@
           "parent_change_deadline_hours",
           "details_version",
           "anonymized",
+          "day_closed",
           "display_status"
         ],
         "title": "VisitRequestFullOut",
@@ -29384,6 +29442,14 @@
             "title": "Kept Booked",
             "type": "integer"
           },
+          "kept_booked_dates": {
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "title": "Kept Booked Dates",
+            "type": "array"
+          },
           "removed": {
             "title": "Removed",
             "type": "integer"
@@ -29398,7 +29464,8 @@
           "closed",
           "reopened",
           "capacity_updated",
-          "kept_booked"
+          "kept_booked",
+          "kept_booked_dates"
         ],
         "title": "VisitScheduleSlotSyncOut",
         "type": "object"

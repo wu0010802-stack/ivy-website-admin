@@ -117,6 +117,51 @@ describe('EditorSectionNav 打點', () => {
   })
 })
 
+// 2026-12-22：隱私權政策 13 條，矮筆電上最後兩條被黏底動作列蓋住點不到。
+describe('EditorSectionNav 目錄自己會捲', () => {
+  it('桌機限高（扣掉頂欄與動作列）、自己捲；焦點框往內縮，不被裁掉', () => {
+    const desktop = desktopBlock(read('../components/EditorSectionNav.vue'))
+    expect(desktop).toMatch(/\.section-nav \{[^}]*max-height: calc\(100svh - 88px - var\(--editor-actions-h[^)]*\)\);[^}]*overflow-y: auto;/)
+    expect(desktop).toMatch(/\.section-nav a:focus-visible \{[^}]*outline-offset: -2px;/)
+  })
+
+  // 目錄高 200，每一項 36、一共 10 項：量得到的位置跟著 scrollTop 走。
+  async function mountScrollable() {
+    const sections = Array.from({ length: 10 }, (_, i) => ({ id: `s${i}`, label: `第 ${i + 1} 條` }))
+    const host = document.createElement('div')
+    host.innerHTML = sections.map((s) => `<h3 id="${s.id}"></h3>`).join('')
+    document.body.append(host)
+    const wrapper = mount(EditorSectionNav, { props: { sections }, attachTo: document.body })
+    wrappers.push(wrapper)
+    const nav = wrapper.get('nav').element as HTMLElement
+    Object.defineProperty(nav, 'clientHeight', { value: 200 })
+    Object.defineProperty(nav, 'scrollHeight', { value: 384 })
+    const rect = (top: number, height: number) => ({ top, bottom: top + height, height, left: 0, right: 152, width: 152, x: 0, y: top, toJSON: () => ({}) }) as DOMRect
+    nav.getBoundingClientRect = () => rect(88, 200)
+    wrapper.findAll('a').forEach((link, i) => { link.element.getBoundingClientRect = () => rect(88 + 24 + i * 36 - nav.scrollTop, 36) })
+    return { wrapper, nav }
+  }
+
+  it('目前那一項在可視範圍外：只改目錄自己的 scrollTop；看得到就不動；回第一項時回到最上面', async () => {
+    const intoView = vi.fn()
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    const { wrapper, nav } = await mountScrollable()
+    wrapper.findAll('a').forEach((link) => { link.element.scrollIntoView = intoView })
+    const links = wrapper.findAll('a')
+    await links[2]!.trigger('click')
+    expect(nav.scrollTop).toBe(0)
+    await links[8]!.trigger('click')
+    const item = links[8]!.element.getBoundingClientRect()
+    expect(nav.scrollTop).toBeGreaterThan(0)
+    expect(item.top).toBeGreaterThanOrEqual(88)
+    expect(item.bottom).toBeLessThanOrEqual(288)
+    await links[0]!.trigger('click')
+    expect(nav.scrollTop).toBe(0)
+    expect(intoView).not.toHaveBeenCalled()
+    expect(window.scrollTo).not.toHaveBeenCalled()
+  })
+})
+
 describe('ContentEditor 把打點傳給目錄、目錄在左', () => {
   it('和官網不同的段落打點', async () => {
     const pinia = createPinia()

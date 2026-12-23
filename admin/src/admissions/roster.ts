@@ -27,6 +27,12 @@ export function rocDate(iso: string): string {
   return `${Number(iso.slice(0, 4)) - 1911}.${iso.slice(5, 7)}.${iso.slice(8, 10)}`
 }
 
+/** 招生看板已經改過、編班這邊還沒跟著處理的提醒；沒有就空字串。編班表、還沒編班、預繳名單、姓名選單都用這一份。 */
+export function noticeText(student: RosterStudent): string {
+  if (student.board_notice === 'deposit_removed') return '看板已退預繳'
+  return student.board_notice === 'enrolled' ? '看板已註冊' : ''
+}
+
 /**
  * 備註欄：text 是預繳未入園的預定入園日（沒有就備註，都沒有「未定」）或開學後才入園的入園日；
  * labels 是小標記，依序不足齡／缺生日、特教、原民、不讀／重讀、缺入學學期、看板提醒。
@@ -48,8 +54,8 @@ export function sideParts(student: RosterStudent, grade: string, today: string, 
   if (student.next_year === 'leave' && grade !== '大班') labels.push('不讀')
   if (student.next_year === 'repeat' && grade === '大班') labels.push('重讀')
   if (student.status === 'pending' && (student.target_school_year === null || student.target_semester === null)) labels.push('缺入學學期')
-  if (student.board_notice === 'deposit_removed') labels.push('看板已退預繳')
-  else if (student.board_notice === 'enrolled') labels.push('看板已註冊')
+  const notice = noticeText(student)
+  if (notice) labels.push(notice)
   return { text, labels }
 }
 

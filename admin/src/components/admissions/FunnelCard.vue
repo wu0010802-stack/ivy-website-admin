@@ -84,7 +84,9 @@ function onDragStart(event: DragEvent) {
     </div>
     <p class="funnel-card__meta">
       <span class="num">參觀 {{ rocDate(card.visit_date) || '—' }}</span>
-      <span v-if="card.provisional_grade">・保留 {{ card.provisional_grade }}</span>
+      <!-- 退回已訪視或退出後，後端仍留著保留過的年級；沒有座位就不寫。已註冊時這一欄存的是註冊的年級。 -->
+      <span v-if="card.provisional_grade && stage === 'deposited'">・保留 {{ card.provisional_grade }}</span>
+      <span v-else-if="card.provisional_grade && stage === 'enrolled'">・註冊 {{ card.provisional_grade }}</span>
     </p>
     <p v-if="followUp" class="funnel-card__follow num" :class="{ 'is-due': followUp.due }">{{ followUp.text }}</p>
   </article>

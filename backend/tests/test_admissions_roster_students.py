@@ -149,6 +149,22 @@ async def test_birthday_only_with_single_name(reception_yihua_client):
     assert single["birthday"] == "2023-05-01"
 
 
+async def test_birthday_typed_as_roc_year_is_422(reception_yihua_client):
+    """2026-12-22：下限和訪視明細同一個（2000-01-01）；離園日、預繳日這些日期不受影響。"""
+    student = await add_pending(reception_yihua_client)
+    bad = await patch_student(reception_yihua_client, student, birthday="0111-05-03")
+    assert bad.status_code == 422 and "生日年份不對，請確認是西元年" in bad.text
+    fields = {"grade": "小班", "target_school_year": 115, "target_semester": 1, "deposit_date": "2026-09-01"}
+    created = await reception_yihua_client.post(
+        f"{ROSTER}/students?campus_key=yihua",
+        json={"school_year": 115, "names": ["測試乙"], "pending": {**fields, "birthday": "1999-12-31"}},
+    )
+    assert created.status_code == 422, created.text
+    kept = await patch_student(reception_yihua_client, student, birthday="2000-01-01", deposit_date="1999-12-31")
+    assert kept.status_code == 200, kept.text
+    assert (kept.json()["birthday"], kept.json()["deposit_date"]) == ("2000-01-01", "1999-12-31")
+
+
 async def test_planned_entry_date_sets_term(reception_yihua_client):
     student = await add_pending(reception_yihua_client)
     response = await patch_student(reception_yihua_client, student, planned_entry_date="2027-02-01")

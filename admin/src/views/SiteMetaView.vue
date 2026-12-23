@@ -152,7 +152,8 @@ onMounted(editor.load)
 
 <template>
   <ContentEditor :editor="editor" :sections="navSections">
-    <template #lead>瀏覽器分頁與搜尋結果顯示的網站名稱、社群分享圖、各頁的搜尋標題與分享圖、頁首右上角的聯絡電話與主選單、機構社群連結，以及 30 週年內容、最新消息、入學資訊分頁的開關。</template>
+    <template #lead>網站名稱、搜尋與分享、頁首電話與主選單、機構社群連結，以及各分頁的開關。</template>
+    <template #lead-more>網站名稱顯示在瀏覽器分頁與搜尋結果；每一頁可以各自設定搜尋標題與分享圖；可以開關的是 30 週年內容、最新消息、入學資訊。</template>
 
     <el-form v-readonly-values="editor.readOnly.value" label-position="top" :disabled="editor.readOnly.value" @submit.prevent>
       <h3 id="section-meta-basic" class="meta-section meta-section--first" data-section-anchor tabindex="-1">網站標題與頁首電話</h3>

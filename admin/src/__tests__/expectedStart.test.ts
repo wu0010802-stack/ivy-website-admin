@@ -217,7 +217,7 @@ describe('補登與重新預約：預計入學時間', () => {
     // 重新預約已帶入稱呼與手機，只有空白表單要補。
     if (!document.body.querySelector<HTMLInputElement>('input[placeholder="例如：王媽媽"]')!.value) fill('例如：王媽媽', '王媽媽')
     if (!document.body.querySelector<HTMLInputElement>('input[placeholder="0912345678"]')!.value) fill('0912345678', '0912345678')
-    wrapper.findAllComponents({ name: 'ElSelect' }).find((s) => s.props('placeholder') === '選擇場次')!.vm.$emit('update:modelValue', 'slot-f')
+    wrapper.findAllComponents({ name: 'ElSelect' }).find((s) => s.props('placeholder')?.startsWith('選擇場次'))!.vm.$emit('update:modelValue', 'slot-f')
     await flushPromises()
     button('補登案件').click()
     await flushPromises()
@@ -287,7 +287,7 @@ describe('補登與重新預約：預計入學時間', () => {
     dialogs.push(wrapper)
     await flushPromises()
     expect(get.mock.calls.some(([path]) => String(path).startsWith('/admin/slots?campus_key=yihua'))).toBe(true)
-    const slotSelect = wrapper.findAllComponents({ name: 'ElSelect' }).find((s) => s.props('placeholder') === '選擇場次')!
+    const slotSelect = wrapper.findAllComponents({ name: 'ElSelect' }).find((s) => s.props('placeholder')?.startsWith('選擇場次'))!
     expect(slotSelect.findAllComponents({ name: 'ElOption' }).map((option) => option.props('value'))).toEqual([SLOT.id])
   })
 })

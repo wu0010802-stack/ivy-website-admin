@@ -312,6 +312,19 @@ describe('Chrome 真實使用者面板', () => {
     expect(wrapper.text()).toContain('https://www.ivykidschool.com')
   })
 
+  // 28 天都在換網域之後（最後一天 12/08 起），上面的數字就只有新網站；走勢裡較早的幾週仍要說明。
+  it('最近 28 天已經都是新網站：上面不再提醒，走勢有較早的幾週才在走勢裡寫', async () => {
+    const later = (device: ReturnType<typeof okDevice>, days: number) => JSON.parse(JSON.stringify(device), (key, value) =>
+      key.endsWith('_date') && typeof value === 'string' ? new Date(Date.parse(value) + days * 86_400_000).toISOString().slice(0, 10) : value)
+    const note = '混有舊網站的資料'
+    const mixed = (await mountPanel(crux([later(okDevice('phone', 2200), 31)]))).wrapper
+    expect(mixed.text()).toContain('到 2026/12/09 為止的 28 天')
+    expect(mixed.get('[data-test="crux-trend"]').text()).toContain(note)
+    expect(mixed.text().split(note)).toHaveLength(2)
+    const clean = (await mountPanel(crux([later(okDevice('phone', 2200), 60)]))).wrapper
+    expect(clean.text()).not.toContain(note)
+  })
+
   it('近 25 週走勢收在可展開的區塊，每個裝置一張表、由新到舊', async () => {
     const { wrapper } = await mountPanel(crux([okDevice('phone', 2200), okDevice('desktop', 3100)]))
     const trend = wrapper.find('[data-test="crux-trend"]')

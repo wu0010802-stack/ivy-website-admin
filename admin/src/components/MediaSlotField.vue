@@ -32,9 +32,11 @@ const props = withDefaults(
     focusPreviews?: { label: string; ratio: string }[]
     /** 沒有官網內建素材可以改回去的版位（消息內文的影片）設 false：不顯示「改回官網內建」，要拿掉就移除整個區塊 */
     clearable?: boolean
+    /** 這個版位下面就有照片說明欄（PagePhotoField）：選圖器提醒在那裡補說明 */
+    altOnPage?: boolean
     disabled?: boolean
   }>(),
-  { kind: 'image', campusKey: undefined, builtinSrc: '', focus: undefined, focusPreviews: () => [], clearable: true, disabled: false },
+  { kind: 'image', campusKey: undefined, builtinSrc: '', focus: undefined, focusPreviews: () => [], clearable: true, altOnPage: false, disabled: false },
 )
 
 const emit = defineEmits<{
@@ -160,7 +162,7 @@ function setFocus(point: FocusPointPayload | null) {
       reset-label="改用素材預設焦點"
       @update:model-value="setFocus"
     />
-    <MediaPickerDialog v-model="pickerVisible" :kind="kind" :campus-key="campusKey" @select="choose" />
+    <MediaPickerDialog v-model="pickerVisible" :kind="kind" :campus-key="campusKey" :alt-on-page="altOnPage" @select="choose" />
   </div>
 </template>
 

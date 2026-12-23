@@ -118,5 +118,10 @@ const open = computed(() => !collapsible.value || vc.bookingDataOpen)
     align-items: center;
     min-height: 44px;
   }
+
+  /* 左邊的「電話」跟著號碼對齊，不要貼在 44px 高的上緣。 */
+  .case-facts__list {
+    align-items: baseline;
+  }
 }
 </style>

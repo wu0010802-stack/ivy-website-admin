@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from app.booking import exclusion, pending_kinds, slot_service
+from app.booking import admissions_filled, exclusion, pending_kinds, slot_service
 from app.booking.attention import needs_attention_condition
 from app.booking.models import BookingConfig, BookingMode, OutboxMessage, VisitRequest, VisitRequestStatus, VisitSlot
 from app.campuses.models import Campus
@@ -32,13 +32,15 @@ async def get_dashboard_summary(
     *,
     include_shared_content: bool = False,
     include_shared_reviews: bool = False,
+    include_admissions: bool = False,
 ) -> dict:
     """campus_keys 為 None 代表 super_admin（不限校區）；否則只統計
     這個使用者有權限的校區，天然不會洩漏其他校的數字。
 
     共用內容（首頁、消息、頁尾…）的待發布、素材問題與排程失敗只算給能編
     共用內容的人（include_shared_content，和後台共用內容頁進不進得去同一條
-    規則）；送審只算給能發布共用內容的人（include_shared_reviews）。"""
+    規則）；送審只算給能發布共用內容的人（include_shared_reviews）。
+    今日名單的 admissions_filled 只給看得到招生的人（include_admissions），其餘是 None。"""
     now = datetime.now(timezone.utc)
     # 「今天」要用園方所在時區算。原本用 UTC 的日界線，台北時間
     # 00:00–08:00 之間整個儀表板都會顯示成前一天的名單。
@@ -62,6 +64,7 @@ async def get_dashboard_summary(
             VisitRequest.campus_key,
             VisitSlot.start_time,
             VisitSlot.end_time,
+            admissions_filled.column(include=include_admissions),
         )
         .join(VisitSlot, VisitRequest.slot_id == VisitSlot.id)
         .where(
@@ -84,6 +87,7 @@ async def get_dashboard_summary(
             "campus_key": row.campus_key,
             "start_time": row.start_time.isoformat(),
             "end_time": row.end_time.isoformat(),
+            "admissions_filled": row.admissions_filled,
         }
         for row in (await db.execute(today_rows_stmt)).all()
     ]

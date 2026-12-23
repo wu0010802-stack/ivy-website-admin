@@ -85,6 +85,7 @@ describe('案件列表：批次標記已到場', () => {
     await button(wrapper, '2 位標記已到場')!.trigger('click')
     await flushPromises()
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining('會同時建立 2 筆招生訪視'), '2 位標記已到場？', expect.anything())
+    expect(String(confirm.mock.calls[0]![0])).toContain('黃志明、林爸爸')
     expect(post.mock.calls.map(call => call[0])).toEqual(['/admin/visit-requests/r1/complete', '/admin/visit-requests/r2/complete'])
     expect(wrapper.get('.requests-batch__failures').text()).toContain('林爸爸：狀態剛被其他人更新')
     expect(get.mock.calls.length).toBeGreaterThan(callsBefore)
@@ -140,7 +141,8 @@ describe('案件列表：批次標記已到場', () => {
 
 // 批次標記沒來（2026-10-12）：同一份勾選、同一條 /no-show，後端不改。
 const batchButton = (wrapper: VueWrapper, text: string) => wrapper.get('.requests-batch').findAll('button').find(b => b.text() === text)
-const NO_SHOW_CONFIRM = '把 2 筆標成沒來？會結案、停用家長的修改連結，名額不會釋出。'
+// 2026-12-22：列出姓名（勾錯一位當場看得出來）、寫明不能改回。
+const NO_SHOW_CONFIRM = '黃志明、林爸爸。會結案、停用家長的修改連結，不能改回；名額不會釋出。'
 
 describe('案件列表：批次標記沒來', () => {
   it('批次列有「標記沒來」，沒勾選時停用；非「只看尚未確認到場」或唯讀帳號沒有', async () => {
@@ -166,8 +168,8 @@ describe('案件列表：批次標記沒來', () => {
     const callsBefore = get.mock.calls.length
     await batchButton(wrapper, '標記沒來')!.trigger('click')
     await flushPromises()
-    expect(confirm).toHaveBeenCalledWith(NO_SHOW_CONFIRM, expect.any(String), expect.objectContaining({
-      confirmButtonText: '標記沒來', cancelButtonText: '先不要', confirmButtonClass: 'el-button--danger', autofocus: false,
+    expect(confirm).toHaveBeenCalledWith(NO_SHOW_CONFIRM, '2 位標記沒來？', expect.objectContaining({
+      confirmButtonText: '標記沒來', cancelButtonText: '先不要', confirmButtonClass: 'el-button--danger', autofocus: false, closeOnClickModal: false,
     }))
     expect(post.mock.calls.map(call => call[0])).toEqual(['/admin/visit-requests/r1/no-show', '/admin/visit-requests/r2/no-show'])
     expect(success).toHaveBeenCalledWith('已標記 2 位沒來')

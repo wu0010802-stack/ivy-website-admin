@@ -88,7 +88,12 @@ const moreId = useId()
   flex-wrap: wrap;
   flex-shrink: 0;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
+}
+
+.page-header__actions :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
 @media (max-width: 720px) {
@@ -96,16 +101,19 @@ const moreId = useId()
     flex-direction: column;
   }
   .page-header__actions { width:100%; }
-  .page-header__actions :deep(.el-button) { flex:1; margin-left:0; }
+  .page-header__actions :deep(.el-button) { flex:1; }
 }
 
-/* 觸控裝置上「說明」點得到：放大成 44px 高的點擊區，文字位置不變。 */
+/* 觸控裝置上「說明」點得到：放大成 44px 高的點擊區，文字位置不變。
+   兩個字只有 26px 寬，左右各補 9px；用偽元素補，不佔版面，才不會把「說明」擠到下一行。 */
 @media (pointer: coarse) {
   .page-header__more-toggle {
+    position: relative;
     display: inline-flex;
     align-items: center;
     min-height: 44px;
     margin-block: -12px;
   }
+  .page-header__more-toggle::after { position: absolute; inset: 0 -9px; content: ''; }
 }
 </style>
