@@ -159,21 +159,23 @@ defineExpose({ confirmLeave, focus, reload })
   scroll-margin-top: 0;
 }
 
-/* 蓋在內容上面、自己不占高度，出現與消失時下面的內容不會跳。 */
+/* 蓋在內容上面、自己不占高度，出現與消失時下面的內容不會跳。
+   上下置中交給 align-content，不用行高撐滿：兩種字級對齊基線後會比行高多 1px，多多少看字型（Linux 比 Mac 多）。 */
 .visit-preview__who {
   position: sticky;
   z-index: 2;
   top: 0;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, max-content) max-content;
+  align-content: center;
   align-items: baseline;
-  gap: 4px 10px;
+  column-gap: 10px;
   height: 44px;
   margin: 0 0 -44px;
   padding: 0 20px;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
   font-size: var(--text-sm);
-  line-height: 44px;
   visibility: hidden;
 }
 
@@ -189,7 +191,6 @@ defineExpose({ confirmLeave, focus, reload })
 }
 
 .visit-preview__who span {
-  flex: none;
   color: var(--ink-2);
 }
 
