@@ -4,9 +4,11 @@
 from __future__ import annotations
 
 import asyncio
+import csv
+import io
 import json
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import func, select, update
@@ -14,6 +16,7 @@ from sqlalchemy import func, select, update
 from app.admissions import constants, funnel
 from app.admissions.models import RecruitmentEventLog, RecruitmentVisit
 from app.auth.models import Role
+from app.common.timezones import today_local
 from app.operations.models import AuditLogEntry
 from tests.admissions_helpers import (  # noqa: F401
     ADMISSIONS,
@@ -191,6 +194,43 @@ async def test_keyword_search_matches_english_name(admin_client):
     response = await admin_client.get(f"{RECORDS}?campus_key=yihua&q=celeste")
     assert response.status_code == 200, response.text
     assert [row["child_name"] for row in response.json()] == ["甲"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("term", "expected"),
+    [
+        # 側欄找人會先去掉符號再送：存成有橫線的也要找得到，反過來也是。
+        ("0912345000", ["甲"]),
+        ("0912-345-000", ["甲"]),
+        ("345000", ["甲"]),
+        ("0912-000-127", ["乙"]),
+        ("0912 000 127", ["乙"]),
+        ("(07) 123-4567", ["丙"]),
+        ("071234567", ["丙"]),
+        # 含文字的搜尋不拿數字去比電話：丁的電話是 0922512345，也不能出現。
+        ("建國路 12345", ["戊"]),
+        # 不滿 4 碼照原文比對，不會撈出一大批。
+        ("09-1", []),
+        ("%", []),
+    ],
+)
+async def test_phone_search_ignores_punctuation_in_list_and_export(admin_client, term, expected):
+    """2026-12-22：手動新增的電話照原樣存（0912-345-000），來電號碼打純數字也要查得到。"""
+    await create_record(admin_client, child_name="甲", phone="0912-345-000")
+    await create_record(admin_client, child_name="乙", phone="0912000127")
+    await create_record(admin_client, child_name="丙", phone="07-1234567")
+    await create_record(admin_client, child_name="丁", phone="0922512345")
+    await create_record(admin_client, child_name="戊", address="高雄市苓雅區建國路 12345 號")
+    params = {"campus_key": "yihua", "q": term}
+    listed = await admin_client.get(RECORDS, params=params)
+    assert listed.status_code == 200, listed.text
+    assert [row["child_name"] for row in listed.json()] == expected
+    # 匯出和列表用同一組篩選：找得到的那幾筆也要匯得出來。
+    exported = await admin_client.get(f"{RECORDS}/export", params=params)
+    assert exported.status_code == 200, exported.text
+    rows = list(csv.DictReader(io.StringIO(exported.content.decode("utf-8-sig"))))
+    assert [row["幼生姓名"] for row in rows] == expected
 
 
 @pytest.mark.asyncio
@@ -490,6 +530,37 @@ async def test_visit_date_roc_range_boundaries_pass(admin_client):
     assert (low["month"], high["month"]) == ("100.01", "200.12")
     moved = await admin_client.patch(f"{RECORDS}/{low['id']}", json={"expected_version": 1, "visit_date": "2011-02-01"})
     assert moved.status_code == 200 and moved.json()["month"] == "100.02"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad_date", ["0111-05-03", "1114-02-03", "1999-12-31"])
+async def test_birthday_typed_as_roc_year_is_422(admin_client, bad_date):
+    """2026-12-22：生日打民國年 111/05/03 會變成西元 111 年，適讀班級跟著空白。"""
+    created = await admin_client.post(f"{RECORDS}?campus_key=yihua", json=manual_fields(birthday=bad_date))
+    assert created.status_code == 422, created.text
+    assert any(loc[-1] == "birthday" for loc in _locations(created))
+    assert "生日年份不對，請確認是西元年" in created.text
+    record = await create_record(admin_client)
+    patched = await admin_client.patch(f"{RECORDS}/{record['id']}", json={"expected_version": 1, "birthday": bad_date})
+    assert patched.status_code == 422, patched.text
+    assert any(loc[-1] == "birthday" for loc in _locations(patched))
+
+
+@pytest.mark.asyncio
+async def test_birthday_range_boundaries_pass(admin_client):
+    # 招生可以補登多年前的訪視，下限固定在 2000 年，不跟著預約端的 18 年往前推。
+    record = await create_record(admin_client, birthday="2000-01-01")
+    assert record["birthday"] == "2000-01-01"
+    today = today_local()
+    moved = await admin_client.patch(
+        f"{RECORDS}/{record['id']}", json={"expected_version": 1, "birthday": today.isoformat()}
+    )
+    assert moved.status_code == 200 and moved.json()["birthday"] == today.isoformat()
+    tomorrow = await admin_client.patch(
+        f"{RECORDS}/{record['id']}",
+        json={"expected_version": 2, "birthday": (today + timedelta(days=1)).isoformat()},
+    )
+    assert tomorrow.status_code == 422 and "生日不能晚於今天" in tomorrow.text
 
 
 @pytest.mark.asyncio

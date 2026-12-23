@@ -96,6 +96,7 @@ async def supersede_pending_reviews(db: AsyncSession, content_item_id: uuid.UUID
         .values(review_status="superseded")
         .execution_options(synchronize_session="fetch")
     )
+    await notices.mark_submissions_handled(db, content_item_id)
 
 
 async def _get_or_create_site_state(db: AsyncSession) -> SiteState:
@@ -171,6 +172,7 @@ async def _mark_live(
         revision.review_status = "approved"
         revision.reviewed_by = published_by
         revision.reviewed_at = now
+        await notices.mark_submissions_handled(db, content_item.id)
         publisher = await db.get(User, published_by) if published_by is not None else None
         await notices.notify(
             db,

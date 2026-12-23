@@ -22,6 +22,7 @@ from app.auth.permissions import ScopeDenied, campus_scope, has_capability, requ
 from app.booking import expected_start as start_rules
 from app.booking import (
     access_service,
+    admissions_filled,
     attention,
     exclusion,
     export_labels,
@@ -229,6 +230,7 @@ class VisitRequestFilters:
 
 @router.get("/admin/visit-requests", response_model=list[VisitRequestDetailOut])
 async def list_visit_requests(
+    request: Request,
     filters: VisitRequestFilters = Depends(),
     order: str = Query(
         default="newest",
@@ -243,16 +245,23 @@ async def list_visit_requests(
 ) -> list[VisitRequestDetailOut]:
     require_scope(current_user, "booking.read")
     visited_on = _visited_on_column()
+    filled = admissions_filled.column(include=_sees_admissions(request, current_user))
     stmt = filters.apply(
-        select(VisitRequest, visited_on).options(selectinload(VisitRequest.slot)), current_user, "booking.read"
+        select(VisitRequest, visited_on, filled).options(selectinload(VisitRequest.slot)), current_user, "booking.read"
     )
     stmt = _apply_list_order(stmt, order, visited_on).offset((page - 1) * page_size).limit(page_size)
     result = await db.execute(stmt)
     # 排除的說明只在明細回（計畫裁定 P12）。
     return [
-        VisitRequestDetailOut.model_validate(r).model_copy(update={"visited_on": day, "exclude_note": None})
-        for r, day in result.all()
+        VisitRequestDetailOut.model_validate(r).model_copy(
+            update={"visited_on": day, "admissions_filled": is_filled, "exclude_note": None}
+        )
+        for r, day, is_filled in result.all()
     ]
+
+
+def _sees_admissions(request: Request, user: User) -> bool:
+    return admissions_filled.visible(user, admissions_enabled=request.app.state.settings.admissions_enabled)
 
 
 def _visited_on_column():
@@ -617,13 +626,16 @@ async def list_visit_staff(
 @router.get("/admin/visit-requests/{visit_request_id}", response_model=VisitRequestFullOut)
 async def get_visit_request(
     visit_request_id: uuid.UUID,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ) -> VisitRequestFullOut:
     """案件明細：案件本身＋歷程（誰、何時、異動前後、原因）、家長管理連結
     是否有效（規格 L299）。"""
     visit_request = await _get_owned_visit_request(db, current_user, visit_request_id)
-    return await presenters.full_detail(db, visit_request)
+    return await presenters.full_detail(
+        db, visit_request, include_admissions=_sees_admissions(request, current_user)
+    )
 
 
 @router.get("/admin/visit-requests/{visit_request_id}/contact-notes", response_model=list[VisitContactNoteOut])
@@ -761,7 +773,9 @@ async def update_visit_request_details(
             metadata={"fields": result.changed},
         )
     await db.commit()
-    detail = await presenters.full_detail(db, visit_request)
+    detail = await presenters.full_detail(
+        db, visit_request, include_admissions=_sees_admissions(request, current_user)
+    )
     return AdminDetailsUpdateOut(
         **detail.model_dump(),
         changed_fields=result.changed,

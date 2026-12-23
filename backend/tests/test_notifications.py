@@ -10,7 +10,7 @@ from app.booking.models import OutboxMessage, OutboxStatus, VisitRequest, VisitS
 from app.notifications.models import NotificationInboxItem
 from app.workers import lease_service
 from app.workers.runner import process_outbox_batch
-from tests.conftest import book_slot
+from tests.conftest import book_slot, create_slot, open_manage
 
 
 # 預約表單要有已發布的同意文字（切 slots、官網送單）。
@@ -198,6 +198,82 @@ async def test_notification_list_shows_visit_slot_and_parent_name_only(
     items = (await admin_client.get("/api/website/v1/admin/notifications?campus_key=yihua")).json()
     assert all(item["slot"] is None for item in items)
     assert all(item["parent_name"] is None for item in items)
+
+
+# ---- 取消與改期是誰做的（2026-12-22） ----
+
+
+async def _done_by(client) -> list[tuple[str, str | None]]:
+    """由舊到新的（種類, 誰做的）。"""
+    items = (await client.get("/api/website/v1/admin/notifications?campus_key=yihua")).json()
+    return [(item["kind"], item["done_by"]) for item in reversed(items)]
+
+
+@pytest.mark.asyncio
+async def test_notification_tells_who_rescheduled_and_that_the_parent_cancelled(
+    admin_client, public_client, run_outbox_once, recording_mail_adapter
+):
+    booked = await book_slot(admin_client, public_client)
+    case_id = booked["receipt_id"]
+    second = await create_slot(admin_client, days_ahead=5)
+    third = await create_slot(admin_client, days_ahead=6)
+    await open_manage(public_client, booked["manage_path"])
+    manage = "/api/website/v1/public/visit-manage"
+
+    # 每一步都先送出通知，下面看到的順序就是發生的順序。
+    await run_outbox_once(recording_mail_adapter)
+    for client, path, body in (
+        (public_client, f"{manage}/reschedule", {"visit_request_id": case_id, "slot_id": second}),
+        (admin_client, f"/api/website/v1/admin/visit-requests/{case_id}/reschedule", {"new_slot_id": third}),
+        (public_client, f"{manage}/cancel", {"visit_request_id": case_id}),
+    ):
+        response = await client.post(path, json=body)
+        assert response.status_code == 200, response.text
+        await run_outbox_once(recording_mail_adapter)
+
+    assert await _done_by(admin_client) == [
+        ("visit_request_created", None),
+        ("visit_request_rescheduled", "parent"),
+        ("visit_request_rescheduled", "staff"),
+        ("visit_request_cancelled", "parent"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_notification_tells_that_the_campus_cancelled(
+    admin_client, public_client, run_outbox_once, recording_mail_adapter
+):
+    receipt_id = await _book_and_get_id(admin_client, public_client)
+    cancelled = await admin_client.post(f"/api/website/v1/admin/visit-requests/{receipt_id}/cancel")
+    assert cancelled.status_code == 200, cancelled.text
+    await run_outbox_once(recording_mail_adapter)
+
+    assert ("visit_request_cancelled", "staff") in await _done_by(admin_client)
+
+
+@pytest.mark.asyncio
+async def test_older_notifications_do_not_guess_who_did_it(admin_client, public_client, db_session):
+    """以前的改期通知沒有記是誰、以前取消的案件沒有取消方：回 null，不猜。"""
+    receipt_id = await _book_and_get_id(admin_client, public_client)
+    await db_session.execute(
+        update(VisitRequest)
+        .where(VisitRequest.id == uuid.UUID(receipt_id))
+        .values(status="cancelled", cancelled_at=datetime.now(timezone.utc), cancel_reason=None)
+    )
+    now = datetime.now(timezone.utc)
+    db_session.add_all(
+        NotificationInboxItem(
+            id=uuid.uuid4(),
+            campus_key="yihua",
+            kind=kind,
+            payload={"campus_key": "yihua", "receipt_id": receipt_id},
+            created_at=now + timedelta(seconds=index),
+        )
+        for index, kind in enumerate(("visit_request_rescheduled", "visit_request_cancelled"))
+    )
+    await db_session.commit()
+
+    assert await _done_by(admin_client) == [("visit_request_rescheduled", None), ("visit_request_cancelled", None)]
 
 
 # ---- 全部標記已讀（POST /admin/notifications/read-all） ----

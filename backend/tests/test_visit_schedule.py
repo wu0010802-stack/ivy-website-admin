@@ -515,6 +515,7 @@ async def test_changing_slot_length_retires_unused_old_slots_without_overlap(app
     saved = await _set_rules(admin_client, [{**rule, "slot_minutes": 45}], advance=4)
     assert saved["slot_sync"] == {
         "removed": 1, "closed": 1, "reopened": 0, "capacity_updated": 0, "kept_booked": 1, "created": 1,
+        "kept_booked_dates": [wed.isoformat()],
     }
     assert saved["rules_extended_on"] == today_local().isoformat()
     after = {s["start_time"]: s for s in await _slots_on(admin_client, wed)}
@@ -534,6 +535,7 @@ async def test_changing_slot_length_retires_unused_old_slots_without_overlap(app
     back = await _set_rules(admin_client, [rule], advance=4)
     assert back["slot_sync"] == {
         "removed": 1, "closed": 0, "reopened": 1, "capacity_updated": 0, "kept_booked": 0, "created": 1,
+        "kept_booked_dates": [],
     }
     assert (await _generate(app, wed))["created"] == 0
     reopened = await _slots_on(admin_client, wed)
@@ -550,6 +552,35 @@ async def test_changing_slot_length_retires_unused_old_slots_without_overlap(app
         )
     ).scalars().all()
     assert audits[-1].metadata_json["slot_sync"] == back["slot_sync"]
+
+
+@pytest.mark.asyncio
+async def test_kept_booked_dates_are_sorted_without_repeats_and_audited(admin_client, db_session):
+    """維持原樣的場次要講得出是哪幾天（2026-12-22）：同一天兩場只列一次，由近到遠，操作紀錄是同一份。"""
+    from sqlalchemy import select
+
+    from app.operations.models import AuditLogEntry
+    from tests.conftest import legacy_request
+
+    near, far = today_local() + timedelta(days=3), today_local() + timedelta(days=4)
+    await _set_rules(admin_client, [_day_rule(near), _day_rule(far)], advance=4)
+    far_slots, near_slots = await _slots_on(admin_client, far), await _slots_on(admin_client, near)
+    for slot in (far_slots[0], far_slots[2], near_slots[1]):
+        await legacy_request(db_session, status="confirmed", slot_id=slot["id"])
+
+    saved = await _set_rules(admin_client, [], advance=4)
+
+    assert saved["slot_sync"]["kept_booked"] == 3
+    assert saved["slot_sync"]["kept_booked_dates"] == [near.isoformat(), far.isoformat()]
+    audit = (
+        await db_session.execute(
+            select(AuditLogEntry)
+            .where(AuditLogEntry.action == "visit_schedule.update")
+            .order_by(AuditLogEntry.created_at.desc())
+            .limit(1)
+        )
+    ).scalar_one()
+    assert audit.metadata_json["slot_sync"] == saved["slot_sync"]
 
 
 @pytest.mark.asyncio
@@ -578,6 +609,7 @@ async def test_removing_weekday_and_changing_capacity_follow_new_rules(app, admi
     saved = await _set_rules(admin_client, [{**thu_rule, "capacity": 3}], advance=1)
     assert saved["slot_sync"] == {
         "removed": 6, "closed": 0, "reopened": 0, "capacity_updated": 1, "kept_booked": 0, "created": 0,
+        "kept_booked_dates": [],
     }
     assert await _slots_on(admin_client, wed) == []
     assert await _slots_on(admin_client, later_wed) == []
@@ -682,6 +714,7 @@ async def test_restoring_rules_does_not_reopen_slot_overlapping_booked_slot(app,
     # 補上 09:00–09:30（09:30–10:00、10:00–10:30 都跟 09:45–10:30 重疊，不建）。
     assert back["slot_sync"] == {
         "removed": 1, "closed": 0, "reopened": 0, "capacity_updated": 0, "kept_booked": 1, "created": 1,
+        "kept_booked_dates": [wed.isoformat()],
     }
     await _generate(app, wed)
     public = (await public_client.get(f"{API}/public/slots?campus_key=yihua&date_from={wed}&date_to={wed}")).json()

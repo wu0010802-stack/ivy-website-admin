@@ -294,6 +294,8 @@ async def test_slots_mode_only_needs_slots_or_rules(admin_client):
     detail = blocked.json()["detail"]
     assert detail["code"] == "BOOKING_MODE_NOT_READY"
     assert [r["code"] for r in detail["reasons"]] == ["NO_SLOTS_OR_RULES"]
+    # 訊息指到的頁名要和後台側欄一樣（「時段與容量」早就改名）。
+    assert "「參觀場次」" in detail["message"] and "時段與容量" not in detail["message"]
 
     await _slot(admin_client)
     enabled = await admin_client.patch(

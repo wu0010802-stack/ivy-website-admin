@@ -42,9 +42,18 @@ def _required_text(value: str | None, message: str) -> str:
     return cleaned
 
 
-def _not_future(value: date | None) -> date | None:
-    if value is not None and value > today_local():
+# 生日下限（2026-12-22）：擋掉打成民國年的生日（111/05/03 會變成西元 111 年）。不用預約端的 18 年：
+# 招生可以補登多年前的訪視，當年的孩子現在可能已經超過 18 歲。
+BIRTHDAY_MIN = date(2000, 1, 1)
+
+
+def _check_birthday(value: date | None) -> date | None:
+    if value is None:
+        return value
+    if value > today_local():
         raise ValueError("生日不能晚於今天")
+    if value < BIRTHDAY_MIN:
+        raise ValueError("生日年份不對，請確認是西元年")
     return value
 
 

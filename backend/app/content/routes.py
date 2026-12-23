@@ -366,6 +366,11 @@ async def list_content_revisions(
         .group_by(SiteReleaseEntry.revision_id)
     )
     last_published = {rid: at for rid, at in published.all()}
+    # 每次發布都會把全部內容重列進新的 release，現在這一版的最後一次會跟著別項內容往後跳；
+    # 它真正換上官網的時間是 item.published_at（2026-12-22）。舊資料沒記到的才用 release 的時間。
+    live_id = item.current_published_revision_id
+    if live_id is not None and item.published_at is not None:
+        last_published[live_id] = item.published_at
 
     rows = await db.execute(
         select(ContentRevision, User.email, User.display_name)
@@ -702,6 +707,8 @@ async def submit_for_review(
             status_code=status.HTTP_409_CONFLICT,
             detail={"code": "INVALID_TRANSITION", "message": "這一版已經送審過了"},
         )
+    # 先收掉這項內容以前處理過、還掛著未讀的送審通知，再寫這次的，才不會把新的也標成已讀。
+    await notices.mark_submissions_handled(db, item.id)
     revision.review_status = "pending_review"
     revision.review_note = None
     revision.submitted_by = current_user.id
@@ -771,6 +778,8 @@ async def review_submission(
         )
     revision.reviewed_by = current_user.id
     revision.reviewed_at = now
+    # 其他審核者的「等你核准」跟著收掉（2026-12-22）。
+    await notices.mark_submissions_handled(db, item.id)
     # 送審的人要知道結果；退回原因一起帶過去（規格 L152）。
     await notices.notify(
         db,

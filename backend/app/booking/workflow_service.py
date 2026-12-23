@@ -268,12 +268,11 @@ async def reschedule(
         after={"status": visit_request.status, "slot": history.slot_brief(new_slot)},
         reason=reason,
     )
-    enqueue_outbox(
-        db,
-        visit_request.id,
-        "visit_request_rescheduled",
-        {"campus_key": visit_request.campus_key, "receipt_id": str(visit_request.id)},
-    )
+    payload: dict = {"campus_key": visit_request.campus_key, "receipt_id": str(visit_request.id)}
+    if actor is not None:
+        # 一筆案件可以改期好幾次，誰改的只能跟著這一則通知記（站內通知「家長改期／園方改期」，2026-12-22）。
+        payload["by_parent"] = _by_parent(actor)
+    enqueue_outbox(db, visit_request.id, "visit_request_rescheduled", payload)
     await enqueue_parent_email(db, visit_request, PARENT_VISIT_CHANGED, by_parent=_by_parent(actor))
     await db.flush()
     return visit_request

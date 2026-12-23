@@ -123,9 +123,12 @@ async def sync_rule_slots(
 
     新規則多出來的場次不在這裡建，交給下一輪定期工作（呼叫端清掉
     rules_extended_on）。回傳各類處理的場次數；kept_booked 是不符合新規則、
-    但已有家長排入所以維持原樣的場次，後台要提醒園方自行處理。"""
+    但已有家長排入所以維持原樣的場次，後台要提醒園方自行處理；kept_booked_dates 是
+    它們的日期（ISO 字串，操作紀錄的 metadata 存同一份 JSON）。"""
     current = now or now_utc()
-    counts = {"removed": 0, "closed": 0, "reopened": 0, "capacity_updated": 0, "kept_booked": 0}
+    counts: dict = {
+        "removed": 0, "closed": 0, "reopened": 0, "capacity_updated": 0, "kept_booked": 0, "kept_booked_dates": [],
+    }
     new_windows = rule_window_map(await list_rules(db, campus_key))
     result = await db.execute(
         select(VisitSlot)
@@ -164,12 +167,14 @@ async def sync_rule_slots(
 
     to_delete: list[uuid.UUID] = []
     to_reopen: list[tuple[VisitSlot, int]] = []
+    kept_days: set[date] = set()
     for slot in slots:
         key = (slot.slot_date.weekday(), slot.start_time, slot.end_time)
         capacity = new_windows.get(key)
         if slot.id in in_use:
             if capacity is None:
                 counts["kept_booked"] += 1
+                kept_days.add(slot.slot_date)
             continue
         if capacity is None:
             if slot.id not in referenced:
@@ -188,6 +193,7 @@ async def sync_rule_slots(
             counts["capacity_updated"] += 1
             # 園方開著的時段頁拿舊版本存檔時會被擋下重新載入。
             slot.version += 1
+    counts["kept_booked_dates"] = [day.isoformat() for day in sorted(kept_days)]
     if to_delete:
         await db.execute(delete(VisitSlot).where(VisitSlot.id.in_(to_delete)))
         counts["removed"] = len(to_delete)

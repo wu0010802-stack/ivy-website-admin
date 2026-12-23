@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import re
 import uuid
 from datetime import date, datetime, timezone
 from typing import Literal
@@ -40,6 +41,20 @@ _GeoFilter = Literal["no_village"]
 # 退出原因分類篩選（2026-10-15）：八項，或 unclassified＝已退出但沒有分類。
 _WithdrawFilter = Literal[(*constants.WITHDRAW_REASON_CATEGORIES, constants.WITHDRAW_UNCLASSIFIED)]
 _PRIORITY_OF = {reason: level for level, reasons in constants.NO_DEPOSIT_PRIORITY.items() for reason in reasons}
+
+
+# 只含數字與電話符號的搜尋字才拿數字去比電話；「建國路 123」這種含文字的不算。
+_PHONE_TERM_RE = re.compile(r"[0-9\s()+\-]+")
+# 不滿 4 碼時照原文比對就好，去掉符號再比會撈出一大批。
+_PHONE_TERM_MIN_DIGITS = 4
+
+
+def _phone_digits(term: str) -> str | None:
+    """搜尋字像電話時回傳它的數字，不像就回 None。"""
+    if not _PHONE_TERM_RE.fullmatch(term):
+        return None
+    digits = re.sub(r"[^0-9]", "", term)
+    return digits if len(digits) >= _PHONE_TERM_MIN_DIGITS else None
 
 
 class RecordNotFound(Exception):
@@ -497,17 +512,20 @@ class RecruitmentVisitFilters:
             # 使用者打的 % 與 _ 是字面值（同 booking 的 VisitRequestFilters）。
             needle = self.q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
             pattern = f"%{needle}%"
-            stmt = stmt.where(
-                or_(
-                    RecruitmentVisit.child_name.ilike(pattern, escape="\\"),
-                    RecruitmentVisit.english_name.ilike(pattern, escape="\\"),
-                    RecruitmentVisit.contact_name.ilike(pattern, escape="\\"),
-                    RecruitmentVisit.phone.like(pattern, escape="\\"),
-                    RecruitmentVisit.address.ilike(pattern, escape="\\"),
-                    RecruitmentVisit.notes.ilike(pattern, escape="\\"),
-                    RecruitmentVisit.parent_response.ilike(pattern, escape="\\"),
-                )
-            )
+            matches = [
+                RecruitmentVisit.child_name.ilike(pattern, escape="\\"),
+                RecruitmentVisit.english_name.ilike(pattern, escape="\\"),
+                RecruitmentVisit.contact_name.ilike(pattern, escape="\\"),
+                RecruitmentVisit.phone.like(pattern, escape="\\"),
+                RecruitmentVisit.address.ilike(pattern, escape="\\"),
+                RecruitmentVisit.notes.ilike(pattern, escape="\\"),
+                RecruitmentVisit.parent_response.ilike(pattern, escape="\\"),
+            ]
+            # 手動新增的電話照原樣存（0912-345-000），兩邊都去掉符號再比，
+            # 接待用來電號碼才找得到人、不會重複建檔（2026-12-22）。
+            if digits := _phone_digits(self.q):
+                matches.append(func.regexp_replace(RecruitmentVisit.phone, "[^0-9]", "", "g").like(f"%{digits}%"))
+            stmt = stmt.where(or_(*matches))
         return stmt
 
     def _apply_area(self, stmt):

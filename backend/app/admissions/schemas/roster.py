@@ -11,7 +11,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.admissions.schemas._common import Grade, OptionalText, SchoolYear, Semester, _not_future, _required_text
+from app.admissions.schemas._common import Grade, OptionalText, SchoolYear, Semester, _check_birthday, _required_text
 from app.common.timezones import today_local
 
 TeacherName = Annotated[str | None, Field(max_length=50)]
@@ -84,7 +84,7 @@ class ClassOut(BaseModel):
 
 NextYear = Literal["continue", "leave", "repeat"]
 BoardNotice = Literal["deposit_removed", "enrolled"]
-Birthday = Annotated[date | None, AfterValidator(_not_future)]
+Birthday = Annotated[date | None, AfterValidator(_check_birthday)]
 
 
 def _not_after_today(value: date | None) -> date | None:

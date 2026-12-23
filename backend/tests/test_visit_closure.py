@@ -131,6 +131,21 @@ async def test_closure_closes_the_day_and_queues_one_notice_per_booking(app, adm
 
 
 @pytest.mark.asyncio
+async def test_case_detail_tells_whether_the_visit_day_is_closed(admin_client, public_client):
+    """案件明細多回 day_closed（2026-12-22）：接待回電話時才知道那天休假。列表不帶，免得逐筆多查。"""
+    booked = await book_slot(admin_client, public_client, days_ahead=3)
+    path = f"{API}/admin/visit-requests/{booked['receipt_id']}"
+    assert (await admin_client.get(path)).json()["day_closed"] is False
+
+    assert (await _close(admin_client, booked["slot_date"], notify=False)).status_code == 200
+
+    assert (await admin_client.get(path)).json()["day_closed"] is True
+    rows = (await admin_client.get(f"{API}/admin/visit-requests")).json()
+    assert [row["id"] for row in rows] == [booked["receipt_id"]]
+    assert "day_closed" not in rows[0]
+
+
+@pytest.mark.asyncio
 async def test_without_smtp_nothing_is_queued(app, admin_client, public_client, db_session):
     booked = await book_slot(admin_client, public_client, days_ahead=3)
 
