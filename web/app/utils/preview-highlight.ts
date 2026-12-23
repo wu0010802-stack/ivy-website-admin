@@ -14,8 +14,9 @@ const HEADER_SELECTOR = PREVIEW_BLOCKS['site-header'].selector
 export const CAROUSEL_PLAYBACK_BUTTON = `${PREVIEW_BLOCKS['home-campuses'].selector} .campus-playback`
 export const CAROUSEL_PLAYING_LABEL = '暫停分校自動播放'
 
+// 標題大字上官網時會拿掉「，。」（page-content.ts 的 plainTitleLine），後台送來的是原文：兩邊都去掉空白與「，。」再比。
 function normalize(text: string | null | undefined): string {
-  return (text ?? '').replace(/\s+/g, ' ').trim()
+  return (text ?? '').replace(/[\s，。]+/g, '')
 }
 
 /** 畫得出來（display: none、hidden 的元素沒有 client rect）。 */
@@ -23,17 +24,42 @@ export function isRenderedElement(el: Element): boolean {
   return el.getClientRects().length > 0
 }
 
-export function findProbeElement(root: Element, probe: string, isRendered: (el: Element) => boolean = isRenderedElement): Element | null {
-  const needle = normalize(probe)
-  if (needle.length < 2 || !isRendered(root) || !normalize(root.textContent).includes(needle)) return null
-  let current: Element = root
-  for (;;) {
-    const next = Array.from(current.children).find(
+/** 含這段文字、最深、畫得出來的元素。整段剛好就是這段文字的優先（標題常是前面某段文字的一部分），都沒有才取最前面那個。 */
+function deepestWith(root: Element, needle: string, isRendered: (el: Element) => boolean): Element | null {
+  let first: Element | null = null
+  const visit = (el: Element): Element | null => {
+    const inside = Array.from(el.children).filter(
       (child) => !SKIP.has(child.tagName) && isRendered(child) && normalize(child.textContent).includes(needle)
     )
-    if (!next) return current
-    current = next
+    if (!inside.length) {
+      first ??= el
+      return normalize(el.textContent) === needle ? el : null
+    }
+    for (const child of inside) {
+      const exact = visit(child)
+      if (exact) return exact
+    }
+    return null
   }
+  return visit(root) ?? first
+}
+
+/**
+ * 找改到的那段文字在哪。先用整段（標題常是兩行，只拿短短的第一行會先對到別段文字）；整段找不到、
+ * 或只對得到最外層（各行分在不同段落）時，退回第一個滿兩個字的行。
+ */
+export function findProbeElement(root: Element, probe: string, isRendered: (el: Element) => boolean = isRenderedElement): Element | null {
+  if (!isRendered(root)) return null
+  const lines = probe.split('\n').map(normalize).filter((line) => line.length >= 2)
+  const text = normalize(root.textContent)
+  let widest: Element | null = null
+  for (const needle of new Set([normalize(probe), ...lines.slice(0, 1)])) {
+    if (needle.length < 2 || !text.includes(needle)) continue
+    const found = deepestWith(root, needle, isRendered)
+    if (found && found !== root) return found
+    widest ??= found
+  }
+  return widest
 }
 
 /**
