@@ -14,6 +14,19 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
 - 後台：<https://www.ivykidschool.com/admin/>
 - Railway 網址：<https://web-production-04caa.up.railway.app/>（部署 smoke 與過渡期使用，robots 全擋；轉址與收尾見 `docs/website-admin/migration-checklist.md`「切換後待辦」）
 
+## 2026-12-24 招生統計打開先看招生進度（PR #204，main `e8f568fb`；已部署）
+
+內容見根目錄 README 2026-12-23 段落。沒有 migration、沒有新的環境變數，不需先備份；API 只多端點、欄位與選填參數。要回退可以直接切回上一個映像。
+
+使用者同意後以 merge commit 合併。main 的 CI 與部署（[run 51389388282](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/51389388282)）第一次就全綠，從開始到部署完成約 13 分鐘：後台 4,654 項、後端 6,543 項（另略過 4 項）、官網 2,700 項、端到端 330 項通過，0 失敗。標為正式時跑的 Codex 審查沒有意見；它在合併之後才跑完。
+
+- **PR 的 CI 紅過兩次**（都是端到端，見 README）：手機在區域分析選里後標題被黏住的那一條蓋住，是這次改出來的，已修；素材庫那一支搶在發布之前換頁，是測試自己的問題，也修了。
+- **正式站唯讀檢查**（部署前後同一支腳本，只發 GET、不登入）：`/release.json` 的 base_commit 是 `e8f568fb9af263d96b9d5c46ccab55e71b1d48c6`；`/api/website/v1/health` 正常；官網 15 個網址的狀態碼、五校預約方式、公開內容都和部署前相同（`/news` 轉回首頁、`/anniversary` 是 404，後台關閉中）。新端點 `/admin/admissions/progress`、`/progress/campuses` 部署前是 404、部署後沒登入回 401。
+- 後台 161 個 JS、74 個 CSS 分塊都載得到，這次新增的六個字串都在，「孩子少，看不出來」與舊的月比說明不在了。登入頁與官網首頁在 1440、390 沒有 JS 錯誤或水平溢出。
+- **換版時 API 短暫中斷**：約每 15 秒看一次，只有 01:14:28 那次連不上，下一次就恢復，和以前的部署一樣。
+- **上線後會看到的差別**：招生統計預設看所有入學學年、近 30／90 天看參觀日、月比改同期；LINE 週報、月報的「預繳」改成那段期間收到的，第一份新格式的週報是 12/28（週一）。數字和以前不同不是資料變了。
+- **沒驗證**：登入正式後台、用真實資料看過一遍；真的 LINE 群組收到的週報；iPhone、iPad、Safari 實機；實際的印表機。
+
 ## 2026-12-23 成效統計打開先看總覽（PR #202，main `fb44b36d`；已部署）
 
 內容見根目錄 README 同日段落。沒有 migration、沒有新的環境變數，不需先備份；API 只多回傳欄位與一個選用的 `device` 參數。要回退可以直接切回上一個映像。
