@@ -1,43 +1,21 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { getContactHours, ISO_WEEKDAY_LABELS, type ContactHours } from '../../api/analyticsMore'
+import { computed } from 'vue'
+import { ISO_WEEKDAY_LABELS, type ContactHours } from '../../api/analyticsMore'
 import { formatShare } from '../../api/engagement'
 import { campusLabel } from '../../api/labels'
-import { useRequestSequence } from '../../composables/useRequestSequence'
 import AnalyticsExplainer from './AnalyticsExplainer.vue'
+import LoadFailure from './LoadFailure.vue'
 import { analyticsCsvName, saveAnalyticsCsv } from './csvExport'
 import { DEFAULT_ANALYTICS_DAYS, periodText, type AnalyticsDays } from './filters'
 import { formatCount } from './format'
+import { useAnalyticsResource } from './requests'
 
 // 家長什麼時候按電話、LINE（2026-11-20，docs/specs/2026-11-20-analytics-more-design.md §6）：多半在上班時間外的話，
 // LINE 可以設自動回覆、電話可以考慮轉接或語音留言。時段的切法和「什麼時候有人看」不同：上班時間（8–18 點）切在段落邊界上。
 // deviceFiltered：成效統計上方選了只看手機或電腦（2026-12-16）。這張表的點擊不分裝置，要寫出來，免得當成手機的數字。
 const props = withDefaults(defineProps<{ days?: AnalyticsDays; active?: boolean; deviceFiltered?: boolean }>(), { days: DEFAULT_ANALYTICS_DAYS, active: true, deviceFiltered: false })
 
-const data = ref<ContactHours | null>(null)
-const loading = ref(false)
-const failed = ref(false)
-const requests = useRequestSequence()
-let requestedDays = 0
-
-async function load() {
-  const request = requests.begin()
-  requestedDays = props.days
-  loading.value = true
-  failed.value = false
-  try {
-    const result = await getContactHours(props.days)
-    if (requests.isCurrent(request)) data.value = result
-  } catch {
-    if (requests.isCurrent(request)) failed.value = true
-  } finally {
-    if (requests.isCurrent(request)) loading.value = false
-  }
-}
-
-watch([() => props.active, () => props.days], () => {
-  if (props.active && requestedDays !== props.days) void load()
-}, { immediate: true })
+const { data, loading, failed, load } = useAnalyticsResource<ContactHours>(() => `/admin/analytics/contact-hours?days=${props.days}`, () => props.active)
 
 const BANDS = [
   { label: '凌晨', range: '0–6', from: 0, to: 6 },
@@ -85,13 +63,12 @@ function exportCsv() {
       <el-button v-if="clicks" size="small" text data-test="contact-hours-csv" aria-label="把「家長什麼時候按電話、LINE」匯出 CSV" @click="exportCsv">匯出 CSV</el-button>
     </div>
     <div class="panel__body contact-hours__body">
-      <p v-if="failed" class="hint">讀不到電話與 LINE 的點擊。<el-button size="small" text @click="load">重新載入</el-button></p>
-      <el-skeleton v-else-if="loading && !data" animated :rows="2" aria-label="正在讀取電話與 LINE 的點擊" />
-      <p v-else-if="!clicks" class="hint" data-test="contact-hours-empty">這段期間官網上的電話、LINE 按鈕還沒有人點。</p>
-      <template v-else>
+      <LoadFailure v-if="failed" message="讀不到電話與 LINE 的點擊。" :stale="period" @retry="load" />
+      <el-skeleton v-if="loading && !data" animated :rows="6" aria-label="正在讀取電話與 LINE 的點擊" />
+      <p v-else-if="data && !clicks" class="hint" data-test="contact-hours-empty">這段期間官網上的電話、LINE 按鈕還沒有人點。</p>
+      <template v-else-if="data">
         <p class="contact-hours__lede" data-test="contact-hours-lede">
-          {{ period }}<template v-if="deviceFiltered">（不分手機電腦，上面的裝置篩選不套用在這張表）</template>，電話按鈕被點 <strong class="num">{{ formatCount(channel('phone')?.clicks ?? 0) }}</strong> 次、LINE 按鈕 <strong class="num">{{ formatCount(channel('line')?.clicks ?? 0) }}</strong> 次；
-          <strong class="num">{{ formatCount(outside) }}</strong> 次（{{ formatShare(outside / clicks) }}）在上班時間（{{ officeText }}）以外。
+          電話按鈕被點 <strong class="num">{{ formatCount(channel('phone')?.clicks ?? 0) }}</strong> 次、LINE 按鈕 <strong class="num">{{ formatCount(channel('line')?.clicks ?? 0) }}</strong> 次；<strong class="num">{{ formatCount(outside) }}</strong> 次（{{ formatShare(outside / clicks) }}）<span class="contact-hours__keep">在上班時間以外</span><span class="contact-hours__keep">（上班時間是{{ officeText }}）</span>。<template v-if="deviceFiltered">（不分手機電腦，上面的裝置篩選不套用在這張表。）</template>
         </p>
         <div class="contact-hours__scroll" role="region" tabindex="0" aria-label="電話與 LINE 的點擊時段（可左右捲動）">
           <table class="contact-hours__table contact-hours__heat" data-test="contact-hours-grid">
@@ -111,11 +88,11 @@ function exportCsv() {
             </tbody>
           </table>
         </div>
-        <div v-if="data!.campuses.length > 1" class="contact-hours__scroll" role="region" tabindex="0" aria-label="各校的電話與 LINE 點擊（可左右捲動）">
+        <div v-if="data.campuses.length > 1" class="contact-hours__scroll" role="region" tabindex="0" aria-label="各校的電話與 LINE 點擊（可左右捲動）">
           <table class="contact-hours__table" data-test="contact-hours-campuses">
             <thead><tr><th scope="col">校區</th><th scope="col" class="num">電話</th><th scope="col" class="num">LINE</th><th scope="col" class="num">上班時間外</th></tr></thead>
             <tbody>
-              <tr v-for="row in data!.campuses" :key="row.campus_key ?? 'none'">
+              <tr v-for="row in data.campuses" :key="row.campus_key ?? 'none'">
                 <th scope="row">{{ row.campus_key ? `${campusLabel(row.campus_key)}校` : '不分校' }}</th>
                 <td class="num">{{ formatCount(row.phone) }}</td>
                 <td class="num">{{ formatCount(row.line) }}</td>
@@ -153,26 +130,40 @@ function exportCsv() {
   margin: 0;
 }
 
+.contact-hours__lede {
+  text-wrap-style: pretty;
+}
+
+.contact-hours__keep {
+  white-space: nowrap;
+}
+
 .contact-hours__scroll {
   overflow-x: auto;
 }
 
+/* 字級、表頭底色和同頁其他表一致（2026-12-23）。 */
 .contact-hours__table {
   width: 100%;
   border-collapse: collapse;
-  font-size: var(--text-sm);
 }
 
 .contact-hours__table th,
 .contact-hours__table td {
-  padding: 8px 10px;
+  padding: 9px 12px;
   border-bottom: 1px solid var(--line);
   text-align: left;
   white-space: nowrap;
 }
 
-.contact-hours__table tbody th {
+.contact-hours__table thead th {
+  background: var(--surface-2);
+  color: var(--ink-2);
   font-weight: 500;
+}
+
+.contact-hours__table tbody th {
+  font-weight: 400;
 }
 
 .contact-hours__table .num {

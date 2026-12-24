@@ -10,14 +10,14 @@ import hmac
 import uuid
 from datetime import date, timedelta
 
-from sqlalchemy import Integer, String, column, values, and_, case, cast, delete, distinct, extract, func, literal, or_, select, true, union_all
+from sqlalchemy import Date, Integer, String, column, values, and_, case, cast, delete, distinct, extract, func, literal, or_, select, true, union_all
 from sqlalchemy.dialects.postgresql import aggregate_order_by, array, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.booking import exclusion
 from app.booking.models import VisitRequest, VisitRequestSource
 from app.campuses.models import CAMPUS_KEYS
-from app.common.timezones import local_day_bounds_utc, now_utc, today_local
+from app.common.timezones import OPERATING_TZ, local_day_bounds_utc, now_utc, today_local
 from app.content import service as content_service
 from app.operations.models import (
     ENGAGEMENT_BOOKED_ACTION,
@@ -397,9 +397,11 @@ async def get_engagement_summary(
     *, stats_start: date | None = None,
 ) -> dict:
     """device：只看手機或電腦（None＝全部）。booking_campuses：這位使用者可以看實際預約數的
-    校區（招生統計權限與校區範圍由路由決定）；不在裡面的校區 bookings 回 None。
+    校區（招生統計權限與校區範圍由路由決定）；不在裡面的校區 bookings 回 None，一校都沒有時
+    每日與上一期的 bookings 也是 None。
     stats_start：成效統計的起算日（設定 analytics_stats_start），期間碰到它就從它開始（stats_window.py）。"""
-    today = today_local()
+    now = now_utc()
+    today = today_local(now)
     since = stats_since(today, days, stats_start)
     span = (today - since).days + 1
     V = EngagementVisit
@@ -411,7 +413,12 @@ async def get_engagement_summary(
     # 上一期＝往前同樣天數；紀錄只留 90 天，期間的兩倍超過 90 天就沒有完整的上一期。
     # 上一期有任何一天在起算日之前（或這一期被起算日截短）也不比：拿殘缺的一段比會失真。
     has_previous = days * 2 <= ENGAGEMENT_RETENTION_DAYS and span == days and has_full_previous(since, days, stats_start)
-    previous_scope = [V.day >= since - timedelta(days=days), V.day < since, *device_filter]
+    # 今天還沒過完，上一期的最後一天也只算到同一個時刻（2026-12-23）：拿整天去比，早上看一定是「比上一期少」。
+    previous_until = now - timedelta(days=days)
+    previous_scope = [
+        V.day >= since - timedelta(days=days), V.day < since,
+        or_(V.day < since - timedelta(days=1), V.updated_at <= previous_until), *device_filter,
+    ]
     previous_pages: dict[tuple[str, str], int] = {}
     previous_news: dict[str, int] = {}
     if has_previous:
@@ -599,13 +606,54 @@ async def get_engagement_summary(
         key=lambda row: (-row["sessions"], row["kind"], row["page"], row["key"] or ""),
     )
 
-    # 每日：瀏覽與造訪（一個造訪跨午夜會在兩天各算一次）。
+    # 實際預約＝這段期間官網表單送出、沒有被排除（測試／重複）的案件，和招生統計「參觀預約」同一個口徑
+    # （booking_outcomes_service 的 web_cases）。2026-11-20 以前讀成效事件 request_created：事件不指回案件，
+    # 排除不掉測試預約，後台補登的案件也算進去。案件不分裝置：device 只篩造訪，不影響這裡。
+    # 2026-12-23 起另外給每天幾筆、上一期幾筆（算到同一個時刻），總覽把造訪和預約放在同一條時間軸上看。
+    bookings: dict[str, int] = {}
+    bookings_by_day: dict[date, int] = {}
+    previous_bookings: int | None = None
+    if booking_campuses:
+        web_bookings = (
+            VisitRequest.source == VisitRequestSource.WEB.value,
+            VisitRequest.campus_key.in_(booking_campuses),
+            exclusion.not_excluded(),
+        )
+        sent_on = cast(func.timezone(OPERATING_TZ.key, VisitRequest.created_at), Date)
+        for campus_key, day, count in (await db.execute(
+            select(VisitRequest.campus_key, sent_on, func.count())
+            .where(
+                *web_bookings,
+                VisitRequest.created_at >= local_day_bounds_utc(since)[0],
+                VisitRequest.created_at < local_day_bounds_utc(today)[1],
+            ).group_by(VisitRequest.campus_key, sent_on)
+        )).all():
+            bookings[campus_key] = bookings.get(campus_key, 0) + int(count)
+            bookings_by_day[day] = bookings_by_day.get(day, 0) + int(count)
+        if has_previous:
+            previous_bookings = int(await db.scalar(
+                select(func.count()).select_from(VisitRequest).where(
+                    *web_bookings,
+                    VisitRequest.created_at >= local_day_bounds_utc(since - timedelta(days=days))[0],
+                    VisitRequest.created_at <= previous_until,
+                )
+            ) or 0)
+    if previous is not None:
+        previous["bookings"] = previous_bookings
+
+    # 每日：瀏覽與造訪（一個造訪跨午夜會在兩天各算一次），加上那天官網送出的預約。
     by_day = {since + timedelta(days=i): (0, 0) for i in range(span)}
     for day, visits, day_sessions in (await db.execute(
         select(V.day, func.count(), func.count(distinct(V.session_id))).where(in_range).group_by(V.day)
     )).all():
         by_day[day] = (int(visits), int(day_sessions))
-    daily = [{"day": day.isoformat(), "visits": visits, "sessions": count} for day, (visits, count) in sorted(by_day.items())]
+    daily = [
+        {
+            "day": day.isoformat(), "visits": visits, "sessions": count,
+            "bookings": bookings_by_day.get(day, 0) if booking_campuses else None,
+        }
+        for day, (visits, count) in sorted(by_day.items())
+    ]
 
     # 預約表單卡在哪一步：以造訪為單位，進過預約頁的造訪裡各走到哪一步。
     is_visit = V.page == "visit"
@@ -687,24 +735,6 @@ async def get_engagement_summary(
             .where(in_range, is_visit, V.campus_key != "").group_by(V.campus_key)
         )).all()
     }
-    # 實際預約＝這段期間官網表單送出、沒有被排除（測試／重複）的案件，和招生統計「參觀預約」同一個口徑
-    # （booking_outcomes_service 的 web_cases）。2026-11-20 以前讀成效事件 request_created：事件不指回案件，
-    # 排除不掉測試預約，後台補登的案件也算進去。
-    bookings: dict[str, int] = {}
-    if booking_campuses:
-        start, end = local_day_bounds_utc(since)[0], local_day_bounds_utc(today)[1]
-        bookings = {
-            campus_key: int(count)
-            for campus_key, count in (await db.execute(
-                select(VisitRequest.campus_key, func.count())
-                .where(
-                    VisitRequest.source == VisitRequestSource.WEB.value,
-                    VisitRequest.created_at >= start, VisitRequest.created_at < end,
-                    VisitRequest.campus_key.in_(booking_campuses),
-                    exclusion.not_excluded(),
-                ).group_by(VisitRequest.campus_key)
-            )).all()
-        }
     campuses = [
         {
             "campus_key": key, "tab_visits": campus_clicks[key]["tab"], "map_visits": campus_clicks[key]["map"],

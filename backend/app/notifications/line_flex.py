@@ -514,6 +514,8 @@ def mention_all_message() -> dict:
 # ---- 月報（2026-11-26，docs/specs/2026-11-26-line-group-reports-design.md §3）----
 
 REPORT_EYEBROW = "常春藤官網｜月報"
+# 統計指令、月報與各校明細共用：旁邊的預約、到場都依送出日，只有這一項不是。週報是自己一段，小標就寫了。
+DEPOSIT_NOTE = "收到預繳看標記預繳那天，不管哪天預約、參觀。"
 _BAR_TRACK = "#E6ECE8"
 
 
@@ -540,7 +542,7 @@ def monthly_report_message(report, *, detail_buttons: list[dict] | None = None) 
     body: list[dict] = [
         _row("預約", f"{report.cases} 筆{report.cases_delta}"),
         _row("到場率", f"{report.attendance}（前一個月 {report.attendance_before}）"),
-        _row("預繳", f"{report.deposits} 筆{report.deposits_delta}"),
+        _row("收到預繳", f"{report.deposits} 筆{report.deposits_delta}"),
         {"type": "separator", "margin": "md"},
         _text("各校預約數", size="sm", color=MUTED, margin="md"),
     ]
@@ -553,8 +555,8 @@ def monthly_report_message(report, *, detail_buttons: list[dict] | None = None) 
                 _text(str(campus.cases), size="sm", flex=1, align="end", wrap=False),
             ],
         })
-        body.append(_text(f"到場率 {campus.attendance}｜預繳 {campus.deposits}", size="xs", color=MUTED))
-    body.append(_text("依預約送出日；到場率＝到場 ÷ 已標記。", size="xs", color=MUTED, margin="md"))
+        body.append(_text(f"到場率 {campus.attendance}｜收到預繳 {campus.deposits}", size="xs", color=MUTED))
+    body.append(_text(f"預約、到場率依預約送出日；到場率＝到場 ÷ 已標記。{DEPOSIT_NOTE}", size="xs", color=MUTED, margin="md"))
     if detail_buttons:
         body.append(_text(DETAIL_HINT, size="xs", color=MUTED, margin="md"))
     return flex_message(f"{title}：預約 {report.cases} 筆", _bubble(REPORT_EYEBROW, title, body, detail_buttons or []))
@@ -567,7 +569,7 @@ DETAIL_PICKER_TITLE = "看各校明細"
 DETAIL_HINT = "按校名看那一校的進件管道、官網來源、取消與未到場名單。"
 DETAIL_BUTTONS_PER_ROW = 3
 _DETAIL_EYEBROWS = {"w": "常春藤官網｜週報明細", "m": "常春藤官網｜月報明細"}
-_DETAIL_NOTE = "依預約送出日；官網來源是家長第一次進站的管道；名單只放家長稱呼。"
+_DETAIL_NOTE = f"依預約送出日；{DEPOSIT_NOTE}官網來源是家長第一次進站的管道；名單只放家長稱呼。"
 
 
 def short_campus_name(name: str) -> str:
@@ -627,7 +629,7 @@ def report_detail_message(code: str, detail, *, analytics_url: str | None = None
         body.append(_row("到場率", detail.attendance))
     if detail.cancel_sides:
         body.append(_row("取消", _counts(detail.cancel_sides)))
-    body.append(_row("預繳", f"{detail.deposits} 筆"))
+    body.append(_row("收到預繳", f"{detail.deposits} 筆"))
     if detail.no_show_names or detail.awaiting_names:
         body.append({"type": "separator", "margin": "md"})
     if detail.no_show_names:

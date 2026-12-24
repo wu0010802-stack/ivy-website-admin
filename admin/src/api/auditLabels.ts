@@ -49,7 +49,10 @@ import {
 } from './labels'
 import { CANCEL_REASON_LABELS } from './analyticsLabels'
 import { NO_DEPOSIT_REASONS } from '../admissions/constants'
+import { MISSING_OPTIONS } from '../admissions/missing'
+import { RECENT_LABELS } from '../admissions/recent'
 import { SOURCE_CATEGORY_CHOICES } from '../admissions/sourceCategories'
+import { WAITING_STATE_LABELS } from '../admissions/waiting'
 
 // 數字欄位補上單位，不讓人猜「24」是小時還是天。
 const AUDIT_FIELD_UNITS: Record<string, string> = {
@@ -480,6 +483,10 @@ const AUDIT_METADATA_FORMATTERS: Record<string, AuditFormatter> = {
   priority: (v) => `篩選轉換潛力：${({ high: '高', medium: '中', low: '低' } as Record<string, string>)[String(v)] ?? String(v)}`,
   overdue_days: (v) => `只匯出參觀滿 ${countOf(v)} 天仍未預繳`,
   cold_only: (v) => (v ? '只匯出冷名單' : null),
+  // 未預繳名單匯出的是哪一種（2026-12-23）；訪視明細匯出「待處理」的哪一項、近 30 天的哪一種。
+  waiting_state: (v) => `只匯出：${(WAITING_STATE_LABELS as Record<string, string>)[String(v)] ?? String(v)}`,
+  missing_field: (v) => `待處理：${(MISSING_OPTIONS as Record<string, string>)[String(v)] ?? String(v)}`,
+  recent_event: (v) => `只匯出：${(RECENT_LABELS as Record<string, string>)[String(v)] ?? String(v)}`,
   // 後端用「+」串起同時套用的條件（district+village）；舊紀錄只有單一值。
   area: (v) => `篩選區域：${String(v).split('+').map((part) => ({ district: '指定行政區', village: '指定里', no_village: '未定位到里' } as Record<string, string>)[part] ?? part).join('、')}`,
   // 參觀後追蹤（不記聯絡內容，只記方式與結果）
@@ -550,6 +557,15 @@ function otherDetail(key: string, value: unknown): string {
   return `${key}：${text.length > 120 ? `${text.slice(0, 120)}…` : text}`
 }
 
+// 改每週場次時，已經有家長、所以維持原樣的那幾天（slot_sync.kept_booked_dates，2026-12-22 起才記）。
+const KEPT_DATES_SHOWN = 12
+function keptDatesText(slotSync: unknown): string {
+  const dates = slotSync && typeof slotSync === 'object' ? (slotSync as Partial<SlotSyncResult>).kept_booked_dates : null
+  if (!Array.isArray(dates) || !dates.length) return ''
+  const days = dates.slice(0, KEPT_DATES_SHOWN).map(date => String(date).slice(5).replace('-', '/')).join('、')
+  return dates.length > KEPT_DATES_SHOWN ? `${days} 等 ${dates.length} 天` : days
+}
+
 export interface AuditDetails {
   /** 翻好的中文細節，一項一句。 */
   lines: string[]
@@ -589,6 +605,8 @@ export function auditMetadataDetails(metadata: Record<string, unknown> | null | 
   if (changes) lines.push(`修改：${changes}`)
   const slotSync = m.slot_sync && typeof m.slot_sync === 'object' ? slotSyncLines(m.slot_sync as Partial<SlotSyncResult>) : []
   if (slotSync.length) lines.push(`場次：${slotSync.join('、')}`)
+  const keptDates = keptDatesText(m.slot_sync)
+  if (keptDates) lines.push(`維持原樣的日期：${keptDates}`)
   return { lines, others }
 }
 
@@ -637,6 +655,8 @@ const AUDIT_SEARCH_TABLES: readonly Record<string, string>[] = [
   RECRUITMENT_ORIGIN_LABELS,
   RECRUITMENT_FIELD_LABELS,
   CONTACT_CHANNEL_LABELS,
+  // 未預繳名單匯出的是哪一種（2026-12-23）。「要補的資料」的代碼（grade、reason…）太常見，展開會撈到一堆無關的紀錄，不放。
+  WAITING_STATE_LABELS, RECENT_LABELS,
   // LINE 群組：通知種類設定、在群組填的招生結果欄位與來源分類（2026-11-17）。
   LINE_GROUP_KIND_LABELS,
   LINE_RECRUITMENT_FIELD_LABELS,
@@ -656,16 +676,27 @@ const AUDIT_SEARCH_TABLES: readonly Record<string, string>[] = [
 /** 和後端 audit_service.MAX_SEARCH_TERMS 一致。 */
 export const AUDIT_SEARCH_MAX_TERMS = 30
 
+// 園方的說法 → 紀錄裡的叫法：按鈕寫「沒來」「更改密碼」，紀錄寫的是「未到場」「變更自己的密碼」（2026-12-22）。
+const AUDIT_SEARCH_ALIASES: Readonly<Record<string, string>> = {
+  沒來: '未到場',
+  到了: '已到場',
+  改場次: '改期',
+  換場次: '改期',
+  首頁標語: '首頁大圖標語',
+  換密碼: '變更自己的密碼',
+  更改密碼: '變更自己的密碼',
+}
+
 /** 搜尋字 → 送給後端的詞（原字在第一個，最多 30 個）。空白回空陣列。 */
 export function auditSearchTerms(keyword: string): string[] {
   const word = keyword.trim().slice(0, 100)
   if (!word) return []
-  const needle = word.toLocaleLowerCase()
+  const needles = [word, AUDIT_SEARCH_ALIASES[word] ?? word].map(text => text.toLocaleLowerCase())
   const terms = [word]
   for (const table of AUDIT_SEARCH_TABLES) {
     for (const [code, label] of Object.entries(table)) {
       if (terms.length >= AUDIT_SEARCH_MAX_TERMS) return terms
-      if (label.toLocaleLowerCase().includes(needle) && !terms.includes(code)) terms.push(code)
+      if (needles.some(needle => label.toLocaleLowerCase().includes(needle)) && !terms.includes(code)) terms.push(code)
     }
   }
   return terms

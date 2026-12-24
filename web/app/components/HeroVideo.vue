@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { HOME_HERO_SIZES } from '~/utils/responsive-image'
+import { punctuationBreaks } from '~/utils/phrase'
 import { backgroundVideoSrc, heroAv1Src, heroAv1Verdict, heroMayAutoplay, mayAutoplay, preferAv1, type ConnectionInfo } from '~/utils/media-policy'
 import { COMPACT_ENTRANCE_MEDIA } from '~/utils/entrance-timeline'
 import { heroImageAttrs, mediaImageAttrs } from '~/utils/media-image'
@@ -200,7 +201,8 @@ onMounted(() => {
   if (sectionEl.value) {
     watcher = new IntersectionObserver(
       (entries) => {
-        onScreen = entries[0]?.isIntersecting ?? true
+        // 快速來回捲時同一批會有好幾筆，最後一筆才是現在的狀態（同五校輪播，2026-12-24）
+        onScreen = entries.at(-1)?.isIntersecting ?? true
         applyPlayback()
       },
       { threshold: 0 }
@@ -260,7 +262,7 @@ onUnmounted(() => {
               </span>
             </h1>
             <p>
-              <span v-for="line in heroText.copyLines" :key="line" class="hero-copy-line">{{ line }}</span>
+              <span v-for="line in heroText.copyLines" :key="line" class="hero-copy-line"><template v-for="(part, k) in punctuationBreaks(line)" :key="k"><wbr v-if="k">{{ part }}</template></span>
             </p>
             <!-- useHomeReveal 需要這個容器（揭幕時設 inert）；「找校區」2026-09-30 拿掉後留空。 -->
             <div ref="actionsEl" class="studio-actions" />

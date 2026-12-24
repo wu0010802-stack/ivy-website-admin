@@ -109,8 +109,8 @@ async def test_queries_google_four_times_with_the_documented_request(google, adm
     start, end = (today_local() - timedelta(days=27)).isoformat(), today_local().isoformat()
     for call in fake.query_calls:
         assert call["startDate"] == start and call["endDate"] == end
-        # 搜尋字詞多抓到 500 個（分群與曝光多點擊少用，2026-11-20），其他維度 25 列。
-        assert call["rowLimit"] == (500 if call.get("dimensions") == ["query"] else 25)
+        # 搜尋字詞多抓到 500 個（分群與曝光多點擊少用，2026-11-20）；頁面也是（合併同一頁的不同網址，2026-12-24）；其他 25 列。
+        assert call["rowLimit"] == (500 if call.get("dimensions") in (["query"], ["page"]) else 25)
         assert call["type"] == "web"
         # 一次只問一個維度：query×page 合併會被 Search Console 匿名化丟掉大半。
         assert len(call.get("dimensions", [])) <= 1

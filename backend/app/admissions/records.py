@@ -13,6 +13,8 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import re
+import unicodedata
 import uuid
 from datetime import date, datetime, timezone
 from typing import Literal
@@ -22,7 +24,7 @@ from sqlalchemy import ColumnElement, and_, func, literal_column, or_, select, t
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.admissions import academic, constants
+from app.admissions import academic, completeness, constants
 from app.admissions.models import RecruitmentEventLog, RecruitmentVisit
 from app.auth.models import User
 from app.auth.permissions import covers_campus
@@ -37,9 +39,40 @@ _FollowUpKind = Literal[constants.FOLLOW_UP_KINDS]
 _Stage = Literal[constants.STAGES]
 _NoDepositReason = Literal[constants.NO_DEPOSIT_REASONS]
 _GeoFilter = Literal["no_village"]
+# 同 facts.RecentEvent（不在模組層匯入 facts：它匯入 funnel，會循環）。
+_RecentFilter = Literal["visits", "deposits", "enrollments"]
 # 退出原因分類篩選（2026-10-15）：八項，或 unclassified＝已退出但沒有分類。
 _WithdrawFilter = Literal[(*constants.WITHDRAW_REASON_CATEGORIES, constants.WITHDRAW_UNCLASSIFIED)]
 _PRIORITY_OF = {reason: level for level, reasons in constants.NO_DEPOSIT_PRIORITY.items() for reason in reasons}
+
+
+# 只含數字與電話符號的搜尋字才拿數字去比電話；「建國路 123」這種含文字的不算。
+_PHONE_TERM_RE = re.compile(r"[0-9\s()+\-]+")
+# 不滿 4 碼時照原文比對就好，去掉符號再比會撈出一大批。
+_PHONE_TERM_MIN_DIGITS = 4
+
+
+# 帶國碼的完整號碼（886、00886，後面接 8–9 碼，有沒有多寫一個 0 都算）；不到這個長度的是市話片段，不當國碼。
+_COUNTRY_CODE = r"^(00)?8860?([1-9][0-9]{7,8})$"
+_FULLWIDTH_DIGITS = "０１２３４５６７８９"
+
+
+def _phone_digits(term: str) -> str | None:
+    """搜尋字像電話時回傳它的數字（全形當半形、國碼換成 0 開頭），不像就回 None。"""
+    term = unicodedata.normalize("NFKC", term)
+    if not _PHONE_TERM_RE.fullmatch(term):
+        return None
+    digits = re.sub(r"[^0-9]", "", term)
+    if len(digits) < _PHONE_TERM_MIN_DIGITS:
+        return None
+    return re.sub(_COUNTRY_CODE, r"0\2", digits)
+
+
+def _stored_phone_digits():
+    """存的電話換成同一種寫法再比（2026-12-24）：手動新增的照使用者打的原樣存，可能是 +886 或全形數字。
+    在查詢這一側換，畫面照舊顯示原本的寫法，舊資料也不必補。"""
+    halfwidth = func.translate(RecruitmentVisit.phone, _FULLWIDTH_DIGITS, "0123456789")
+    return func.regexp_replace(func.regexp_replace(halfwidth, "[^0-9]", "", "g"), _COUNTRY_CODE, r"0\2")
 
 
 class RecordNotFound(Exception):
@@ -417,6 +450,16 @@ class RecruitmentVisitFilters:
             default=None,
             description="no_village：未定位到里（有地址、但只到區、未定位、待比對或沒有比對結果；沒填地址與已匿名化的不算）",
         ),
+        missing: completeness.MissingField | None = Query(
+            default=None,
+            description="要補的資料（2026-12-23，招生進度點過來）。近半年參觀、還沒填的欄位：grade 班別、category 來源分類、"
+            "guide 帶參觀老師、reason 未預繳原因；不限參觀時間：term 入學學期沒填、enroll 已預繳而入學學期開始滿兩週還沒標記註冊、"
+            "follow_up 已預繳而約好的聯絡時間到了、withdraw_reason 退出原因沒分類",
+        ),
+        recent: _RecentFilter | None = Query(
+            default=None,
+            description="近 30 天（含今天）發生的（2026-12-23，招生進度的數字點過來）：visits 參觀、deposits 收到預繳（之後退出的也算）、enrollments 註冊",
+        ),
         search: str | None = Header(default=None, alias=SEARCH_HEADER, description=SEARCH_HEADER_DESCRIPTION),
     ) -> None:
         # 後台把搜尋字、家長介紹與來源備註放 header（可能是人名，見 common/search_header.py）；查詢參數照收。
@@ -444,6 +487,8 @@ class RecruitmentVisitFilters:
         self.district = district.strip() or None if district else None
         self.village = village.strip() or None if village else None
         self.geo = geo
+        self.missing = missing
+        self.recent = recent
         if self.village and not self.district:
             # 里名在不同行政區會重複（例：中正里）：只給里會把別區的也撈進來。
             raise HTTPException(
@@ -454,6 +499,7 @@ class RecruitmentVisitFilters:
     def apply(self, stmt, *, current_user_id: uuid.UUID | None = None):
         """current_user_id 給 owner=me 用（路由傳入目前登入的帳號）。"""
         from app.admissions import follow_up
+        from app.admissions.facts import recent_condition
         from app.admissions.funnel import stage_condition
 
         stmt = stmt.where(RecruitmentVisit.campus_key == self.campus_key)
@@ -493,21 +539,28 @@ class RecruitmentVisitFilters:
             stmt = stmt.where(follow_up.owner_condition(self.owner, current_user_id))
         if self.district or self.village or self.geo:
             stmt = self._apply_area(stmt)
+        if self.missing:
+            stmt = stmt.where(completeness.missing_condition(self.missing, _now()))
+        if self.recent:
+            stmt = stmt.where(recent_condition(self.recent, today_local()))
         if self.q:
             # 使用者打的 % 與 _ 是字面值（同 booking 的 VisitRequestFilters）。
             needle = self.q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
             pattern = f"%{needle}%"
-            stmt = stmt.where(
-                or_(
-                    RecruitmentVisit.child_name.ilike(pattern, escape="\\"),
-                    RecruitmentVisit.english_name.ilike(pattern, escape="\\"),
-                    RecruitmentVisit.contact_name.ilike(pattern, escape="\\"),
-                    RecruitmentVisit.phone.like(pattern, escape="\\"),
-                    RecruitmentVisit.address.ilike(pattern, escape="\\"),
-                    RecruitmentVisit.notes.ilike(pattern, escape="\\"),
-                    RecruitmentVisit.parent_response.ilike(pattern, escape="\\"),
-                )
-            )
+            matches = [
+                RecruitmentVisit.child_name.ilike(pattern, escape="\\"),
+                RecruitmentVisit.english_name.ilike(pattern, escape="\\"),
+                RecruitmentVisit.contact_name.ilike(pattern, escape="\\"),
+                RecruitmentVisit.phone.like(pattern, escape="\\"),
+                RecruitmentVisit.address.ilike(pattern, escape="\\"),
+                RecruitmentVisit.notes.ilike(pattern, escape="\\"),
+                RecruitmentVisit.parent_response.ilike(pattern, escape="\\"),
+            ]
+            # 手動新增的電話照原樣存（0912-345-000），兩邊都去掉符號再比，
+            # 接待用來電號碼才找得到人、不會重複建檔（2026-12-22）。
+            if digits := _phone_digits(self.q):
+                matches.append(_stored_phone_digits().like(f"%{digits}%"))
+            stmt = stmt.where(or_(*matches))
         return stmt
 
     def _apply_area(self, stmt):

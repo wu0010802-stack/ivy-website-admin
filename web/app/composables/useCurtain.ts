@@ -36,6 +36,7 @@ export function useCurtain(
   let reduceQuery: MediaQueryList | null = null
   let panelObserver: ResizeObserver | null = null
   let bodyObserver: ResizeObserver | null = null
+  let focusRoot: HTMLElement | null = null
 
   const clamp = (n: number) => Math.max(0, Math.min(1, n))
 
@@ -92,6 +93,18 @@ export function useCurtain(
     update()
   }
 
+  // 下層用負邊距疊在 panel 底下，幾何上已經在視窗內，鍵盤 Tab 過去時瀏覽器不會捲動，焦點就藏在還沒擦掉的 panel 後面
+  // （2026-12-24，手機的五校第一個分頁）。等瀏覽器自己捲完再看：還被蓋住就捲到這道簾幕擦完的位置。滑鼠、觸控點擊不動。
+  function onFocusIn(event: FocusEvent) {
+    const target = event.target
+    if (!(target instanceof HTMLElement) || trackRef.value?.contains(target) || !target.matches(':focus-visible')) return
+    requestAnimationFrame(() => {
+      if (disposed || rootRef.value?.dataset.motion !== 'on' || document.activeElement !== target) return
+      const progress = clamp((window.scrollY - start) / distance)
+      if (progress < 1 && target.getBoundingClientRect().top < (1 - progress) * screen) window.scrollTo(0, Math.ceil(start + distance))
+    })
+  }
+
   function onResize() {
     if (rootRef.value && readMotionViewport(rootRef.value) !== viewport) scheduleMeasure()
   }
@@ -107,6 +120,8 @@ export function useCurtain(
     reduceQuery.addEventListener('change', measure)
     // 擦除邊的遮罩圖非同步產生，好了之後補畫目前這一幀
     if (edge) watch(edge, () => { lastProgress = undefined; schedule() })
+    focusRoot = rootRef.value
+    focusRoot?.addEventListener('focusin', onFocusIn)
     if (panelRef.value) {
       panelObserver = new ResizeObserver(scheduleMeasure)
       panelObserver.observe(panelRef.value)
@@ -128,6 +143,7 @@ export function useCurtain(
     cancelAnimationFrame(measureFrame)
     panelObserver?.disconnect()
     bodyObserver?.disconnect()
+    focusRoot?.removeEventListener('focusin', onFocusIn)
     window.removeEventListener('scroll', schedule)
     window.removeEventListener('resize', onResize)
     reduceQuery?.removeEventListener('change', measure)

@@ -791,7 +791,7 @@ describe('招生機會著色（2026-10-13 規格 7.2）', () => {
       'area-village area-village--l0',
     ])
     expect(wrapper.findAll('.area-legend--signals li').map((item) => item.text()))
-      .toEqual(['明顯偏少', '差不多', '比附近多', '孩子少、還不判斷、在半徑外或沒有人口資料'])
+      .toEqual(['明顯偏少', '差不多', '比附近多', '應來的人太少、還不判斷、在半徑外或沒有人口資料'])
   })
 
   it('半徑內但人口表沒有的里：不上色（不是半徑外，但也沒有可比的孩子數）', async () => {

@@ -66,3 +66,13 @@ export function phraseChunks(text: string, segment: Segment | null = null): stri
   if (lead) { if (chunks.length && letters(chunks.at(-1)!) < MAX) chunks[chunks.length - 1] += lead; else chunks.push(lead) }
   return chunks
 }
+
+/**
+ * 照標點切段（標點與緊接的後引號、後括號跟著前一段），接起來和原文一字不差；元件在段與段之間放 <wbr>。
+ * 給「word-break: keep-all、只在標點後換行」的長句用：Chrome 會在標點後換行，Safari 的 keep-all 只認空白與 <wbr>，
+ * 沒有 <wbr> 時一句比一行長就硬切，「、」跑到行首、句號自己一行（2026-12-24，WebKitGTK 對照）。
+ * 只看標點、不斷詞，所以伺服器與瀏覽器切出來一定相同。
+ */
+export function punctuationBreaks(text: string): string[] {
+  return text.match(/[^，。、；：！？]*[，。、；：！？]+[」』）》〉】]*|[^，。、；：！？]+$/gu) ?? []
+}

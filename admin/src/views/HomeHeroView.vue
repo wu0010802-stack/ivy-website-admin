@@ -48,7 +48,8 @@ onMounted(editor.load)
 
 <template>
   <ContentEditor :editor="editor">
-    <template #lead>首頁大圖（影片）旁的標語。標語每行最多 24 字，建議控制在 14 字內，手機上更容易閱讀。大標題由官網設計固定，不在這裡修改。</template>
+    <template #lead>首頁大圖（影片）旁的標語。</template>
+    <template #lead-more>標語每行最多 24 字，建議控制在 14 字內，手機上更容易閱讀。大標題由官網設計固定，不在這裡修改。</template>
 
     <el-form v-readonly-values="editor.readOnly.value" label-position="top" :disabled="editor.readOnly.value" @submit.prevent>
       <el-form-item v-for="(_, i) in editor.form.value.copy_lines" :key="i" :label="`標語第 ${i + 1} 行`">

@@ -45,13 +45,11 @@ for (const { name, device } of VIEWPORTS) {
     await expect(page.getByText('統計範圍：')).toHaveCount(0)
     // 這一頁不分入學學年學期：頁首只剩校區，學年學期不出現。
     await expect(page.getByText('資料時間')).toHaveCount(0)
-    if (name === '1440') {
-      await expect(page.locator('.admissions__filters').getByRole('combobox', { name: '校區' })).toBeVisible()
-      await expect(page.locator('.admissions__filters').getByRole('combobox', { name: '入學學年' })).toHaveCount(0)
-      await expect(page.locator('.admissions__filters').getByRole('combobox', { name: '入學學期' })).toHaveCount(0)
-    } else {
-      await expect(page.locator('.admissions__summary')).not.toContainText('學年')
-    }
+    // 手機也直接放校區選單（2026-12-23 起只有一個條件時不收成「更改條件」）。
+    await expect(page.locator('.admissions__summary')).toHaveCount(0)
+    await expect(page.locator('.admissions__filters').getByRole('combobox', { name: '校區' })).toBeVisible()
+    await expect(page.locator('.admissions__filters').getByRole('combobox', { name: '入學學年' })).toHaveCount(0)
+    await expect(page.locator('.admissions__filters').getByRole('combobox', { name: '入學學期' })).toHaveCount(0)
     // 更新時間在分頁頂端寫一次（「開站至今」選單上已經寫了，那一行不重複期間）。
     await expect(page.locator('[data-test="booking-meta"]')).toContainText('更新')
     await expectNoHorizontalOverflow(page)
@@ -76,17 +74,23 @@ test('分校管理者看不到招生統計：側欄沒有，直接開網址被�
 })
 
 for (const { name, device } of VIEWPORTS) {
-  // 2026-11-12 起成效統計分四類（按鈕群組，不是 role=tab）；舊連結的 ?tab=booking 認不得，回到第一類「瀏覽與速度」。
-  test(`${name}px：成效統計沒有參觀預約的統計，舊連結回到瀏覽與速度`, async ({ browser }) => {
+  // 2026-11-12 起成效統計分幾類（按鈕群組，不是 role=tab）；舊連結的 ?tab=booking 認不得，回到第一類
+  // （2026-12-23 起是「總覽」：線上預約只有合計與各校筆數，流程、結果、班別都在招生統計）。
+  test(`${name}px：成效統計沒有參觀預約的統計，舊連結回到總覽`, async ({ browser }) => {
     const { context, page } = await openAs(browser, 'super_admin', device)
     await gotoAdmin(page, '/analytics?tab=booking', '成效統計')
-    await expect(page.getByRole('heading', { level: 2, name: /^瀏覽次數/ })).toBeVisible()
+    await expect(page.getByRole('button', { name: '總覽', pressed: true })).toBeVisible()
+    await expect(page.locator('[data-test="overview-lede"]')).toBeVisible()
+    await expect(page.locator('[data-test="overview-figure-sessions"]')).toBeVisible()
+    // 另一頭的「網站狀況」也開得起來。
+    await page.getByRole('button', { name: '網站狀況' }).click()
     await expect(page.getByRole('heading', { level: 2, name: /^網頁速度/ })).toBeVisible()
+    await page.getByRole('button', { name: '總覽' }).click()
     await expect(page.getByRole('tab')).toHaveCount(0)
     await expect(page.getByRole('heading', { name: /預約流程|預約結果|預約孩子的班別/ })).toHaveCount(0)
     await expectNoHorizontalOverflow(page)
     mkdirSync(SHOTS, { recursive: true })
-    await page.screenshot({ path: path.join(SHOTS, `analytics-traffic-only-${name}.png`), fullPage: true })
+    await page.screenshot({ path: path.join(SHOTS, `analytics-overview-${name}.png`), fullPage: true })
     await context.close()
   })
 }

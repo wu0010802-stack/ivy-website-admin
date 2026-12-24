@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from app.booking import exclusion, pending_kinds, slot_service
+from app.booking import admissions_filled, exclusion, pending_kinds, slot_service
 from app.booking.attention import needs_attention_condition
 from app.booking.models import BookingConfig, BookingMode, OutboxMessage, VisitRequest, VisitRequestStatus, VisitSlot
 from app.campuses.models import Campus
@@ -32,13 +32,15 @@ async def get_dashboard_summary(
     *,
     include_shared_content: bool = False,
     include_shared_reviews: bool = False,
+    include_admissions: bool = False,
 ) -> dict:
     """campus_keys 為 None 代表 super_admin（不限校區）；否則只統計
     這個使用者有權限的校區，天然不會洩漏其他校的數字。
 
     共用內容（首頁、消息、頁尾…）的待發布、素材問題與排程失敗只算給能編
     共用內容的人（include_shared_content，和後台共用內容頁進不進得去同一條
-    規則）；送審只算給能發布共用內容的人（include_shared_reviews）。"""
+    規則）；送審只算給能發布共用內容的人（include_shared_reviews）。
+    今日名單的 admissions_filled 只給看得到招生的人（include_admissions），其餘是 None。"""
     now = datetime.now(timezone.utc)
     # 「今天」要用園方所在時區算。原本用 UTC 的日界線，台北時間
     # 00:00–08:00 之間整個儀表板都會顯示成前一天的名單。
@@ -62,6 +64,7 @@ async def get_dashboard_summary(
             VisitRequest.campus_key,
             VisitSlot.start_time,
             VisitSlot.end_time,
+            admissions_filled.column(include=include_admissions),
         )
         .join(VisitSlot, VisitRequest.slot_id == VisitSlot.id)
         .where(
@@ -84,6 +87,7 @@ async def get_dashboard_summary(
             "campus_key": row.campus_key,
             "start_time": row.start_time.isoformat(),
             "end_time": row.end_time.isoformat(),
+            "admissions_filled": row.admissions_filled,
         }
         for row in (await db.execute(today_rows_stmt)).all()
     ]
@@ -194,8 +198,8 @@ async def get_dashboard_summary(
 
     # 本週五校（2026-10-06 總覽行程板）：今天起七天內各校已預約幾組、還可約幾組。
     # 「已預約」算占名額的案件（已確認、已到場、未到場），和月曆的已排數一致；
-    # 「還可約」只有自選場次的校才有，暫停或其他方式回 None（畫面寫「未開放」或方式）。
-    week_campuses = await _week_campuses(db, all_campus_keys, configs_by_campus, today)
+    # 「還可約」和官網同一個判斷（已開始、太接近而官網不給約的不算，2026-12-24），只有自選場次的校才有，暫停或其他方式回 None（畫面寫「未開放」或方式）。
+    week_campuses = await _week_campuses(db, all_campus_keys, configs_by_campus, now)
 
     # outbox 本身沒有校區欄位，要經案件取得校區，否則分校帳號會看到全站數字。
     failed_notifications_stmt = _scope(
@@ -226,8 +230,9 @@ async def get_dashboard_summary(
     }
 
 
-async def _week_campuses(db: AsyncSession, campus_keys: list[str], configs_by_campus: dict, today) -> list[dict]:
+async def _week_campuses(db: AsyncSession, campus_keys: list[str], configs_by_campus: dict, now: datetime) -> list[dict]:
     # 已約／可約講的是名額：排除不釋出名額，所以不扣排除的案件（2026-10-15 排除規格 §3.3，計畫裁定 P10）。
+    today = today_local(now)
     week_end = today + timedelta(days=6)
     booked_sub = (
         select(func.count())
@@ -238,7 +243,7 @@ async def _week_campuses(db: AsyncSession, campus_keys: list[str], configs_by_ca
     )
     rows = (
         await db.execute(
-            select(VisitSlot.campus_key, VisitSlot.closed, VisitSlot.capacity, booked_sub).where(
+            select(VisitSlot, booked_sub).where(
                 VisitSlot.campus_key.in_(campus_keys),
                 VisitSlot.slot_date >= today,
                 VisitSlot.slot_date <= week_end,
@@ -247,10 +252,11 @@ async def _week_campuses(db: AsyncSession, campus_keys: list[str], configs_by_ca
     ).all()
     booked: dict[str, int] = {key: 0 for key in campus_keys}
     open_seats: dict[str, int] = {key: 0 for key in campus_keys}
-    for campus_key, closed, capacity, booked_count in rows:
-        booked[campus_key] += booked_count
-        if not closed:
-            open_seats[campus_key] += max(capacity - booked_count, 0)
+    windows = {key: slot_service.window_for(configs_by_campus.get(key)) for key in campus_keys}
+    for slot, booked_count in rows:
+        booked[slot.campus_key] += booked_count
+        if slot_service.is_publicly_bookable(slot, now, **windows[slot.campus_key]):
+            open_seats[slot.campus_key] += max(slot.capacity - booked_count, 0)
     result = []
     for key in campus_keys:
         config = configs_by_campus.get(key)

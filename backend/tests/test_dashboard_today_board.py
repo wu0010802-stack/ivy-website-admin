@@ -48,7 +48,7 @@ async def test_today_list_and_week_campuses(admin_client, minghua_client, db_ses
     assert set(week) == {"yihua", "minghua", "chongde", "international", "renwu"}
     assert week["yihua"]["mode"] == "slots"
     assert week["yihua"]["booked"] == 3  # 今天 2 組（含已到場）＋三天後 1 組，下週的不算
-    assert week["yihua"]["open"] == 2  # (3-2)+(2-1)
+    assert week["yihua"]["open"] == 1  # 三天後 2-1；今天那場離開場不到 24 小時，官網不給約，不算（2026-12-24）
     assert week["minghua"] == {"campus_key": "minghua", "mode": "paused", "booked": 0, "open": None}
 
     minghua = (await minghua_client.get(f"{BASE}/dashboard")).json()

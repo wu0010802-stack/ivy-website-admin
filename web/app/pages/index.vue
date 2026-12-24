@@ -27,7 +27,8 @@ const chapters = computed(() => {
   if (!content) return []
   return [
     { id: content.home.about.anchorId },
-    { id: content.dayExperience.sectionId, after: '.belief-reveal-track' },
+    // 區塊自己在簾幕裡是 sticky，從下面往上捲會量到釘住後的位置、捲過頭（2026-12-24）。
+    { id: content.dayExperience.sectionId, after: '.belief-reveal-track', pinned: true },
     // 五校區塊包在最新消息簾幕的 sticky 裡，照錨點捲會量到釘住後的位置、捲過頭（2026-10-12）。
     // 最新消息關閉時沒有那道簾幕，五校區塊不釘住。
     { id: 'campuses', after: '.day-reveal-track', pinned: showNews.value },

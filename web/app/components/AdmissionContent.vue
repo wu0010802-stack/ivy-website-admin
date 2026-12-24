@@ -194,6 +194,10 @@ function openFaqFromHash() {
   const raw = decodeURIComponent(location.hash.slice(1))
   const id = FAQ_ALIASES[raw] ?? raw
   if (id !== raw) document.getElementById(id)?.scrollIntoView()
+  openFaq(id)
+}
+/** 頁內連到某一題（「看費用怎麼算」）也直接打開：網址已經是同一個錨點時不會有 hashchange，收起來的題目就打不開（2026-12-24）。 */
+function openFaq(id: string) {
   const target = id ? document.getElementById(id) : null
   if (target instanceof HTMLDetailsElement && root.value?.contains(target)) target.open = true
 }
@@ -470,7 +474,8 @@ onBeforeUnmount(() => {
       <div class="ap-wrap">
         <div class="ap-runhead"><span>{{ chapterOf('newcomer')?.no }}・新生準備</span><span>第 {{ chapterOf('newcomer')?.page }} 頁</span></div>
         <div class="ap-head">
-          <h2 id="newcomer-title">新生入學二部曲</h2>
+          <!-- 「二部曲」是園方原文；後台的階段可以是 0–4 個，不是兩個時改用章名（2026-12-24） -->
+          <h2 id="newcomer-title">{{ admission.phases.length === 2 ? '新生入學二部曲' : '新生準備' }}</h2>
         </div>
         <div v-if="admission.phases.length" class="ap-phases">
           <article v-for="(phase, p) in admission.phases" :key="p" class="ap-phase">
@@ -611,7 +616,7 @@ onBeforeUnmount(() => {
                       </ul>
 
                       <template v-if="item.link">
-                        <a v-if="item.link.href.startsWith('#')" class="ap-faq-link" :href="item.link.href">{{ item.link.label }}<svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow-right" /></svg></a>
+                        <a v-if="item.link.href.startsWith('#')" class="ap-faq-link" :href="item.link.href" @click="openFaq(item.link.href.slice(1))">{{ item.link.label }}<svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow-right" /></svg></a>
                         <NuxtLink v-else class="ap-faq-link" :to="item.link.href">{{ item.link.label }}<svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow-right" /></svg></NuxtLink>
                       </template>
                     </div>

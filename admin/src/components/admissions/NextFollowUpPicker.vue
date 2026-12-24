@@ -17,6 +17,10 @@ function disablePast(date: Date): boolean {
   today.setHours(0, 0, 0, 0)
   return date.getTime() < today.getTime()
 }
+
+// 這一欄在視窗最下面，手機上日曆（504px）上下都放不下時預設會開到畫面外，一個日子都看不到：
+// 改成往上移、蓋住欄位，整個日曆留在畫面裡（日曆上方自己有日期與時間可以打）。
+const keepOnScreen = { modifiers: [{ name: 'preventOverflow', options: { altAxis: true, tether: false, padding: { top: 8, bottom: 8 } } }] }
 </script>
 
 <template>
@@ -36,6 +40,7 @@ function disablePast(date: Date): boolean {
       aria-label="自選下次聯絡時間"
       :disabled-date="disablePast"
       :default-time="new Date(2000, 0, 1, 10, 0, 0)"
+      :popper-options="keepOnScreen"
       :disabled="props.disabled"
       class="next-follow-up__custom"
     />

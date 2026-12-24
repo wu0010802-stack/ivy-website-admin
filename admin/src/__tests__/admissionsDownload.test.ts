@@ -2,7 +2,7 @@
 // 失敗時寫成中文提示，不產生檔案。
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
-import { ElCheckbox, ElSelect } from 'element-plus'
+import { ElSelect } from 'element-plus'
 import RecordsTab from '../components/admissions/RecordsTab.vue'
 import NoDepositList from '../components/admissions/NoDepositList.vue'
 import { ApiError } from '../api/client'
@@ -24,7 +24,7 @@ const RECORDS = '/admin/admissions/records'
 const NO_DEPOSIT = '/admin/admissions/no-deposit-records'
 const recordProps = { campusKey: 'yihua', schoolYear: 115, semester: 1, month: '115.09', visitRequestId: '' }
 const noDepositProps = { campusKey: 'yihua', schoolYear: 115, semester: 1 }
-const noDeposit = { total: 0, page: 1, page_size: 50, summary: { high_potential_count: 0, overdue_followup_count: 0, cold_count: 0 }, records: [] }
+const noDeposit = { total: 0, page: 1, page_size: 50, summary: { high_potential_count: 0, overdue_followup_count: 0, cold_count: 0 }, states: { contact: 0, due: 0, never: 0, open: 0, dropped: 0, passed: 0 }, records: [] }
 
 /** 篩選條件（去掉分頁）轉成可以直接比對的物件。 */
 const withoutPaging = (query: URLSearchParams) => {
@@ -144,7 +144,7 @@ describe('訪視明細匯出 CSV', () => {
 })
 
 describe('未預繳名單匯出 CSV', () => {
-  it('送出目前的潛力、原因、班別篩選（預設高潛力優先）', async () => {
+  it('送出目前這一種（預設該聯絡的）與篩選，不帶頁碼', async () => {
     mockGet({ [NO_DEPOSIT]: noDeposit })
     const { wrapper } = await mountWith(NoDepositList, { props: noDepositProps })
     await button(wrapper, '匯出 CSV')!.trigger('click')
@@ -154,20 +154,19 @@ describe('未預繳名單匯出 CSV', () => {
     const query = queryOf(path)
     expect(query.get('campus_key')).toBe('yihua')
     expect(query.get('school_year')).toBe('115')
-    expect(query.get('priority')).toBe('high')
+    expect(query.get('state')).toBe('contact')
     expect(query.has('page')).toBe(false)
     expect(filename).toMatch(/^未預繳名單-義華-\d{4}-\d{2}-\d{2}\.csv$/)
   })
 
-  it('改了原因、班別、逾 14 天、冷名單後，匯出的篩選和列表送的完全一樣', async () => {
+  it('換了分頁、潛力、原因、班別、參觀多久後，匯出的篩選和列表送的完全一樣', async () => {
     const get = mockGet({ [NO_DEPOSIT]: noDeposit })
-    const { wrapper } = await mountWith(NoDepositList, { props: noDepositProps })
-    const [, reasonSelect, gradeSelect] = wrapper.findAllComponents(ElSelect)
-    const [overdueBox, coldBox] = wrapper.findAllComponents(ElCheckbox)
+    const { wrapper } = await mountWith(NoDepositList, { props: { ...noDepositProps, tab: 'open' } })
+    const [prioritySelect, reasonSelect, gradeSelect, sinceSelect] = wrapper.findAllComponents(ElSelect)
+    prioritySelect!.vm.$emit('update:modelValue', 'high')
     reasonSelect!.vm.$emit('update:modelValue', '費用考量')
     gradeSelect!.vm.$emit('update:modelValue', '小班')
-    overdueBox!.vm.$emit('update:modelValue', true)
-    coldBox!.vm.$emit('update:modelValue', true)
+    sinceSelect!.vm.$emit('update:modelValue', '14')
     await flushPromises()
 
     const listQuery = queryOf(pathsTo(get, `${NO_DEPOSIT}?`).at(-1)!)
@@ -175,7 +174,7 @@ describe('未預繳名單匯出 CSV', () => {
     await flushPromises()
     const query = queryOf(vi.mocked(downloadServerCsv).mock.calls.at(-1)![0])
     expect(Object.fromEntries(query)).toEqual({
-      campus_key: 'yihua', school_year: '115', semester: '1', reason: '費用考量', grade: '小班', priority: 'high', overdue_days: '14', cold_only: 'true',
+      campus_key: 'yihua', school_year: '115', semester: '1', reason: '費用考量', grade: '小班', priority: 'high', overdue_days: '14', state: 'open',
     })
     expect(withoutPaging(query)).toEqual(withoutPaging(listQuery))
   })
@@ -195,13 +194,13 @@ describe('未預繳名單匯出 CSV', () => {
   it('匯出鈕旁寫明範圍是目前篩選的全部結果（不只本頁），並用 aria-describedby 接給按鈕', async () => {
     mockGet({ [NO_DEPOSIT]: noDeposit })
     const { wrapper } = await mountWith(NoDepositList, { props: noDepositProps })
-    const exportButton = wrapper.get('button.el-button--small[aria-describedby]')
+    const exportButton = wrapper.get('.nd-export button[aria-describedby]')
     expect(exportButton.text()).toBe('匯出 CSV')
     const hint = wrapper.get(`#${exportButton.attributes('aria-describedby')}`)
     expect(hint.text()).toBe('匯出範圍：目前篩選的全部結果（不只本頁）')
     // id 來自 useId()，不和同畫面其他元件（例如訪視明細的說明、這張表的標題）撞。
     expect(wrapper.findAll(`#${hint.attributes('id')}`)).toHaveLength(1)
-    expect(hint.attributes('id')).not.toBe(wrapper.get('h3').attributes('id'))
+    expect(hint.attributes('id')).not.toBe(wrapper.get('h2').attributes('id'))
   })
 
   it('沒有匯出個資授權的櫃台看不到按鈕，也沒有範圍說明', async () => {

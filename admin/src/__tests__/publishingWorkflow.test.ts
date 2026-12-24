@@ -455,6 +455,37 @@ describe('發布紀錄頁（第 56 條）', () => {
     expect(wrapper.text()).toContain('你只看得到自己負責的校區與共用內容')
   })
 
+  // 2026-12-22：總部管理的內容校區管理者開不了，點下去會被送回起始頁。
+  it('校區管理者：開不了的內容是純文字，自己校的照樣連過去；通知仍可標記已讀', async () => {
+    const tour = { kind: 'campus_tour', campus_key: 'yihua' }
+    const change = { revision_id: 'r', revision_version: 2, previous_revision_version: 1 }
+    mockPublishingApi({
+      releases: [release('now', { is_current: true, changes: [
+        { ...change, ...tour, content_item_id: 'i1' },
+        { ...change, content_item_id: 'i2', kind: 'campus_profile', campus_key: 'yihua' },
+      ] })],
+      jobs: [job('j1', tour), job('j2'), job('j3', { ...tour, status: 'failed' })],
+      notices: [notice('n1', { content_kind: 'campus_tour' })],
+    })
+    const post = vi.spyOn(api, 'post').mockResolvedValue({ ...notice('n1'), read_at: '2026-12-22T04:00:00Z' } as never)
+    const { global, router } = await setup('/releases', testUser('campus_admin', { campus_keys: ['yihua'] }))
+    const wrapper = mount(PublishHistoryView, { global })
+    wrappers.push(wrapper)
+    await flushPromises()
+    expect(wrapper.get('.release__changes').text()).toContain('校園探索（義華）')
+    expect(wrapper.get('.notice__body').text()).toContain('校園探索（義華）')
+    expect(wrapper.find('a[href="/content/campus-tour?campus=yihua"]').exists()).toBe(false)
+    expect(wrapper.find('a[href="/content/campus-profile?campus=yihua"]').exists()).toBe(true)
+    await button(wrapper, '標記已讀').trigger('click')
+    await flushPromises()
+    expect(post).toHaveBeenCalledWith('/admin/my-notifications/n1/read')
+
+    await router.replace({ query: { tab: 'schedules' } })
+    await flushPromises()
+    expect(wrapper.findAll('.job__main').map((el) => el.get('strong').text())).toEqual(['校園探索（義華）', expect.stringContaining('義華'), '校園探索（義華）'])
+    expect(wrapper.findAll('.job__main a').map((a) => a.attributes('href'))).toEqual(['/content/campus-news?campus=yihua'])
+  })
+
   it('還原不了時列出哪幾項不能發布，並重新讀取紀錄', async () => {
     const get = mockPublishingApi({ releases: [release('now', { is_current: true }), release('old')] })
     vi.spyOn(api, 'post').mockRejectedValue(new ApiError(409, {

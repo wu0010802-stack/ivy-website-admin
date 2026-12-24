@@ -54,7 +54,7 @@ describe('預約全程', () => {
 
   it('全程漏斗與離開的列、各段天數', async () => {
     const { wrapper } = await mountJourney()
-    expect(bodyRows(block(wrapper, '全程漏斗'))[0]).toEqual(['預約案件', '13', '取消率 23.1%（3／13）・樣本較少'])
+    expect(bodyRows(block(wrapper, '全程漏斗'))[0]).toEqual(['預約案件', '13', '取消率（依參觀日） 23.1%（3／13）・樣本較少'])
     expect(bodyRows(block(wrapper, '全程漏斗')).map((row) => row[0])).toEqual(['預約案件', '已到場', '有招生訪視', '預繳過', '註冊過', '預繳後退出'])
     expect(bodyRows(block(wrapper, '家庭在哪裡離開')).map((row) => [row[0], row[1]])).toContainEqual(['參觀後未預繳・逾期', '1'])
     expect(bodyRows(block(wrapper, '各段要花多久'))[1]).toEqual(['參觀到預繳', '5 天', '3', '樣本較少；另有 1 筆沒有預繳日或日期倒置，不納入'])
@@ -195,7 +195,7 @@ describe('預約全程', () => {
     const [filename, csv] = vi.mocked(downloadCsv).mock.calls.at(-1)!
     expect(filename).toBe('招生統計-預約全程-全程漏斗-義華-2026-07-17至2026-10-15.csv')
     // 比率拆成指標、百分比、分子、分母四欄（數字欄 Excel 才能排序、加總），不寫畫面上的整句。
-    expect(csv.slice(1).split('\r\n').slice(0, 2)).toEqual(['階段,人數,比率指標,比率,分子,分母', '預約案件,13,取消率,23.1%,3,13'])
+    expect(csv.slice(1).split('\r\n').slice(0, 2)).toEqual(['階段,人數,比率指標,比率,分子,分母', '預約案件,13,取消率（依參觀日）,23.1%,3,13'])
     await block(wrapper, '各段要花多久').get('[data-test="stats-csv"]').trigger('click')
     const timing = vi.mocked(downloadCsv).mock.calls.at(-1)![1].slice(1).split('\r\n')
     // 中位數寫天數的數字，不寫「5 天」。

@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 import uuid
 from datetime import date, datetime, time
 from typing import Annotated, Literal
 
 from pydantic import (
     AfterValidator,
+    BeforeValidator,
     BaseModel,
     EmailStr,
     Field,
@@ -21,6 +23,7 @@ from app.booking import expected_start as start_rules
 from app.booking import status_groups
 from app.booking.models import BookingMode
 from app.booking.parent_policy import (
+    DEFAULT_CHANGE_DEADLINE_HOURS,
     MAX_CHANGE_DEADLINE_HOURS,
     MIN_CHANGE_DEADLINE_HOURS,
     parent_change_deadline,
@@ -97,6 +100,23 @@ def normalize_phone(value: str) -> str:
     if not _PHONE_PATTERN.fullmatch(normalized):
         raise ValueError("手機號碼格式錯誤，需為 09 開頭的 10 碼數字")
     return normalized
+
+
+def _half_width_email(value):
+    """輸入法在全形狀態打的 Email（ａｂｃ＠…）轉半形再驗證（2026-12-24）：原本照收全形、回「預約成功」，信卻永遠
+    寄不到。Email 的字母、數字、＠、點都要轉，所以用 NFKC；本來就是半形的值不會變。"""
+    return unicodedata.normalize("NFKC", value).strip() if isinstance(value, str) and not value.isascii() else value
+
+
+def _ascii_mailbox(value: str) -> str:
+    # EmailStr 接受 @ 前面放中文等字元的國際化信箱，寄信服務送不出去：寧可請家長重填，也不要收下寄不到的。
+    if not value.rpartition("@")[0].isascii():
+        raise ValueError("Email 的 @ 前面只能用英文、數字與符號")
+    return value
+
+
+# web/app/utils/visit-form.ts 的 normalizeVisitEmail 是同一個規則。
+ContactEmail = Annotated[EmailStr, BeforeValidator(_half_width_email), AfterValidator(_ascii_mailbox)]
 
 
 # 孩子生日的下限：今天（台北）往前 18 年。幼兒園 2–6 歲、課後班到國小，18 年很寬鬆，
@@ -254,6 +274,9 @@ class PublicBookingConfigOut(BaseModel):
     line_pnp_enabled: bool = False
     # 部署有設 LIFF、這校又有開家長 LINE 通知（2026-11-28）：在 LINE App 裡預約會直接綁定 LINE 通知。
     line_liff_enabled: bool = False
+    # 家長線上改時間或取消最晚到參觀前幾小時（2026-12-24）：最短提前時間可以設得比它短，那種場次約好的當下就
+    # 不能線上改了，官網送出前與結果頁要改寫「請來電」。
+    parent_change_deadline_hours: int = DEFAULT_CHANGE_DEADLINE_HOURS
     # 2026-10-02 起官網預約不用勾選同意，不再回同意文字與版本。
     # 預約文案發布中的隱私／個資使用說明；沒有正式說明時為 None，官網不顯示入口。
     privacy_notice: PrivacyNoticeOut | None = None
@@ -273,7 +296,7 @@ class _VisitRequestFields(BaseModel):
     # 新欄位保持選填，既有前端與舊的重試請求不必補資料才能送出。
     child_name: str | None = Field(default=None, min_length=1, max_length=64)
     child_birthdate: date | None = None
-    email: EmailStr | None = Field(default=None, max_length=254)
+    email: ContactEmail | None = Field(default=None, max_length=254)
     referral_sources: list[ReferralSource] = Field(default_factory=list, max_length=len(_REFERRAL_SOURCE_ORDER))
     age: AgeCode | None = None
     preferred_time: ContactTimeCode | None = None
@@ -568,6 +591,9 @@ class VisitRequestDetailOut(BaseModel):
     # 案件列表的顯示與排序輔助，只有 GET /admin/visit-requests 會填。有場次＝場次日期；
     # 沒有場次、已完成（提早到場釋出了場次）＝標記到場當天（台北日期）；其餘 None。
     visited_on: date | None = None
+    # 招生資料填過沒有（2026-12-22，booking/admissions_filled.py），只有案件列表與明細會填：true＝招生訪視
+    # 有帶參觀老師或來源分類、false＝有招生訪視但兩欄都空；沒有招生訪視、招生沒開或看不到招生的人是 None。
+    admissions_filled: bool | None = None
     confirmed_at: datetime | None
     cancelled_at: datetime | None
     cancel_reason: str | None = None
@@ -623,7 +649,7 @@ class ParentDetailsUpdate(BaseModel):
     expected_version: int
     parent_name: str | None = Field(default=None, min_length=1, max_length=64)
     phone: str | None = None
-    email: EmailStr | None = Field(default=None, max_length=254)
+    email: ContactEmail | None = Field(default=None, max_length=254)
     child_name: str | None = Field(default=None, min_length=1, max_length=64)
     child_birthdate: date | None = None
     party_size: int | None = Field(default=None, ge=1, le=10)
@@ -700,7 +726,7 @@ class AdminDetailsUpdate(BaseModel):
     expected_version: int = Field(ge=1)
     parent_name: str | None = Field(default=None, min_length=1, max_length=64)
     phone: str | None = None
-    email: EmailStr | None = Field(default=None, max_length=254)
+    email: ContactEmail | None = Field(default=None, max_length=254)
     child_name: str | None = Field(default=None, max_length=64)
     child_birthdate: date | None = None
     # 預計入學時間（2026-10-15 規格 X5、X8）：格式正確即可（可以填過去的學期）；空字串或 null 是清空。
@@ -802,6 +828,10 @@ class ParentVisitRequestOut(BaseModel):
     # 停課日（2026-10-14）：預約那天園方休假或停班停課，原本的參觀不會進行。這時沒有線上修改
     # 期限（change_deadline 為 null），家長頁改寫「請選擇新的時間，或取消」。
     day_closed: bool = False
+    # 只有改資料（PATCH me）會是 True：這次改了收過修改連結的 Email 或電話，原本的連結已失效、換發了新的；
+    # link_emailed 是新連結會不會寄到家長的 Email（2026-12-24）。
+    link_reissued: bool = False
+    link_emailed: bool = False
 
     @classmethod
     def from_visit_request(
@@ -940,7 +970,7 @@ class ParentAccessLinkCreatedOut(BaseModel):
     manage_url_fragment: str
     expires_at: datetime
     replaced_previous: bool
-    # 會寄信給家長：有 Email、案件有場次、而且有設定寄信（SMTP 或 Resend）。False 時園方要自行轉交連結。
+    # 會寄信給家長：有 Email、場次還沒開始、而且有設定寄信（SMTP 或 Resend）。False 時園方要自行轉交連結。
     emailed: bool = False
 
 
@@ -960,6 +990,9 @@ class VisitRequestFullOut(VisitRequestDetailOut):
     # 已依保存政策匿名化（visit_request.anonymized_at 有值）：資料已被換掉，後台不再開放修改。
     # 後台靠這個旗標判斷，不再比對稱呼字串。
     anonymized: bool
+    # 參觀那天園方休假（含停班停課）而且還沒過，家長不能照常來（2026-12-22，parent_policy.day_closed）。
+    # 只看日期與場次，不看案件狀態。
+    day_closed: bool
 
 
 class AdminDetailsUpdateOut(VisitRequestFullOut):
@@ -1088,6 +1121,8 @@ class VisitScheduleSlotSyncOut(BaseModel):
     capacity_updated: int
     # 不符合新規則，但已有家長排入而維持原樣的場次。
     kept_booked: int
+    # 上面那些場次在哪幾天（由近到遠、不重複；沒有就是空陣列），園方才知道要點月曆上的哪一天。
+    kept_booked_dates: list[date]
     # 存檔當下依新規則補到最遠開放天數的新場次數。
     created: int = 0
 

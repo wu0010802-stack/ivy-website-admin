@@ -156,12 +156,13 @@ function opportunityRow(rows: AreaOpportunityRow[], group: AreaTrendsVillage | u
   if (!rows.length) return null
   if (!group?.merged) {
     const row = rows[0]!
-    const detail = [row.expected === null ? '' : `照附近應有${expectedText(row.expected)}`, signalText(row)].filter(Boolean).join('・')
+    const detail = [row.expected === null ? '' : `照附近應有${expectedText(row.expected, row.signal)}`, signalText(row)].filter(Boolean).join('・')
     return factRow('招生機會', `參觀 ${formatCount(row.visit)} 位（${formatRate(row.rate)}）`, detail)
   }
   const visit = rows.reduce((sum, row) => sum + row.visit, 0)
   // 參觀與照附近應有要涵蓋同一批里：有一個里沒有附近平均就整句不寫，不拿缺一塊的加總去對全組的參觀。
-  const expected = rows.every((row) => row.expected !== null) ? rows.reduce((sum, row) => sum + row.expected!, 0) : null
+  // 收回一位小數（各里表同）：0.3＋0.6＋0.1 會變成 0.9999…，這裡寫「不到 1 位」、表上寫「約 1 位」。
+  const expected = rows.every((row) => row.expected !== null) ? Math.round(rows.reduce((sum, row) => sum + row.expected!, 0) * 10) / 10 : null
   const children = rows.reduce((sum, row) => sum + row.children, 0)
   const rate = children ? (visit / children) * 100 : null
   return factRow('招生機會', `參觀 ${formatCount(visit)} 位（${formatRate(rate)}）`, expected === null ? undefined : `照附近應有${expectedText(expected)}`)

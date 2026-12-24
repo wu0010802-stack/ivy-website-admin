@@ -29,6 +29,7 @@ from app.admissions import opportunity as opportunity_service
 from app.admissions import peer_fees as peer_fees_service
 from app.admissions import potential as potential_service
 from app.admissions import presale_area as presale_area_service
+from app.admissions import progress as progress_service
 from app.admissions import share as share_service
 from app.admissions import stats as stats_service
 from app.admissions import trends as trends_service
@@ -40,6 +41,8 @@ from app.admissions.schemas import (
     AdmissionsAreaOut,
     AdmissionsCompareOut,
     AdmissionsOptionsOut,
+    AdmissionsProgressCampusesOut,
+    AdmissionsProgressOut,
     AdmissionsStaffOut,
     AdmissionsStatsOut,
     AreaBabycareOut,
@@ -85,6 +88,9 @@ from app.operations import audit_service
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/website/v1", tags=["admissions"])
+
+# 未預繳名單的「現在是哪一種」（2026-12-23，waiting.py）；contact＝該聯絡的，是 open 的一部分。
+_NoDepositState = Literal["contact", "open", "dropped", "passed"]
 
 
 def _require_campus(user: User, capability: str, campus_key: str) -> None:
@@ -825,14 +831,38 @@ async def get_admissions_stats(
     return AdmissionsStatsOut.model_validate(result)
 
 
+@router.get("/admin/admissions/progress", response_model=AdmissionsProgressOut)
+async def get_admissions_progress(
+    campus_key: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+) -> AdmissionsProgressOut:
+    """招生進度（2026-12-23 規格 §3）：近 30 天、各入學學期招到哪裡、該做什麼。不分入學學年學期。只讀，不寫稽核。"""
+    _require_campus(current_user, "admissions.stats", campus_key)
+    return AdmissionsProgressOut.model_validate(await progress_service.query_progress(db, campus_key))
+
+
+@router.get("/admin/admissions/progress/campuses", response_model=AdmissionsProgressCampusesOut)
+async def get_admissions_progress_campuses(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+) -> AdmissionsProgressCampusesOut:
+    """各校一列：只列使用者授權範圍內的校區。只讀，不寫稽核。"""
+    require_scope(current_user, "admissions.stats")
+    campus_keys = [key for key in CAMPUS_KEYS if covers_campus(current_user, key)]
+    return AdmissionsProgressCampusesOut.model_validate(await progress_service.query_campuses(db, campus_keys))
+
+
 @router.get("/admin/admissions/compare", response_model=AdmissionsCompareOut)
 async def get_admissions_compare(
-    school_year: int = Query(ge=constants.SCHOOL_YEAR_MIN, le=constants.SCHOOL_YEAR_MAX),
+    school_year: int | None = Query(
+        default=None, ge=constants.SCHOOL_YEAR_MIN, le=constants.SCHOOL_YEAR_MAX, description="入學學年；不帶＝不篩"
+    ),
     semester: int | None = Query(default=None, ge=1, le=2),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ) -> AdmissionsCompareOut:
-    """五校比較：只列使用者授權範圍內的校區（super_admin 為五校）。只讀，不寫稽核。
+    """五校比較：只列使用者授權範圍內的校區（super_admin 為五校）。只讀，不寫稽核。school_year 沒帶＝不限入學學年。
     semester 沒帶＝件數算整學年；名額剩餘用上學期（回應 seat_semester 標明）。"""
     require_scope(current_user, "admissions.stats")
     campus_keys = [key for key in CAMPUS_KEYS if covers_campus(current_user, key)]
@@ -1201,6 +1231,9 @@ async def get_admissions_no_deposit_records(
     priority: Literal["high", "medium", "low"] | None = Query(default=None),
     overdue_days: int | None = Query(default=None, ge=1, le=365),
     cold_only: bool | None = Query(default=None),
+    state: _NoDepositState | None = Query(
+        default=None, description="contact 該聯絡的、open 還在考慮、dropped 不用再追、passed 入學時間已過（2026-12-23）"
+    ),
     # 上限只為了不讓 offset 超出 PostgreSQL 的 bigint（同素材列表）。
     page: int = Query(default=1, ge=1, le=100_000),
     page_size: int = Query(default=100, ge=1, le=500),
@@ -1219,6 +1252,7 @@ async def get_admissions_no_deposit_records(
         priority=priority,
         overdue_days=overdue_days,
         cold_only=cold_only,
+        state=state,
         page=page,
         page_size=page_size,
     )
@@ -1235,6 +1269,9 @@ async def export_admissions_no_deposit_records(
     priority: Literal["high", "medium", "low"] | None = Query(default=None),
     overdue_days: int | None = Query(default=None, ge=1, le=365),
     cold_only: bool | None = Query(default=None),
+    state: _NoDepositState | None = Query(
+        default=None, description="contact 該聯絡的、open 還在考慮、dropped 不用再追、passed 入學時間已過（2026-12-23）"
+    ),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ) -> Response:
@@ -1253,6 +1290,7 @@ async def export_admissions_no_deposit_records(
         priority=priority,
         overdue_days=overdue_days,
         cold_only=cold_only,
+        state=state,
         page=1,
         page_size=csv_export.EXPORT_ROW_LIMIT,
     )
@@ -1279,6 +1317,7 @@ async def export_admissions_no_deposit_records(
                 priority=priority,
                 overdue_days=overdue_days,
                 cold_only=cold_only,
+                state=state,
             ),
         },
     )

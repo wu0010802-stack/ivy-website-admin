@@ -65,7 +65,8 @@ export async function mountTrack(track: HTMLElement, opts: TrackOptions): Promis
   const muted = style.getPropertyValue('--muted').trim() || style.color
   const crayonRGB = cssColorRGB(crayon).map((v) => Math.round(v * 255))
 
-  const gl = PaperGL.create(paperCss)
+  let gl = PaperGL.create(paperCss)
+  const ownGL = gl
   const cards: CardState[] = [...track.querySelectorAll<HTMLElement>('.anni-campus')].map((el) => ({
     el, key: el.dataset.campus!, canvas: el.querySelector<HTMLCanvasElement>('.anni-card-canvas')!, triggerY: 0, top: 0, bottom: 0, started: -1, done: false, tex: null
   }))
@@ -73,19 +74,29 @@ export async function mountTrack(track: HTMLElement, opts: TrackOptions): Promis
   let crestStart = -1, crestDone = false
 
   // ── 素材 ──
-  const [body, border] = await Promise.all([loadImage(ANNI_MEDIA.kidsBody), loadImage(ANNI_MEDIA.kidsBorder)])
-  const puppet: Puppet = createPuppet(body, border, crayon, paperCss)
+  // 紙偶只是裝飾：圖載不到就不畫孩子，線、卡片、年份照常（2026-12-24；原本整條時間軸跟著停擺，卡片全部倒平）。
+  const puppet: Puppet | null = await Promise.all([loadImage(ANNI_MEDIA.kidsBody), loadImage(ANNI_MEDIA.kidsBorder)])
+    .then(([body, border]) => createPuppet(body, border, crayon, paperCss), (e) => { console.error(e); return null })
+  // 載入途中離開這一頁：元素已經拿掉，量到的都是 0、會判斷成每張卡都快到了而全部下載。什麼都不掛（2026-12-24）。
+  if (!track.isConnected) { ownGL?.destroy(); return () => {} }
+  // 中途切換減少動態會重新掛載：先回到還沒開始的樣子
+  finale.classList.remove('is-pinned', 'is-still', 'is-done', 'is-fallback')
+  kids.style.display = fKids.style.display = puppet ? '' : 'none'
   // 卡片與校徽的貼圖（五校線稿＋上色＋田野、校徽投影，桌機合計約 3 MB）等線頭快走到才載：
   // 軌道一進到視窗附近就會掛載，一次全抓會跟頁面上其他圖片搶頻寬（2026-10-05 效能盤點）。
   // 載不到（或沒有 WebGL）的卡片與校徽改用靜態圖。
   let disposed = false
-  const cardFallback = (c: CardState) => c.el.querySelector('.anni-card')!.classList.add('is-fallback')
+  // 用 data 屬性、不用 class：這個元素的 class 由 Vue 管（翻面），一翻面就會把這裡加的 class 洗掉（2026-12-24）。
+  const cardEl = (c: CardState) => c.el.querySelector<HTMLElement>('.anni-card')!
+  const cardFallback = (c: CardState) => { cardEl(c).dataset.fallback = '' }
+  for (const c of cards) { cardEl(c).dataset.state = 'flat'; delete cardEl(c).dataset.fallback }
   const paperReady = gl ? gl.loadPaper(ANNI_MEDIA.paper).then(() => true, (e) => { console.error(e); return false }) : Promise.resolve(false)
   const cardLoads = new Map<CardState, Promise<void>>()
   const loadCard = (c: CardState) => {
     let pending = cardLoads.get(c)
     if (!pending) {
       pending = paperReady.then(async (ok) => {
+        if (disposed) return
         if (!ok || !gl) throw new Error('紙張貼圖沒有載入')
         const tex = await gl.loadCard(`/assets/campus-line-art-${c.key}.webp`, `/assets/campus-line-art-${c.key}-colour.webp`, ANNI_MEDIA.fields[c.key as keyof typeof ANNI_MEDIA.fields])
         if (disposed) return
@@ -93,23 +104,34 @@ export async function mountTrack(track: HTMLElement, opts: TrackOptions): Promis
         // 捲太快、卡片已經立起來才載到：線稿從頭畫
         if (c.started >= 0) c.started = performance.now()
         kick()
-      }).catch((e) => { console.error(e); cardFallback(c) })
+      }).catch((e) => { if (disposed) return; console.error(e); cardFallback(c) })
       cardLoads.set(c, pending)
     }
     return pending
   }
   let crestLoad: Promise<void> | null = null, crestFailed = false
   const loadCrest = () => crestLoad ??= paperReady.then(async (ok) => {
+    if (disposed) return
     if (!ok || !gl) throw new Error('紙張貼圖沒有載入')
     const tex = await gl.loadCrest('/assets/ivy-30th-anniversary-projection.webp', ANNI_MEDIA.crestFields)
     if (disposed) return
     crest = tex
     kick()
-  }).catch((e) => { console.error(e); crestFailed = true; finale.classList.add('is-fallback') })
+  }).catch((e) => { if (disposed) return; console.error(e); crestFailed = true; finale.classList.add('is-fallback') })
   if (!gl) {
     for (const c of cards) cardFallback(c)
     finale.classList.add('is-fallback')
   }
+  // WebGL 被系統收走（2026-12-24，首頁拍立得 2026-11-11 同一件事）：已經畫好的留著，還沒畫完的改用靜態圖；
+  // 之後改尺寸要重畫時，畫好的也換成靜態圖（renderCard、drawCrest 看到沒有 gl 就換）。
+  const loseGL = () => {
+    if (!gl || disposed) return
+    gl = null
+    for (const c of cards) if (!c.done) cardFallback(c)
+    if (!crestDone) { crestFailed = true; finale.classList.add('is-fallback') }
+    kick()
+  }
+  ownGL?.canvas.addEventListener('webglcontextlost', loseGL)
   // 結尾舞台：會動的時候釘住，捲動距離拿來畫 30；減少動態就直接是畫好的樣子
   finale.classList.add('is-live', opts.reduce ? 'is-still' : 'is-pinned')
 
@@ -261,7 +283,10 @@ export async function mountTrack(track: HTMLElement, opts: TrackOptions): Promis
     return Math.max(0, hf / Math.max(1, finaleH - innerHeight * 0.57))
   }
   const renderCard = (c: CardState, now: number, near = true) => {
-    if (!gl || !c.tex || c.done) return
+    if (gl?.lost) loseGL()
+    if (c.done) return
+    if (!gl) { cardFallback(c); return }
+    if (!c.tex) return
     const t = c.started < 0 ? 0 : (now - c.started) / 1000
     const draw = opts.reduce ? 1 : easeInOut((t - 0.35) / 1.0)
     const wash = opts.reduce ? 1 : easeOut((t - 0.75) / 1.2)
@@ -271,6 +296,11 @@ export async function mountTrack(track: HTMLElement, opts: TrackOptions): Promis
     if (!near && !finished) return
     gl.drawCard(c.tex, c.canvas, draw, wash)
     if (finished) c.done = true
+  }
+  const drawCrest = (t: number) => {
+    if (gl?.lost) loseGL()
+    if (!gl) finale.classList.add('is-fallback')
+    else if (crest) gl.drawCrest(crest, crestCanvas, t)
   }
   /** 把紙偶畫布上的 anchor 點（0–1）放到 (x, y)；預設 anchor 是蠟筆尖。minLeft：畫布左緣至少到這裡（不縮放時用） */
   const placeKids = (canvas: HTMLCanvasElement, x: number, y: number, flip: boolean, scale = 1, alpha = 1, anchor: readonly [number, number] = PUPPET_TIP, minLeft = -Infinity) => {
@@ -301,7 +331,7 @@ export async function mountTrack(track: HTMLElement, opts: TrackOptions): Promis
     // 線擺到最左時翻面的紙偶會超出視窗左緣（390 寬 −25px、320 寬 −29px），左緣夾在視窗內 4px（2026-10-13）。
     if (!kidsHidden) {
       placeKids(kids, xAt(head), head, kidsFlip, 1, 1, PUPPET_TIP, 4 - railLeft)
-      puppet.draw(kids, { phase, stride })
+      puppet?.draw(kids, { phase, stride })
     }
     // 年份（整數給計數器，小數給地圖）
     const yf = yearAtOffset(head, marks)
@@ -315,9 +345,10 @@ export async function mountTrack(track: HTMLElement, opts: TrackOptions): Promis
     for (const c of cards) {
       if (c.started < 0 && maxHead >= c.triggerY) {
         c.started = now
-        c.el.querySelector<HTMLElement>('.anni-card')!.dataset.state = 'pop'
+        cardEl(c).dataset.state = 'pop'
       }
-      if (c.started >= 0 && !c.done) { renderCard(c, now, c.bottom > nearTop && c.top < nearBottom); busy = true }
+      // 沒有 WebGL 或貼圖沒載到的卡片永遠畫不完，不能算忙，不然停住了還一直每幀重畫（2026-12-24）；貼圖晚到時 loadCard 會 kick()。
+      if (c.started >= 0 && !c.done && c.tex && gl) { renderCard(c, now, c.bottom > nearTop && c.top < nearBottom); busy = true }
     }
     // 結尾：線接進來畫 30，畫完孩子跳進 0，校徽印上去
     const fz = finalePhase(u)
@@ -336,7 +367,7 @@ export async function mountTrack(track: HTMLElement, opts: TrackOptions): Promis
         const anchor = [PUPPET_TIP[0] + (0.5 - PUPPET_TIP[0]) * j, PUPPET_TIP[1] + (0.5 - PUPPET_TIP[1]) * j] as const
         const fade = crestStart < 0 ? 1 : 1 - Math.min(1, (now - crestStart) / 700)
         placeKids(fKids, sx, sy, false, 1 - 0.35 * j, fade, anchor)
-        puppet.draw(fKids, { phase: fPhase, stride: 0 })
+        puppet?.draw(fKids, { phase: fPhase, stride: 0 })
         if (fade > 0 && crestStart >= 0) busy = true
       } else {
         const p = pointAt(fp, fz.s)
@@ -345,14 +376,14 @@ export async function mountTrack(track: HTMLElement, opts: TrackOptions): Promis
         const [sx, sy] = toStage(p.x, p.y)
         const hopping = fz.s > fp.marks.threeEnd && fz.s < fp.marks.zeroStart
         placeKids(fKids, sx, sy, mirror)
-        puppet.draw(fKids, { phase: fPhase, stride: hopping ? 0 : stride })
+        puppet?.draw(fKids, { phase: fPhase, stride: hopping ? 0 : stride })
       }
     }
     // 校徽貼圖還在載就先不印，載到時 loadCrest 會 kick() 回來
     if (fz.print && crestStart < 0 && (crest || crestFailed || !gl)) crestStart = now
     if (crestStart >= 0 && !crestDone) {
       const t = (now - crestStart) / 2200
-      if (crest && gl) gl.drawCrest(crest, crestCanvas, Math.min(1.1, t * 1.1))
+      drawCrest(Math.min(1.1, t * 1.1))
       if (t >= 1) { crestDone = true; finale.classList.add('is-done') }
       busy = true
     }
@@ -374,9 +405,9 @@ export async function mountTrack(track: HTMLElement, opts: TrackOptions): Promis
     const still = () => {
       maxHead = trackH
       drawInk(trackH)
-      for (const c of cards) { c.started = 0; c.el.querySelector<HTMLElement>('.anni-card')!.dataset.state = 'up'; c.done = false; renderCard(c, 0) }
+      for (const c of cards) { c.started = 0; cardEl(c).dataset.state = 'up'; c.done = false; renderCard(c, 0) }
       drawFinale(1)
-      if (crest && gl) gl.drawCrest(crest, crestCanvas, 1.1)
+      drawCrest(1.1)
       crestDone = true
       finale.classList.add('is-done')
     }
@@ -395,7 +426,7 @@ export async function mountTrack(track: HTMLElement, opts: TrackOptions): Promis
     addEventListener('scroll', onScrollStill, { passive: true })
     const ro = new ResizeObserver(() => { measure(); still(); onScrollStill() })
     ro.observe(track); ro.observe(finale)
-    return () => { disposed = true; ro.disconnect(); removeEventListener('scroll', onScrollStill); gl?.destroy() }
+    return () => { disposed = true; ro.disconnect(); removeEventListener('scroll', onScrollStill); ownGL?.canvas.removeEventListener('webglcontextlost', loseGL); ownGL?.destroy() }
   }
 
   const io = new IntersectionObserver((es) => {
@@ -423,6 +454,7 @@ export async function mountTrack(track: HTMLElement, opts: TrackOptions): Promis
     io.disconnect(); ro.disconnect()
     removeEventListener('scroll', onScroll)
     cancelAnimationFrame(raf); cancelAnimationFrame(rz)
-    gl?.destroy()
+    ownGL?.canvas.removeEventListener('webglcontextlost', loseGL)
+    ownGL?.destroy()
   }
 }

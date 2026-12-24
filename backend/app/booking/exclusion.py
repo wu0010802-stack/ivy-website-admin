@@ -7,6 +7,7 @@ not_excluded()／is_excluded()，不各自寫 excluded_at IS NULL）：
 - 預約全程（admissions/journey.py 的 load_cases）
 - 場次使用情況（booking/slot_usage.py）
 - 員工「即將參觀」與家長參觀提醒（notifications/reminders.py；排入與寄出前都判斷）
+- 招生進度的「場次過了還沒標記到場」（admissions/progress.py；2026-12-23，同營運總覽的待標記）
 
 不套用（§3.3 表「否」）：
 - 營運總覽「本週五校」的已約／可約：不套用（使用者 10-16 確認）。這兩個數字講名額；排除不釋出名額，

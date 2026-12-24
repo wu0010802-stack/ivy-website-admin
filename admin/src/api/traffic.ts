@@ -29,6 +29,8 @@ export interface TrafficSummary {
   days: number
   since: string
   until: string
+  /** 瀏覽次數只算哪一種裝置（2026-12-23）；null＝全部。速度不跟著篩。 */
+  device?: 'mobile' | 'desktop' | null
   total_views: number
   daily: { day: string; views: number }[]
   pages: TrafficPage[]
@@ -46,10 +48,11 @@ export function trafficPageLabel(item: Pick<TrafficPage, 'page' | 'campus_key'>)
 }
 
 // 畫面上只用白話；英文縮寫（園方用不到，給協助的工程師對照）只放在滑鼠提示。
+// 數字和單位之間是不換行的空格：窄欄裡不會斷成「200／毫秒內」。
 export const VITAL_LABELS: Record<TrafficVital['metric'], { name: string; hint: string; abbr: string }> = {
-  LCP: { name: '主畫面出現', hint: '良好：2.5 秒內', abbr: 'LCP' },
-  INP: { name: '點擊反應', hint: '良好：200 毫秒內', abbr: 'INP' },
-  CLS: { name: '版面跳動', hint: '良好：0.1 以下，越小越穩', abbr: 'CLS' },
+  LCP: { name: '主畫面出現', hint: '良好：2.5\u00a0秒內', abbr: 'LCP' },
+  INP: { name: '點擊反應', hint: '良好：200\u00a0毫秒內', abbr: 'INP' },
+  CLS: { name: '版面跳動', hint: '良好：0.1\u00a0以下，越小越穩', abbr: 'CLS' },
 }
 
 // 量測次數太少時，一兩位網路慢的訪客就會讓評等變成「不佳」，先不評等。
@@ -88,6 +91,3 @@ export function formatVital(metric: TrafficVital['metric'], value: number): stri
   if (metric === 'LCP') return `${(value / 1000).toFixed(1)} 秒`
   return `${Math.round(value)} 毫秒`
 }
-
-// 2026-09-30 下午起內頁（關於、特色教學、環境、入學、消息）也回報瀏覽，前後的瀏覽次數不能直接比。
-export const TRAFFIC_COVERAGE_EXPANDED_ON = '2026-09-30'

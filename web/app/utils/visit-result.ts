@@ -12,7 +12,8 @@ export function maskEmail(email: string): string {
 
 // hasLink：畫面下方有沒有修改連結。重送同一筆、連結已被重新產生過時拿不到原連結（manage_path 是 null），
 // 這時不能叫家長看「下方的連結」。
-export function visitResultCopy(kind: VisitResultKind, mail: { emailEnabled: boolean; email: string; hasLink?: boolean }) {
+// canChange：這一場還在線上修改期限內（2026-12-24）；過了就不能說從連結改，改請家長來電（確認信也是這樣寫）。
+export function visitResultCopy(kind: VisitResultKind, mail: { emailEnabled: boolean; email: string; hasLink?: boolean; canChange?: boolean }) {
   if (kind === 'closed') {
     return {
       eyebrow: '預約已取消',
@@ -23,7 +24,9 @@ export function visitResultCopy(kind: VisitResultKind, mail: { emailEnabled: boo
   const hasLink = mail.hasLink ?? true
   const mailed = mail.emailEnabled && mail.email
   let body: string
-  if (mailed) {
+  if (mail.canChange === false) {
+    body = `${mailed ? `確認信已寄到 ${maskEmail(mail.email)}，沒收到請看垃圾信件匣。` : ''}參觀時間快到了，已過線上修改期限，要改時間或取消請直接來電。`
+  } else if (mailed) {
     body = `確認信已寄到 ${maskEmail(mail.email)}，沒收到請看垃圾信件匣。之後要改時間、修改資料或取消，都從${hasLink ? '信裡或下方' : '信裡'}的連結進入。`
   } else {
     body = hasLink

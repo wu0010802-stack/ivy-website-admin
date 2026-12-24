@@ -101,8 +101,8 @@ export function isSessionChanged(err: unknown): boolean {
   return err instanceof ApiError && err.status === 403 && err.detail === CSRF_INVALID_DETAIL
 }
 
-// 密碼欄位的長度規則由 pydantic 擋（min_length／max_length），訊息是英文；其他欄位的英文訊息
-// 另有各自頁面的說法，這裡只處理密碼，其他照舊。
+// 密碼欄位的長度規則由 pydantic 擋（min_length／max_length），訊息是英文；密碼寫出是哪一個密碼，
+// 其他欄位走 validationMessage 的中文對照。
 const PASSWORD_FIELD_NAMES: Record<string, string> = { password: '密碼', new_password: '新密碼', current_password: '目前的密碼' }
 
 function passwordLengthMessage(entry: { loc?: unknown; type?: unknown; msg?: unknown }): string | null {
@@ -113,12 +113,15 @@ function passwordLengthMessage(entry: { loc?: unknown; type?: unknown; msg?: unk
   return `${PASSWORD_FIELD_NAMES[field]}${entry.type === 'string_too_short' ? '至少要' : '最多'} ${n} 個字`
 }
 
-// 422 一筆驗證錯誤給人看的文字；pydantic 會在訊息前面加 "Value error, "，對使用者沒有意義。
+// 422 一筆驗證錯誤給人看的文字：後端自己寫的中文照原樣，pydantic 的英文換成中文（2026-12-24，
+// 原本 Email 打錯、天數清空會跳出整句英文）。
 function validationEntryMessage(e: unknown): string {
   if (!e || typeof e !== 'object') return ''
   const entry = e as { loc?: unknown; type?: unknown; msg?: unknown }
   if (!('msg' in entry)) return ''
-  return passwordLengthMessage(entry) ?? String(entry.msg).replace(/^Value error,\s*/, '')
+  const message = passwordLengthMessage(entry) ?? validationMessage(typeof entry.type === 'string' ? entry.type : '', String(entry.msg))
+  // EmailStr 的英文說明只會落到「格式不正確」，寫出是哪一欄。
+  return message === '格式不正確' && Array.isArray(entry.loc) && entry.loc.at(-1) === 'email' ? '請輸入正確的 Email' : message
 }
 
 export function apiErrorMessage(err: unknown, fallback: string): string {
@@ -212,6 +215,12 @@ function validationMessage(type: string, msg: string): string {
   return CJK.test(text) ? text : '格式不正確'
 }
 
+/** 消息內文的段落依 type 區分，後端的位置會多一層型別（body, 1, "image", "image"）；畫面上沒有這一層，拿掉才對得到欄位。 */
+function withoutBlockType(path: (string | number)[]): (string | number)[] {
+  const tag = path.findIndex((segment, i) => typeof segment === 'string' && typeof path[i - 1] === 'number' && path[i - 2] === 'body')
+  return tag >= 0 && tag < path.length - 1 ? path.filter((_, i) => i !== tag) : path
+}
+
 /**
  * 內容存檔被後端擋下時，逐筆寫出「哪一則的哪一欄、為什麼」；不是 422 驗證錯誤回空陣列。
  * 和 apiErrorMessage 分開：其他頁面靠那邊的 join 格式，不能跟著改。
@@ -223,8 +232,9 @@ export function contentFieldErrors(err: unknown, kind?: string): ContentFieldErr
     .map((e) => {
       const loc = Array.isArray(e.loc) ? e.loc.filter((s): s is string | number => typeof s === 'string' || typeof s === 'number') : []
       // 整包請求驗證的 loc 以 body／payload 開頭；內容存檔的 loc 直接從欄位開始。
-      const path = loc[0] === 'body' ? loc.slice(1) : loc
+      let path = loc[0] === 'body' ? loc.slice(1) : loc
       if (path[0] === 'payload') path.shift()
+      path = withoutBlockType(path)
       return {
         path,
         label: path.length ? contentPathLabel(kind, path) : '',

@@ -160,7 +160,7 @@ async function apply() {
 <template>
   <el-dialog
     v-model="open"
-    class="holiday-dialog"
+    class="holiday-dialog dialog-fit"
     title="匯入國定假日"
     width="min(640px, calc(100vw - 32px))"
     top="5vh"
@@ -168,6 +168,7 @@ async function apply() {
     :close-on-click-modal="false"
     :close-on-press-escape="!applying"
     :show-close="!applying"
+    destroy-on-close
   >
     <template v-if="!result">
       <p class="hint holiday__lead">用人事行政總處的「行政機關辦公日曆表」把國定假日與補假設成休假日，這些日子不會開出參觀場次。補行上班的週六不會加開。</p>

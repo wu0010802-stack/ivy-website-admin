@@ -27,6 +27,8 @@ interface FakeRenderer {
   /** 測試把它設成 true＝context 被系統收走（事件另外派發，瀏覽器也是晚一拍才通知） */
   lost: boolean
   renders: number
+  /** 最後一次 render 的紙（場景第一個物件）繞 Y 的角度：0 正面、-π 背面 */
+  turned: number
   disposed: boolean
 }
 const three = vi.hoisted(() => ({ renderers: [] as FakeRenderer[], failCreate: false }))
@@ -107,6 +109,7 @@ vi.mock('../app/utils/three-lite', () => {
     height = 0
     lost = false
     renders = 0
+    turned = 0
     disposed = false
     constructor() {
       if (three.failCreate) throw new Error('Error creating WebGL context.')
@@ -129,8 +132,10 @@ vi.mock('../app/utils/three-lite', () => {
       this.height = height
     }
     // 跟 three 一樣：context 遺失時 render 直接回來，畫布留著上一次畫的東西
-    render() {
-      if (!this.lost) this.renders += 1
+    render(scene: Obj) {
+      if (this.lost) return
+      this.renders += 1
+      this.turned = scene.children[0]!.rotation.y
     }
     dispose() {
       this.disposed = true
@@ -492,5 +497,111 @@ describe('卡片：context 遺失就退回 CSS 版，之後照平常重掛', () 
     const card = read('../app/components/DayMomentCard.vue')
     const unmount = card.slice(card.indexOf('onUnmounted(() => {'), card.indexOf('function toggleFlip'))
     expect(unmount).toContain('window.clearTimeout(remountTimer)')
+  })
+})
+
+// ---- 2026-12-24：接手、重建與中途切換減少動態 ----
+
+describe('WebGL 紙接手與重建時不丟狀態', () => {
+  let app: App | null = null
+  afterEach(() => {
+    app?.unmount()
+    app = null
+  })
+  const trigger = (rootMargin: string) => {
+    const entry = observers.find((o) => o.options?.rootMargin === rootMargin)!
+    entry.callback([{ isIntersecting: true, target: entry.targets[0]! } as IntersectionObserverEntry], {} as IntersectionObserver)
+  }
+  async function mountCard() {
+    const day = fixture.dayExperience as unknown as DayExperienceContent
+    const host = document.createElement('div')
+    document.body.append(host)
+    app = createApp({ render: () => h(DayMomentCard as Component, { moment: day.moments[1], index: 1, active: false }) })
+    app.component('ResponsivePicture', ResponsivePicture)
+    app.mount(host)
+    await nextTick()
+    return host.querySelector<HTMLElement>('.print-wrap')!
+  }
+  async function untilPaper(wrap: HTMLElement) {
+    trigger('60% 0px')
+    for (let i = 0; i < 40 && !wrap.classList.contains('webgl-ready'); i++) await pump(1)
+    expect(wrap.classList.contains('webgl-ready')).toBe(true)
+  }
+
+  it('桌機：CSS 版已經顯影完才接手，紙直接是完成的照片、不重播顯影', async () => {
+    media['(hover: hover) and (pointer: fine)'] = true
+    const wrap = await mountCard()
+    wrap.querySelector<HTMLElement>('.print-photo')!.style.opacity = '1'
+    trigger('0px 0px -10% 0px')
+    await nextTick()
+    await untilPaper(wrap)
+    await pump(6)
+    expect(three.renderers[0]!.renders).toBe(1)
+  })
+
+  it('顯影到一半接手：從那個深淺接著顯影，只跑剩下的時間', async () => {
+    const wrap = buildCard()
+    wrap.querySelector<HTMLElement>('.print-photo')!.style.opacity = '0.64' // (0.64 - 0.28) / 0.72 = 一半
+    const handle = await settle(wrap, { developed: true })
+    const started = clock
+    handle!.setRevealed()
+    let last = -1
+    while (three.renderers[0]!.renders !== last || frames.length) {
+      last = three.renderers[0]!.renders
+      runFrame()
+      if (clock - started > 5000) break
+    }
+    expect(three.renderers[0]!.renders).toBeGreaterThan(5)
+    // 整段 3200ms，已經過了一半
+    expect(clock - started).toBeGreaterThan(1400)
+    expect(clock - started).toBeLessThan(1800)
+    handle!.dispose()
+  })
+
+  it('重建場景的等待期間翻面：換上新場景後紙也在背面', async () => {
+    let width = 400
+    let resized = () => {}
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { resized = callback }
+      observe() {}
+      disconnect() {}
+    })
+    override(HTMLElement.prototype, 'offsetWidth', { get(this: HTMLElement) { return this.classList.contains('print-front') ? width : 0 } })
+    const wrap = buildCard()
+    const handle = await settle(wrap)
+    let compiled = () => {}
+    ;(three.renderers[0] as unknown as { compileAsync: () => Promise<void> }).compileAsync = () => new Promise((resolve) => { compiled = resolve })
+    width = 300
+    resized()
+    await pump(4)
+    handle!.setFlipped(true)
+    await pump(2)
+    compiled()
+    await pump(100)
+    expect(Math.abs(three.renderers[0]!.turned)).toBeCloseTo(Math.PI, 3)
+    handle!.dispose()
+  })
+
+  it('頁面開著時打開減少動態：馬上退回 CSS 版，之後不再接手', async () => {
+    const listeners = new Set<() => void>()
+    window.matchMedia = ((query: string) => ({
+      get matches() { return media[query] ?? false },
+      media: query,
+      addEventListener: (_: string, cb: () => void) => { if (query.includes('reduced-motion')) listeners.add(cb) },
+      removeEventListener: (_: string, cb: () => void) => listeners.delete(cb)
+    })) as unknown as typeof window.matchMedia
+    const wrap = await mountCard()
+    await untilPaper(wrap)
+    media['(prefers-reduced-motion: reduce)'] = true
+    listeners.forEach((cb) => cb())
+    await nextTick()
+    expect(wrap.classList.contains('webgl-ready')).toBe(false)
+    expect(viewOf(wrap)).toBeNull()
+    trigger('60% 0px')
+    await pump(6)
+    expect(wrap.classList.contains('webgl-ready')).toBe(false)
+    app!.unmount()
+    app = null
+    expect(listeners.size).toBe(0)
   })
 })

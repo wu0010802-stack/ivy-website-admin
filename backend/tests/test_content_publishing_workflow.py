@@ -138,7 +138,8 @@ async def test_submit_and_decisions_notify_the_other_side(editor_client, yihua_a
     assert mine[0]["read_at"] is None
     # 側欄「發布紀錄」旁的未讀數字從總覽 API 取；內容編輯沒有營運總覽也讀得到。
     assert (await editor_client.get(f"{API}/admin/dashboard")).json()["my_unread_notifications"] == 1
-    assert (await yihua_admin.get(f"{API}/admin/dashboard")).json()["my_unread_notifications"] == 1
+    # 審過了，「等你核准」那則就不再算未讀（2026-12-22）。
+    assert (await yihua_admin.get(f"{API}/admin/dashboard")).json()["my_unread_notifications"] == 0
 
     # 已讀是個人的；別人的通知當作不存在。
     other = await yihua_admin.post(f"{API}/admin/my-notifications/{mine[0]['id']}/read")
@@ -146,14 +147,116 @@ async def test_submit_and_decisions_notify_the_other_side(editor_client, yihua_a
     read = await editor_client.post(f"{API}/admin/my-notifications/{mine[0]['id']}/read")
     assert read.status_code == 200 and read.json()["read_at"]
     assert (await editor_client.get(f"{API}/admin/dashboard")).json()["my_unread_notifications"] == 0
-    all_read = await yihua_admin.post(f"{API}/admin/my-notifications/read-all")
-    assert all_read.json() == {"updated": 1}
-    assert all(n["read_at"] for n in (await yihua_admin.get(f"{API}/admin/my-notifications")).json())
 
     rev2 = await _draft(editor_client, expected=1, q="補上電話")
     await editor_client.post(f"{NEWS}/submit{Q}", json={"revision_id": rev2["id"]})
     await yihua_admin.post(f"{NEWS}/review{Q}", json={"revision_id": rev2["id"], "decision": "approve"})
     assert (await editor_client.get(f"{API}/admin/my-notifications")).json()[0]["kind"] == "content_review_approved"
+    all_read = await editor_client.post(f"{API}/admin/my-notifications/read-all")
+    assert all_read.json() == {"updated": 1}
+    assert all(n["read_at"] for n in (await editor_client.get(f"{API}/admin/my-notifications")).json())
+
+
+async def _unread_submissions(client) -> list[int]:
+    """這個人還沒讀的「有內容送審，等你核准」是哪幾版，新到舊。"""
+    inbox = (await client.get(f"{API}/admin/my-notifications")).json()
+    return [n["revision_version"] for n in inbox if n["kind"] == "content_review_submitted" and n["read_at"] is None]
+
+
+async def _submit(client, revision_id: str) -> None:
+    resp = await client.post(f"{NEWS}/submit{Q}", json={"revision_id": revision_id})
+    assert resp.status_code == 200, resp.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("handled_by", ["reject", "approve", "direct_publish", "new_draft"])
+async def test_submission_notice_is_read_for_everyone_once_handled(editor_client, yihua_admin, admin_client, handled_by):
+    """2026-12-22：別人先處理完，還沒點通知的審核者也少一則未讀。"""
+    rev = await _draft(editor_client)
+    await _submit(editor_client, rev["id"])
+    assert await _unread_submissions(yihua_admin) == [1]
+    assert await _unread_submissions(admin_client) == [1]
+
+    if handled_by == "direct_publish":
+        resp = await yihua_admin.post(f"{NEWS}/publish{Q}", json={"revision_id": rev["id"]})
+        assert resp.status_code == 200, resp.text
+    elif handled_by == "new_draft":
+        await _draft(editor_client, expected=1, q="送審後又改")
+    else:
+        body = {"revision_id": rev["id"], "decision": handled_by, "note": "請補電話"}
+        resp = await yihua_admin.post(f"{NEWS}/review{Q}", json=body)
+        assert resp.status_code == 200, resp.text
+    assert await _unread_submissions(yihua_admin) == []
+    assert await _unread_submissions(admin_client) == []
+    assert (await admin_client.get(f"{API}/admin/dashboard")).json()["my_unread_notifications"] == 0
+
+
+@pytest.mark.asyncio
+async def test_resubmission_is_unread_again(editor_client, yihua_admin):
+    rev = await _draft(editor_client)
+    await _submit(editor_client, rev["id"])
+    await yihua_admin.post(f"{NEWS}/review{Q}", json={"revision_id": rev["id"], "decision": "reject", "note": "請補電話"})
+    # 退回後原樣再送一次：新的這則要算未讀，舊的那則不跟著回來。
+    await _submit(editor_client, rev["id"])
+    assert await _unread_submissions(yihua_admin) == [1]
+    rev2 = await _draft(editor_client, expected=1, q="補上電話")
+    await _submit(editor_client, rev2["id"])
+    assert await _unread_submissions(yihua_admin) == [2]
+
+
+@pytest.mark.asyncio
+async def test_publishing_an_older_version_keeps_the_pending_notice_unread(editor_client, yihua_admin, admin_client):
+    rev1 = await _draft(editor_client)
+    rev2 = await _draft(editor_client, expected=1, q="等審核的第二版")
+    await _submit(editor_client, rev2["id"])
+    # 官網先放舊的第 1 版，第 2 版還在等審核。
+    published = await yihua_admin.post(f"{NEWS}/publish{Q}", json={"revision_id": rev1["id"]})
+    assert published.status_code == 200, published.text
+    assert len((await yihua_admin.get(f"{API}/admin/content-reviews")).json()) == 1
+    assert await _unread_submissions(yihua_admin) == [2]
+    assert await _unread_submissions(admin_client) == [2]
+
+
+@pytest.mark.asyncio
+async def test_handling_one_item_keeps_other_items_notices(admin_client, editor_client, minghua_client):
+    minghua = "?campus_key=minghua"
+    draft = await minghua_client.post(f"{NEWS}/revisions{minghua}", json={"expected_version": 0, "payload": _news()})
+    body = {"revision_id": draft.json()["latest_revision"]["id"]}
+    assert (await minghua_client.post(f"{NEWS}/submit{minghua}", json=body)).status_code == 200
+    rev = await _draft(editor_client)
+    await _submit(editor_client, rev["id"])
+    await admin_client.post(f"{NEWS}/publish{Q}", json={"revision_id": rev["id"]})
+    inbox = (await admin_client.get(f"{API}/admin/my-notifications")).json()
+    assert [(n["campus_key"], n["read_at"] is None) for n in inbox] == [("yihua", False), ("minghua", True)]
+
+
+@pytest.mark.asyncio
+async def test_live_version_keeps_its_own_publish_time(admin_client, db_session):
+    """2026-12-22：每次發布都會把全部內容重列一次，版本紀錄的「上線於」不能跟著別項內容往後跳。"""
+
+    async def published_at() -> dict[int, str | None]:
+        rows = (await admin_client.get(f"{NEWS}/revisions{Q}")).json()
+        return {row["version"]: row["last_published_at"] for row in rows}
+
+    rev1 = await _draft(admin_client)
+    await admin_client.post(f"{NEWS}/publish{Q}", json={"revision_id": rev1["id"]})
+    first = await published_at()
+    assert first[1] is not None
+    about = await _about_draft(admin_client, 0, "別項內容")
+    await admin_client.post(f"{ABOUT}/publish", json={"revision_id": about["id"]})
+    assert await published_at() == first
+
+    # 換上第 2 版後兩版各有自己的時間；沒上線過的第 3 版沒有。
+    rev2 = await _draft(admin_client, expected=1, q="第二版")
+    await admin_client.post(f"{NEWS}/publish{Q}", json={"revision_id": rev2["id"]})
+    await _draft(admin_client, expected=2, q="第三版")
+    after = await published_at()
+    assert after[3] is None and after[1] is not None and after[2] > after[1]
+
+    # 舊資料沒記到上線時間時，退回發布紀錄的時間，不留白。
+    await db_session.execute(update(ContentItem).where(ContentItem.kind == "campus_news").values(published_at=None))
+    await db_session.commit()
+    assert (await published_at())[2] is not None
 
 
 @pytest.mark.asyncio

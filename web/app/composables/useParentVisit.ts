@@ -2,8 +2,10 @@ import { ref, shallowRef } from 'vue'
 import type { components } from '../../../contracts/generated/website-api'
 import { apiFieldErrors, slotsQueryWindow, taipeiDate, type VisitErrors } from '../utils/visit-form'
 import { slotWhen } from '../utils/visit-session'
+import { maskEmail } from '../utils/visit-result'
 
-export type ParentVisit = components['schemas']['ParentVisitRequestOut']
+// link_reissued／link_emailed（2026-12-24）只有改資料的回應會是 true；契約重產後會併進產生的型別。
+export type ParentVisit = components['schemas']['ParentVisitRequestOut'] & { link_reissued?: boolean; link_emailed?: boolean }
 export type ParentDetailChanges = Partial<Pick<ParentVisit, 'parent_name' | 'phone' | 'email' | 'child_name' | 'child_birthdate' | 'expected_start'>>
 export interface ParentVisitSlot { id: string; slot_date: string; start_time: string; end_time: string; remaining: number }
 const base = '/api/website/v1/public/visit-manage'
@@ -117,6 +119,21 @@ export function useParentVisit() {
     }
   }
 
+  // 案件可能已在別的分頁、另一位家長的手機或園方那邊變了：重讀這一筆。stop 表示不用再往下處理（已失效或
+  // 已離開）；stale 是讀不到（斷線），畫面保留原本的內容。
+  async function refreshVisit(request: number): Promise<'fresh' | 'stale' | 'stop'> {
+    try {
+      const record = await $fetch<ParentVisit>(`${base}/me`, { ...requestOptions, signal: controller.signal })
+      if (disposed || request !== revision) return 'stop'
+      visit.value = record
+      return 'fresh'
+    } catch (refreshError) {
+      if (disposed || request !== revision) return 'stop'
+      if (failureInfo(refreshError).status === 401) { expire(); return 'stop' }
+      return 'stale'
+    }
+  }
+
   async function operationFailed(cause: unknown, request: number) {
     const { status, code, message, detail } = failureInfo(cause)
     if (status === 401) { expire(); return }
@@ -133,14 +150,7 @@ export function useParentVisit() {
       return
     }
     if (code === 'VISIT_REQUEST_VERSION_CONFLICT') {
-      try {
-        const record = await $fetch<ParentVisit>(`${base}/me`, { ...requestOptions, signal: controller.signal })
-        if (disposed || request !== revision) return
-        visit.value = record
-      } catch (refreshError) {
-        if (disposed || request !== revision) return
-        if (failureInfo(refreshError).status === 401) { expire(); return }
-      }
+      if (await refreshVisit(request) === 'stop') return
       error.value = '這筆預約剛被修改過，已重新載入最新資料，請再確認一次。'
       return
     }
@@ -156,9 +166,21 @@ export function useParentVisit() {
         visit.value = null
       }
       error.value = code === 'BOOKING_UNAVAILABLE' && message ? message : '目前已無法線上異動這筆預約，請直接聯絡園所。'
-    } else if (['SLOT_FULL', 'SLOT_CLOSED', 'SLOT_NOT_BOOKABLE', 'SLOT_NOT_FOUND', 'SAME_SLOT'].includes(code || '')) {
+    } else if (code === 'SAME_SLOT') {
+      // 別的分頁或園方已經改到這一場，這一頁還是舊的（2026-12-24）：重讀後講清楚，不能說「無法預約」叫家長另選。
+      const refreshed = await refreshVisit(request)
+      if (refreshed === 'stop') return
+      slots.value = []
+      notice.value = refreshed === 'fresh' && visit.value?.slot
+        ? `這筆預約已經在這個場次：${slotWhen(visit.value.slot)}。`
+        : '這筆預約已經在你選的場次，請重新載入確認最新的參觀時間。'
+    } else if (['SLOT_FULL', 'SLOT_CLOSED', 'SLOT_NOT_BOOKABLE', 'SLOT_NOT_FOUND'].includes(code || '')) {
+      if (await refreshVisit(request) === 'stop') return
       error.value = '選擇的場次已無法預約，請重新選擇其他場次。'
       await loadSlots()
+    } else if (code === 'ALREADY_BOOKED') {
+      // 同一支手機同一場次只能有一筆（2026-12-24 起改期、改電話也擋）：伺服器的說明分得出是哪一種。
+      error.value = message || '這支手機在這個場次已經有另一筆預約，請直接聯絡園所。'
     } else if (status === 429) error.value = message || '操作太頻繁，請稍候一分鐘再試。'
     else error.value = '暫時無法完成操作，請重新載入確認最新狀態，或直接聯絡園所。'
   }
@@ -187,6 +209,7 @@ export function useParentVisit() {
     }
   }
 
+  /** 回傳 true 表示可以收起改場次的表單：改好了，或這筆其實已經在那一場。 */
   async function reschedule(slotId: string): Promise<boolean> {
     if (!visit.value?.can_reschedule || !slotId || busy.value || pending.value || disposed) return false
     busy.value = true
@@ -202,7 +225,7 @@ export function useParentVisit() {
       return true
     } catch (cause) {
       if (!disposed && request === revision) await operationFailed(cause, request)
-      return false
+      return !disposed && request === revision && failureInfo(cause).code === 'SAME_SLOT' && Boolean(visit.value)
     } finally {
       if (!disposed && request === revision) busy.value = false
     }
@@ -220,7 +243,12 @@ export function useParentVisit() {
       const result = await $fetch<ParentVisit>(`${base}/me`, { ...requestOptions, signal: controller.signal, method: 'PATCH', headers: { 'X-Ivy-Parent': '1' }, body: { visit_request_id: visit.value.id, expected_version: visit.value.version, ...changes } })
       if (disposed || request !== revision) return false
       visit.value = result
-      notice.value = '資料已更新。'
+      // 改掉收過修改連結的 Email（或電話）時舊連結作廢（防外流，2026-10-13 定案）：家長可能收藏了那條，要當場講（2026-12-24）。
+      notice.value = !result.link_reissued
+        ? '資料已更新。'
+        : result.link_emailed && result.email
+          ? `資料已更新。原本的修改連結已失效，新的連結會寄到 ${maskEmail(result.email)}。`
+          : '資料已更新。原本的修改連結已失效，需要新的連結請聯絡園所。'
       return true
     } catch (cause) {
       if (!disposed && request === revision) await operationFailed(cause, request)

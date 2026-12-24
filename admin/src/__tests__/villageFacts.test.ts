@@ -157,6 +157,12 @@ describe('里卡片的資料組合（2026-10-16 規格 §2.4）', () => {
     const partial = villageFacts('64000020015', sources({ opportunity }))!
     expect(value(partial.kids, '招生機會')).toBe('參觀 13 位（3.7%）')
     expect(detail(partial.kids, '招生機會')).toBeUndefined()
+    // 加總的浮點誤差要收回：0.3＋0.6＋0.1 是 0.9999…，不收會寫「不到 1 位」，和各里表的「約 1 位」不一樣。
+    opportunity.villages.filter((row) => ['64000050025', '64000020015'].includes(row.village_code)).forEach((row) => { row.expected = 0.3 })
+    member.expected = 0.6
+    opportunity.villages.push({ ...member, expected: 0.1 })
+    const tiny = villageFacts('64000020015', sources({ opportunity }))!
+    expect(detail(tiny.kids, '招生機會')).toBe('照附近應有約 1 位')
   })
 
   it('judged 為 false：卡片不列招生機會', () => {

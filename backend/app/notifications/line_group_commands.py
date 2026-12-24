@@ -20,6 +20,7 @@ import httpx
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.campuses.models import CAMPUS_NAMES
 from app.common import ratelimit
 from app.common.timezones import today_local
 from app.config import LINE_MAIN_ACCOUNT
@@ -224,7 +225,9 @@ def _match(text: str, addressed: bool, today: date) -> Command | None:
 
 def _campus_prefix(text: str, names: dict[str, str]) -> tuple[str, str] | None:
     """開頭是校名（有沒有「校」字都認）而且後面還有字：回 (校區 key, 後面的字)。"""
-    for key, name in sorted(names.items(), key=lambda item: -len(item[1])):
+    # 後台把校名改成「義華總校」之後，同仁照舊打「義華 本週名額」也要認得（2026-12-24）。
+    known = [(key, name) for key, name in names.items()] + [(key, CAMPUS_NAMES[key]) for key in names if key in CAMPUS_NAMES]
+    for key, name in sorted(known, key=lambda item: -len(item[1])):
         for prefix in (name, name.removesuffix("校")):
             if prefix and text.startswith(prefix):
                 rest = text[len(prefix):].strip()

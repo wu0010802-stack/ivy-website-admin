@@ -9,6 +9,7 @@ import {
   formatShortSlotWhen,
   formatSlotWhen,
   formatTime,
+  manualSourceLabel,
   roleLabel,
   visitStatus,
 } from '../api/labels'
@@ -25,6 +26,11 @@ describe('labels', () => {
     expect(roleLabel('super_admin')).toBe('總管理者')
     expect(visitStatus('new')).toEqual({ label: '待處理', tone: 'primary' })
     expect(visitStatus('weird').label).toBe('weird')
+  })
+
+  it('補登來源：英文來源和「補登」之間留一格，官網送出的不寫', () => {
+    expect(['phone', 'line', 'walk_in', 'external'].map(manualSourceLabel)).toEqual(['電話補登', 'LINE 補登', '親自到園補登', '外部預約網站補登'])
+    expect([manualSourceLabel('web'), manualSourceLabel(null), manualSourceLabel(undefined)]).toEqual(['', '', ''])
   })
 
   it('時間格式化走台北時區，空值回破折號', () => {

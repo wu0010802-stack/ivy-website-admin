@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Phone } from '@element-plus/icons-vue'
-import { campusLabel, formatDateTime, formatSlotWhen, staffEmailById, staffLabelById, visitSourceLabel } from '../../api/labels'
+import { campusLabel, formatDateTime, formatShortDateTime, formatSlotWhen, manualSourceLabel, staffEmailById, staffLabelById } from '../../api/labels'
 import { stageMeta } from '../../admissions/constants'
 import { arrivedLabel } from '../../admissions/family'
 import { injectVisitCase } from '../../composables/useVisitCase'
@@ -29,10 +29,9 @@ const relative = computed(() => {
   const result = relativeVisitTime(d.slot, vc.clockNow)
   return result.text ? result : null
 })
-const source = computed(() => {
-  const d = vc.detail
-  return d?.source && d.source !== 'web' ? `${visitSourceLabel(d.source)}補登` : '官網送出'
-})
+const source = computed(() => manualSourceLabel(vc.detail?.source) || '官網送出')
+// 聯絡紀錄由新到舊排（後端），第一筆就是上次。
+const lastNote = computed(() => vc.notes[0])
 </script>
 
 <template>
@@ -51,10 +50,18 @@ const source = computed(() => {
         <span class="visually-hidden">參觀時間：</span>
         <span class="num">{{ formatSlotWhen(vc.detail.slot) }}</span>
         <small v-if="relative" class="case-hero__relative" :data-tone="relative.tone">{{ relative.text }}</small>
+        <!-- 家長來電最常要改時間（2026-12-22）：表單仍在下面的設定列，這裡只是捷徑，不用先往下捲。
+             「取消預約」留在最底、和主動作分開（第四輪），這裡不放。 -->
+        <el-button v-if="vc.canHandle && vc.detail.status === 'confirmed'" link type="primary" class="case-hero__move" :disabled="vc.busy" @click="vc.openReschedule()">改場次</el-button>
       </p>
-      <p v-if="vc.detail.follow_up_at && vc.followUpTracked" class="detail__follow" :class="{ 'is-due': vc.followUpDue }">
-        {{ vc.followUpDue ? '已到預定聯絡時間' : '預定聯絡' }} {{ formatDateTime(vc.detail.follow_up_at) }}
-      </p>
+      <p v-if="vc.detail.day_closed && vc.detail.status === 'confirmed'" class="detail__day-closed">這天休假，請聯絡家長改期或取消</p>
+      <template v-if="vc.detail.follow_up_at && vc.followUpTracked">
+        <p class="detail__follow" :class="{ 'is-due': vc.followUpDue }">
+          {{ vc.followUpDue ? '已到預定聯絡時間' : '預定聯絡' }} {{ formatDateTime(vc.detail.follow_up_at) }}
+        </p>
+        <!-- 打給家長之前要知道上次談到哪裡（2026-12-22）：全文在下面的歷程，這裡只留一行。 -->
+        <p v-if="lastNote" class="hint detail__last-contact">上次聯絡 {{ formatShortDateTime(lastNote.created_at) }}：{{ lastNote.note }}</p>
+      </template>
     </div>
     <div class="case-hero__side">
       <div v-if="vc.familyPending" class="detail__status-pending" aria-hidden="true" />
@@ -149,15 +156,32 @@ const source = computed(() => {
   color: var(--status-live-ink);
 }
 
+.case-hero__move {
+  margin-left: 4px;
+}
+
 .detail__follow {
   margin-top: 4px;
   font-size: var(--text-sm);
   color: var(--ink-2);
 }
 
-.detail__follow.is-due {
+.detail__follow.is-due,
+.detail__day-closed {
   color: var(--brand-gold-ink);
   font-weight: 600;
+}
+
+.detail__day-closed {
+  margin-top: 4px;
+  font-size: var(--text-sm);
+}
+
+/* 紀錄長短不一：只留一行，不把右邊（手機在下面）的主按鈕往下推。 */
+.detail__last-contact {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .case-hero__side {
@@ -207,8 +231,16 @@ const source = computed(() => {
   align-items: stretch;
 }
 
+/* 預覽面板的高度很省：狀態與它的說明併成一行。「改場次」折到下一行時和上面的時間對齊（連結按鈕自帶左右內距）。 */
 .case-hero--compact .detail__status {
-  justify-items: start;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.case-hero--compact .case-hero__move {
+  margin-left: -3px;
 }
 
 @media (max-width: 900px) {
@@ -226,8 +258,13 @@ const source = computed(() => {
     justify-items: start;
   }
 
-  .detail__call {
+  .detail__call,
+  .case-hero__move {
     min-height: 44px;
+  }
+
+  .case-hero__move {
+    margin-left: -3px;
   }
 }
 </style>

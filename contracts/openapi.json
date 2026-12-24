@@ -710,6 +710,17 @@
             "title": "Access Link Reset",
             "type": "boolean"
           },
+          "admissions_filled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Admissions Filled"
+          },
           "admissions_skipped_fields": {
             "items": {
               "type": "string"
@@ -864,6 +875,10 @@
               }
             ],
             "title": "Created By"
+          },
+          "day_closed": {
+            "title": "Day Closed",
+            "type": "boolean"
           },
           "details_version": {
             "title": "Details Version",
@@ -1211,6 +1226,7 @@
           "parent_change_deadline_hours",
           "details_version",
           "anonymized",
+          "day_closed",
           "changed_fields",
           "admissions_synced_fields",
           "admissions_skipped_fields",
@@ -1275,6 +1291,84 @@
         "title": "AdmissionsAreaOut",
         "type": "object"
       },
+      "AdmissionsChannelRow": {
+        "description": "家長怎麼知道我們（2026-12-23）：來源備註依管道歸類，複選的每個管道各算一次。",
+        "properties": {
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "deposit": {
+            "title": "Deposit",
+            "type": "integer"
+          },
+          "variant_total": {
+            "title": "Variant Total",
+            "type": "integer"
+          },
+          "variants": {
+            "items": {
+              "$ref": "#/components/schemas/AdmissionsChannelVariant"
+            },
+            "title": "Variants",
+            "type": "array"
+          },
+          "visit": {
+            "title": "Visit",
+            "type": "integer"
+          },
+          "visit_to_deposit_range": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdmissionsRateRange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "visit_to_deposit_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visit To Deposit Rate"
+          }
+        },
+        "required": [
+          "channel",
+          "visit",
+          "deposit",
+          "visit_to_deposit_rate",
+          "visit_to_deposit_range",
+          "variants",
+          "variant_total"
+        ],
+        "title": "AdmissionsChannelRow",
+        "type": "object"
+      },
+      "AdmissionsChannelVariant": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "count"
+        ],
+        "title": "AdmissionsChannelVariant",
+        "type": "object"
+      },
       "AdmissionsCompareOut": {
         "properties": {
           "as_of": {
@@ -1290,8 +1384,15 @@
             "type": "array"
           },
           "school_year": {
-            "title": "School Year",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "School Year"
           },
           "seat_semester": {
             "title": "Seat Semester",
@@ -1337,6 +1438,10 @@
             "title": "Effective Deposit",
             "type": "integer"
           },
+          "effective_enrolled": {
+            "title": "Effective Enrolled",
+            "type": "integer"
+          },
           "effective_to_enrolled_rate": {
             "$ref": "#/components/schemas/AdmissionsRate"
           },
@@ -1347,6 +1452,9 @@
           "grades_with_target": {
             "title": "Grades With Target",
             "type": "integer"
+          },
+          "matured": {
+            "$ref": "#/components/schemas/AdmissionsMatured"
           },
           "pending_deposit": {
             "title": "Pending Deposit",
@@ -1406,7 +1514,9 @@
           "enrolled",
           "transfer_term",
           "effective_deposit",
+          "effective_enrolled",
           "pending_deposit",
+          "matured",
           "visit_to_deposit_rate",
           "visit_to_deposit_range",
           "visit_to_enrolled_rate",
@@ -1539,6 +1649,10 @@
       "AdmissionsDepositTiming": {
         "description": "預繳速度卡（2026-10-12 規格 §5、§9.1）。預繳不到 min_events 筆時 status＝insufficient、checkpoints 是空的。",
         "properties": {
+          "backfilled": {
+            "title": "Backfilled",
+            "type": "integer"
+          },
           "checkpoints": {
             "items": {
               "$ref": "#/components/schemas/AdmissionsTimingCheckpoint"
@@ -1587,6 +1701,7 @@
           "visits",
           "deposited",
           "missing_time",
+          "backfilled",
           "min_events",
           "checkpoints",
           "half_by_day"
@@ -1725,6 +1840,28 @@
         "title": "AdmissionsGradeRow",
         "type": "object"
       },
+      "AdmissionsMatured": {
+        "description": "同樣給 days 天（2026-12-23）：參觀滿 days 天的家長，在那些天之內就預繳、註冊的比率。",
+        "properties": {
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "deposit_rate": {
+            "$ref": "#/components/schemas/AdmissionsRate"
+          },
+          "enrolled_rate": {
+            "$ref": "#/components/schemas/AdmissionsRate"
+          }
+        },
+        "required": [
+          "days",
+          "deposit_rate",
+          "enrolled_rate"
+        ],
+        "title": "AdmissionsMatured",
+        "type": "object"
+      },
       "AdmissionsMetricSnapshot": {
         "properties": {
           "deposit": {
@@ -1744,6 +1881,10 @@
           },
           "effective_deposit": {
             "title": "Effective Deposit",
+            "type": "integer"
+          },
+          "effective_enrolled": {
+            "title": "Effective Enrolled",
             "type": "integer"
           },
           "effective_to_enrolled_rate": {
@@ -1803,6 +1944,7 @@
           "transfer_term",
           "pending_deposit",
           "effective_deposit",
+          "effective_enrolled",
           "visit_to_deposit_rate",
           "visit_to_enrolled_rate",
           "deposit_to_enrolled_rate",
@@ -1811,7 +1953,64 @@
         "title": "AdmissionsMetricSnapshot",
         "type": "object"
       },
+      "AdmissionsMonthGradeRow": {
+        "description": "參觀、預繳、註冊統計表的一格（2026-12-23）：月份 × 年級，兩種算法並列，0 的不回。\n\n- visit、deposit、enrolled：那個月參觀的人，現在有幾位預繳（含已註冊）、註冊。\n- deposit_received、enrolled_received、withdrawn：那個月收到的預繳、註冊與退出，不管哪個月參觀。\ngrade 是 None＝沒填年級。",
+        "properties": {
+          "deposit": {
+            "title": "Deposit",
+            "type": "integer"
+          },
+          "deposit_received": {
+            "title": "Deposit Received",
+            "type": "integer"
+          },
+          "enrolled": {
+            "title": "Enrolled",
+            "type": "integer"
+          },
+          "enrolled_received": {
+            "title": "Enrolled Received",
+            "type": "integer"
+          },
+          "grade": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grade"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "visit": {
+            "title": "Visit",
+            "type": "integer"
+          },
+          "withdrawn": {
+            "title": "Withdrawn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "month",
+          "grade",
+          "visit",
+          "deposit",
+          "enrolled",
+          "deposit_received",
+          "enrolled_received",
+          "withdrawn"
+        ],
+        "title": "AdmissionsMonthGradeRow",
+        "type": "object"
+      },
       "AdmissionsMonthOverMonth": {
+        "description": "參考月份到今天，和上個月到一個月前的今天比（2026-12-23）：兩邊過了一樣多天。",
         "properties": {
           "current_month": {
             "anyOf": [
@@ -1842,6 +2041,10 @@
           "pending_deposit": {
             "$ref": "#/components/schemas/AdmissionsCountDiff"
           },
+          "previous_entered_later": {
+            "title": "Previous Entered Later",
+            "type": "integer"
+          },
           "previous_month": {
             "anyOf": [
               {
@@ -1852,6 +2055,18 @@
               }
             ],
             "title": "Previous Month"
+          },
+          "previous_until": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Until"
           },
           "visit": {
             "$ref": "#/components/schemas/AdmissionsCountDiff"
@@ -1866,6 +2081,8 @@
         "required": [
           "current_month",
           "previous_month",
+          "previous_until",
+          "previous_entered_later",
           "visit",
           "deposit",
           "enrolled",
@@ -1898,6 +2115,10 @@
           },
           "effective_deposit": {
             "title": "Effective Deposit",
+            "type": "integer"
+          },
+          "effective_enrolled": {
+            "title": "Effective Enrolled",
             "type": "integer"
           },
           "effective_to_enrolled_rate": {
@@ -1961,6 +2182,7 @@
           "transfer_term",
           "pending_deposit",
           "effective_deposit",
+          "effective_enrolled",
           "visit_to_deposit_rate",
           "visit_to_enrolled_rate",
           "deposit_to_enrolled_rate",
@@ -2148,6 +2370,123 @@
         "title": "AdmissionsOptionsOut",
         "type": "object"
       },
+      "AdmissionsProgressCampusesOut": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressCampusRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "term": {
+            "$ref": "#/components/schemas/ProgressTermKey"
+          }
+        },
+        "required": [
+          "as_of",
+          "days",
+          "term",
+          "rows"
+        ],
+        "title": "AdmissionsProgressCampusesOut",
+        "type": "object"
+      },
+      "AdmissionsProgressOut": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "campus_key": {
+            "title": "Campus Key",
+            "type": "string"
+          },
+          "channels": {
+            "$ref": "#/components/schemas/ProgressChannels"
+          },
+          "contact": {
+            "$ref": "#/components/schemas/ProgressContact"
+          },
+          "early_days": {
+            "title": "Early Days",
+            "type": "integer"
+          },
+          "last_year": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProgressLastYear"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "main_term": {
+            "$ref": "#/components/schemas/ProgressTermKey"
+          },
+          "missing": {
+            "$ref": "#/components/schemas/ProgressMissing"
+          },
+          "months": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressMonth"
+            },
+            "title": "Months",
+            "type": "array"
+          },
+          "recent": {
+            "$ref": "#/components/schemas/ProgressRecent"
+          },
+          "roster_stale": {
+            "title": "Roster Stale",
+            "type": "integer"
+          },
+          "terms": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressTerm"
+            },
+            "title": "Terms",
+            "type": "array"
+          },
+          "unmarked": {
+            "title": "Unmarked",
+            "type": "integer"
+          },
+          "visits": {
+            "title": "Visits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "as_of",
+          "campus_key",
+          "visits",
+          "recent",
+          "months",
+          "early_days",
+          "terms",
+          "main_term",
+          "last_year",
+          "contact",
+          "unmarked",
+          "roster_stale",
+          "missing",
+          "channels"
+        ],
+        "title": "AdmissionsProgressOut",
+        "type": "object"
+      },
       "AdmissionsRate": {
         "properties": {
           "denominator": {
@@ -2238,6 +2577,60 @@
           "high"
         ],
         "title": "AdmissionsRateRange",
+        "type": "object"
+      },
+      "AdmissionsSourceCategoryRow": {
+        "description": "老師在訪視表單選的來源分類（2026-12-23）；code 是 None＝沒填。",
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "deposit": {
+            "title": "Deposit",
+            "type": "integer"
+          },
+          "visit": {
+            "title": "Visit",
+            "type": "integer"
+          },
+          "visit_to_deposit_range": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdmissionsRateRange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "visit_to_deposit_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visit To Deposit Rate"
+          }
+        },
+        "required": [
+          "code",
+          "visit",
+          "deposit",
+          "visit_to_deposit_rate",
+          "visit_to_deposit_range"
+        ],
+        "title": "AdmissionsSourceCategoryRow",
         "type": "object"
       },
       "AdmissionsSourceRow": {
@@ -2504,6 +2897,10 @@
             "title": "Effective Deposit",
             "type": "integer"
           },
+          "effective_enrolled": {
+            "title": "Effective Enrolled",
+            "type": "integer"
+          },
           "effective_to_enrolled_rate": {
             "anyOf": [
               {
@@ -2569,6 +2966,7 @@
           "transfer_term",
           "pending_deposit",
           "effective_deposit",
+          "effective_enrolled",
           "visit_to_deposit_rate",
           "visit_to_enrolled_rate",
           "deposit_to_enrolled_rate",
@@ -2593,6 +2991,13 @@
             "title": "As Of",
             "type": "string"
           },
+          "by_channel": {
+            "items": {
+              "$ref": "#/components/schemas/AdmissionsChannelRow"
+            },
+            "title": "By Channel",
+            "type": "array"
+          },
           "by_grade": {
             "items": {
               "$ref": "#/components/schemas/AdmissionsGradeRow"
@@ -2605,6 +3010,13 @@
               "$ref": "#/components/schemas/AdmissionsSourceRow"
             },
             "title": "By Source",
+            "type": "array"
+          },
+          "by_source_category": {
+            "items": {
+              "$ref": "#/components/schemas/AdmissionsSourceCategoryRow"
+            },
+            "title": "By Source Category",
             "type": "array"
           },
           "by_tour_guide": {
@@ -2630,6 +3042,14 @@
           "deposit_timing": {
             "$ref": "#/components/schemas/AdmissionsDepositTiming"
           },
+          "deposits_without_date": {
+            "title": "Deposits Without Date",
+            "type": "integer"
+          },
+          "enrollments_without_date": {
+            "title": "Enrollments Without Date",
+            "type": "integer"
+          },
           "filters": {
             "$ref": "#/components/schemas/AdmissionsStatsFilters"
           },
@@ -2648,6 +3068,13 @@
             },
             "title": "Month Grade",
             "type": "object"
+          },
+          "month_grade_rows": {
+            "items": {
+              "$ref": "#/components/schemas/AdmissionsMonthGradeRow"
+            },
+            "title": "Month Grade Rows",
+            "type": "array"
           },
           "month_over_month": {
             "$ref": "#/components/schemas/AdmissionsMonthOverMonth"
@@ -2714,6 +3141,10 @@
           "withdraw_total": {
             "title": "Withdraw Total",
             "type": "integer"
+          },
+          "without_term": {
+            "title": "Without Term",
+            "type": "integer"
           }
         },
         "required": [
@@ -2730,8 +3161,14 @@
           "by_year",
           "by_grade",
           "month_grade",
+          "month_grade_rows",
+          "deposits_without_date",
+          "enrollments_without_date",
+          "without_term",
           "by_source",
           "top_source_names",
+          "by_channel",
+          "by_source_category",
           "by_tour_guide",
           "tour_guide_source_cross",
           "no_deposit_reasons",
@@ -2930,6 +3367,10 @@
             "title": "Effective Deposit",
             "type": "integer"
           },
+          "effective_enrolled": {
+            "title": "Effective Enrolled",
+            "type": "integer"
+          },
           "effective_to_enrolled_rate": {
             "anyOf": [
               {
@@ -2991,6 +3432,7 @@
           "transfer_term",
           "pending_deposit",
           "effective_deposit",
+          "effective_enrolled",
           "visit_to_deposit_rate",
           "visit_to_enrolled_rate",
           "deposit_to_enrolled_rate",
@@ -11112,6 +11554,17 @@
       },
       "EngagementDailyOut": {
         "properties": {
+          "bookings": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bookings"
+          },
           "day": {
             "format": "date",
             "title": "Day",
@@ -11129,7 +11582,8 @@
         "required": [
           "day",
           "visits",
-          "sessions"
+          "sessions",
+          "bookings"
         ],
         "title": "EngagementDailyOut",
         "type": "object"
@@ -11661,7 +12115,7 @@
         "title": "EngagementPathOut",
         "type": "object"
       },
-      "EngagementPeriodOut": {
+      "EngagementPreviousOut": {
         "properties": {
           "booked_rate": {
             "anyOf": [
@@ -11677,6 +12131,17 @@
           "booked_sessions": {
             "title": "Booked Sessions",
             "type": "integer"
+          },
+          "bookings": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bookings"
           },
           "median_session_ms": {
             "title": "Median Session Ms",
@@ -11708,9 +12173,10 @@
           "booked_sessions",
           "booked_rate",
           "median_session_ms",
-          "pages_per_session"
+          "pages_per_session",
+          "bookings"
         ],
-        "title": "EngagementPeriodOut",
+        "title": "EngagementPreviousOut",
         "type": "object"
       },
       "EngagementSectionOut": {
@@ -11951,7 +12417,7 @@
           "previous": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/EngagementPeriodOut"
+                "$ref": "#/components/schemas/EngagementPreviousOut"
               },
               {
                 "type": "null"
@@ -18969,6 +19435,10 @@
       },
       "NoDepositRecordOut": {
         "properties": {
+          "anonymized": {
+            "title": "Anonymized",
+            "type": "boolean"
+          },
           "child_name": {
             "title": "Child Name",
             "type": "string"
@@ -18977,10 +19447,39 @@
             "title": "Cold",
             "type": "boolean"
           },
+          "contact": {
+            "anyOf": [
+              {
+                "enum": [
+                  "due",
+                  "never",
+                  "new",
+                  "scheduled"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "follow_up_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Follow Up At"
           },
           "grade": {
             "anyOf": [
@@ -18997,6 +19496,18 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "last_contacted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Contacted At"
           },
           "month": {
             "title": "Month",
@@ -19083,6 +19594,42 @@
               }
             ],
             "title": "Source"
+          },
+          "state": {
+            "enum": [
+              "open",
+              "dropped",
+              "passed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "target_school_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target School Year"
+          },
+          "target_semester": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Semester"
+          },
+          "visit_date": {
+            "format": "date",
+            "title": "Visit Date",
+            "type": "string"
           }
         },
         "required": [
@@ -19098,7 +19645,15 @@
           "parent_response",
           "created_at",
           "priority",
-          "cold"
+          "cold",
+          "visit_date",
+          "target_school_year",
+          "target_semester",
+          "follow_up_at",
+          "last_contacted_at",
+          "state",
+          "anonymized",
+          "contact"
         ],
         "title": "NoDepositRecordOut",
         "type": "object"
@@ -19120,6 +19675,9 @@
             "title": "Records",
             "type": "array"
           },
+          "states": {
+            "$ref": "#/components/schemas/NoDepositStatesOut"
+          },
           "summary": {
             "$ref": "#/components/schemas/NoDepositSummaryOut"
           },
@@ -19133,9 +19691,49 @@
           "page",
           "page_size",
           "summary",
+          "states",
           "records"
         ],
         "title": "NoDepositRecordsOut",
+        "type": "object"
+      },
+      "NoDepositStatesOut": {
+        "description": "未預繳的家長現在各有幾位（2026-12-23，waiting.py）：受 reason、grade、priority 影響，不受 state 影響。\ncontact＝due＋never，是 open 的一部分；open＋dropped＋passed＝全部。",
+        "properties": {
+          "contact": {
+            "title": "Contact",
+            "type": "integer"
+          },
+          "dropped": {
+            "title": "Dropped",
+            "type": "integer"
+          },
+          "due": {
+            "title": "Due",
+            "type": "integer"
+          },
+          "never": {
+            "title": "Never",
+            "type": "integer"
+          },
+          "open": {
+            "title": "Open",
+            "type": "integer"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "contact",
+          "due",
+          "never",
+          "open",
+          "dropped",
+          "passed"
+        ],
+        "title": "NoDepositStatesOut",
         "type": "object"
       },
       "NoDepositSummaryOut": {
@@ -19377,6 +19975,21 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "done_by": {
+            "anyOf": [
+              {
+                "enum": [
+                  "parent",
+                  "staff"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Done By"
           },
           "id": {
             "format": "uuid",
@@ -20221,6 +20834,16 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "link_emailed": {
+            "default": false,
+            "title": "Link Emailed",
+            "type": "boolean"
+          },
+          "link_reissued": {
+            "default": false,
+            "title": "Link Reissued",
+            "type": "boolean"
           },
           "parent_name": {
             "title": "Parent Name",
@@ -21497,6 +22120,758 @@
         "title": "PrivacySectionOut",
         "type": "object"
       },
+      "ProgressCampusRow": {
+        "properties": {
+          "campus_key": {
+            "title": "Campus Key",
+            "type": "string"
+          },
+          "comparable": {
+            "title": "Comparable",
+            "type": "boolean"
+          },
+          "contact": {
+            "title": "Contact",
+            "type": "integer"
+          },
+          "deposits": {
+            "$ref": "#/components/schemas/ProgressChange"
+          },
+          "intake": {
+            "$ref": "#/components/schemas/ProgressCounts"
+          },
+          "seats": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProgressSeats"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unmarked": {
+            "title": "Unmarked",
+            "type": "integer"
+          },
+          "visits": {
+            "$ref": "#/components/schemas/ProgressChange"
+          }
+        },
+        "required": [
+          "campus_key",
+          "visits",
+          "deposits",
+          "comparable",
+          "intake",
+          "seats",
+          "contact",
+          "unmarked"
+        ],
+        "title": "ProgressCampusRow",
+        "type": "object"
+      },
+      "ProgressChange": {
+        "properties": {
+          "current": {
+            "title": "Current",
+            "type": "integer"
+          },
+          "previous": {
+            "title": "Previous",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "current",
+          "previous"
+        ],
+        "title": "ProgressChange",
+        "type": "object"
+      },
+      "ProgressChannelRow": {
+        "properties": {
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "deposits": {
+            "title": "Deposits",
+            "type": "integer"
+          },
+          "visits": {
+            "title": "Visits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "channel",
+          "visits",
+          "deposits"
+        ],
+        "title": "ProgressChannelRow",
+        "type": "object"
+      },
+      "ProgressChannels": {
+        "properties": {
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressChannelRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "visits": {
+            "title": "Visits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "days",
+          "visits",
+          "rows"
+        ],
+        "title": "ProgressChannels",
+        "type": "object"
+      },
+      "ProgressContact": {
+        "description": "還在考慮、現在該聯絡的家長：約好的時間到了（due），或參觀滿幾天還沒排聯絡時間（never，含取消預繳後還沒重新聯絡的）。",
+        "properties": {
+          "due": {
+            "title": "Due",
+            "type": "integer"
+          },
+          "due_since": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Since"
+          },
+          "never": {
+            "title": "Never",
+            "type": "integer"
+          },
+          "never_since": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Never Since"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "due",
+          "due_since",
+          "never",
+          "never_since"
+        ],
+        "title": "ProgressContact",
+        "type": "object"
+      },
+      "ProgressCounts": {
+        "description": "一筆訪視剛好在一種狀態：visits＝deposits＋withdrawn＋open＋dropped＋passed；enrolled 已含在 deposits。",
+        "properties": {
+          "deposits": {
+            "title": "Deposits",
+            "type": "integer"
+          },
+          "dropped": {
+            "title": "Dropped",
+            "type": "integer"
+          },
+          "enrolled": {
+            "title": "Enrolled",
+            "type": "integer"
+          },
+          "open": {
+            "title": "Open",
+            "type": "integer"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "integer"
+          },
+          "visits": {
+            "title": "Visits",
+            "type": "integer"
+          },
+          "withdrawn": {
+            "title": "Withdrawn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "visits",
+          "deposits",
+          "enrolled",
+          "withdrawn",
+          "open",
+          "dropped",
+          "passed"
+        ],
+        "title": "ProgressCounts",
+        "type": "object"
+      },
+      "ProgressEarly": {
+        "properties": {
+          "deposits": {
+            "title": "Deposits",
+            "type": "integer"
+          },
+          "visits": {
+            "title": "Visits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "deposits",
+          "visits"
+        ],
+        "title": "ProgressEarly",
+        "type": "object"
+      },
+      "ProgressGrade": {
+        "properties": {
+          "deposits": {
+            "title": "Deposits",
+            "type": "integer"
+          },
+          "dropped": {
+            "title": "Dropped",
+            "type": "integer"
+          },
+          "enrolled": {
+            "title": "Enrolled",
+            "type": "integer"
+          },
+          "grade": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grade"
+          },
+          "open": {
+            "title": "Open",
+            "type": "integer"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "integer"
+          },
+          "visits": {
+            "title": "Visits",
+            "type": "integer"
+          },
+          "withdrawn": {
+            "title": "Withdrawn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "visits",
+          "deposits",
+          "enrolled",
+          "withdrawn",
+          "open",
+          "dropped",
+          "passed",
+          "grade"
+        ],
+        "title": "ProgressGrade",
+        "type": "object"
+      },
+      "ProgressHappened": {
+        "properties": {
+          "deposits": {
+            "title": "Deposits",
+            "type": "integer"
+          },
+          "enrollments": {
+            "title": "Enrollments",
+            "type": "integer"
+          },
+          "withdrawals": {
+            "title": "Withdrawals",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "deposits",
+          "enrollments",
+          "withdrawals"
+        ],
+        "title": "ProgressHappened",
+        "type": "object"
+      },
+      "ProgressLastYear": {
+        "description": "去年同一個學期最後的新生數字（資料匯入的歷年註冊；沒匯入或欄位不全是 None）。",
+        "properties": {
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "deposits": {
+            "title": "Deposits",
+            "type": "integer"
+          },
+          "registered": {
+            "title": "Registered",
+            "type": "integer"
+          },
+          "school_year": {
+            "title": "School Year",
+            "type": "integer"
+          },
+          "semester": {
+            "title": "Semester",
+            "type": "integer"
+          },
+          "visits": {
+            "title": "Visits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "school_year",
+          "semester",
+          "as_of",
+          "visits",
+          "deposits",
+          "registered"
+        ],
+        "title": "ProgressLastYear",
+        "type": "object"
+      },
+      "ProgressMissing": {
+        "description": "待處理的各有幾筆（completeness.py，訪視明細 missing 篩選同一組條件）。grade、category、guide、reason 只看近半年參觀的。",
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "integer"
+          },
+          "enroll": {
+            "title": "Enroll",
+            "type": "integer"
+          },
+          "follow_up": {
+            "title": "Follow Up",
+            "type": "integer"
+          },
+          "grade": {
+            "title": "Grade",
+            "type": "integer"
+          },
+          "guide": {
+            "title": "Guide",
+            "type": "integer"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "integer"
+          },
+          "term": {
+            "title": "Term",
+            "type": "integer"
+          },
+          "withdraw_reason": {
+            "title": "Withdraw Reason",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "term",
+          "grade",
+          "category",
+          "guide",
+          "reason",
+          "enroll",
+          "follow_up",
+          "withdraw_reason"
+        ],
+        "title": "ProgressMissing",
+        "type": "object"
+      },
+      "ProgressMonth": {
+        "description": "民國月份「115.09」。計數是那個月參觀的家長現在的狀態；happened 是那個月發生的件數。",
+        "properties": {
+          "deposits": {
+            "title": "Deposits",
+            "type": "integer"
+          },
+          "dropped": {
+            "title": "Dropped",
+            "type": "integer"
+          },
+          "early": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProgressEarly"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enrolled": {
+            "title": "Enrolled",
+            "type": "integer"
+          },
+          "happened": {
+            "$ref": "#/components/schemas/ProgressHappened"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "open": {
+            "title": "Open",
+            "type": "integer"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "integer"
+          },
+          "visits": {
+            "title": "Visits",
+            "type": "integer"
+          },
+          "withdrawn": {
+            "title": "Withdrawn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "visits",
+          "deposits",
+          "enrolled",
+          "withdrawn",
+          "open",
+          "dropped",
+          "passed",
+          "month",
+          "happened",
+          "early"
+        ],
+        "title": "ProgressMonth",
+        "type": "object"
+      },
+      "ProgressRecent": {
+        "description": "近 days 天（含今天）與前 days 天各發生幾件：依參觀日、標記預繳那天、註冊日、退出那天。",
+        "properties": {
+          "comparable": {
+            "title": "Comparable",
+            "type": "boolean"
+          },
+          "date_from": {
+            "format": "date",
+            "title": "Date From",
+            "type": "string"
+          },
+          "date_to": {
+            "format": "date",
+            "title": "Date To",
+            "type": "string"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "deposits": {
+            "$ref": "#/components/schemas/ProgressChange"
+          },
+          "deposits_without_date": {
+            "title": "Deposits Without Date",
+            "type": "integer"
+          },
+          "enrollments": {
+            "$ref": "#/components/schemas/ProgressChange"
+          },
+          "enrollments_without_date": {
+            "title": "Enrollments Without Date",
+            "type": "integer"
+          },
+          "visits": {
+            "$ref": "#/components/schemas/ProgressChange"
+          },
+          "withdrawals": {
+            "$ref": "#/components/schemas/ProgressChange"
+          }
+        },
+        "required": [
+          "days",
+          "date_from",
+          "date_to",
+          "comparable",
+          "visits",
+          "deposits",
+          "enrollments",
+          "withdrawals",
+          "deposits_without_date",
+          "enrollments_without_date"
+        ],
+        "title": "ProgressRecent",
+        "type": "object"
+      },
+      "ProgressSeatGrade": {
+        "properties": {
+          "estimate": {
+            "title": "Estimate",
+            "type": "integer"
+          },
+          "gap": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gap"
+          },
+          "grade": {
+            "title": "Grade",
+            "type": "string"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          }
+        },
+        "required": [
+          "grade",
+          "estimate",
+          "target",
+          "gap"
+        ],
+        "title": "ProgressSeatGrade",
+        "type": "object"
+      },
+      "ProgressSeats": {
+        "description": "編班與缺額的預估人數對目標（roster/calc.py 同一支算法）。",
+        "properties": {
+          "estimate": {
+            "title": "Estimate",
+            "type": "integer"
+          },
+          "gap": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gap"
+          },
+          "grades": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressSeatGrade"
+            },
+            "title": "Grades",
+            "type": "array"
+          },
+          "next_tier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Tier"
+          },
+          "next_tier_short": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Tier Short"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          }
+        },
+        "required": [
+          "estimate",
+          "target",
+          "gap",
+          "next_tier",
+          "next_tier_short",
+          "grades"
+        ],
+        "title": "ProgressSeats",
+        "type": "object"
+      },
+      "ProgressTerm": {
+        "properties": {
+          "deposits": {
+            "title": "Deposits",
+            "type": "integer"
+          },
+          "dropped": {
+            "title": "Dropped",
+            "type": "integer"
+          },
+          "ended": {
+            "title": "Ended",
+            "type": "boolean"
+          },
+          "enrolled": {
+            "title": "Enrolled",
+            "type": "integer"
+          },
+          "grades": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressGrade"
+            },
+            "title": "Grades",
+            "type": "array"
+          },
+          "open": {
+            "title": "Open",
+            "type": "integer"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "integer"
+          },
+          "school_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "School Year"
+          },
+          "seats": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProgressSeats"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "semester": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Semester"
+          },
+          "starts_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts On"
+          },
+          "visits": {
+            "title": "Visits",
+            "type": "integer"
+          },
+          "withdrawn": {
+            "title": "Withdrawn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "visits",
+          "deposits",
+          "enrolled",
+          "withdrawn",
+          "open",
+          "dropped",
+          "passed",
+          "school_year",
+          "semester",
+          "starts_on",
+          "ended",
+          "grades",
+          "seats"
+        ],
+        "title": "ProgressTerm",
+        "type": "object"
+      },
+      "ProgressTermKey": {
+        "properties": {
+          "school_year": {
+            "title": "School Year",
+            "type": "integer"
+          },
+          "semester": {
+            "title": "Semester",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "school_year",
+          "semester"
+        ],
+        "title": "ProgressTermKey",
+        "type": "object"
+      },
       "PublicBookingConfigOut": {
         "description": "公開端點只回前端 resolveBookingAction 需要的欄位，不外洩管理用資訊。",
         "properties": {
@@ -21554,6 +22929,11 @@
           },
           "mode": {
             "$ref": "#/components/schemas/BookingMode"
+          },
+          "parent_change_deadline_hours": {
+            "default": 24,
+            "title": "Parent Change Deadline Hours",
+            "type": "integer"
           },
           "parent_email_enabled": {
             "default": false,
@@ -27951,6 +29331,17 @@
       },
       "VisitRequestDetailOut": {
         "properties": {
+          "admissions_filled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Admissions Filled"
+          },
           "age": {
             "anyOf": [
               {
@@ -28442,6 +29833,17 @@
               }
             ]
           },
+          "admissions_filled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Admissions Filled"
+          },
           "age": {
             "anyOf": [
               {
@@ -28575,6 +29977,10 @@
               }
             ],
             "title": "Created By"
+          },
+          "day_closed": {
+            "title": "Day Closed",
+            "type": "boolean"
           },
           "details_version": {
             "title": "Details Version",
@@ -28918,6 +30324,7 @@
           "parent_change_deadline_hours",
           "details_version",
           "anonymized",
+          "day_closed",
           "display_status"
         ],
         "title": "VisitRequestFullOut",
@@ -29384,6 +30791,14 @@
             "title": "Kept Booked",
             "type": "integer"
           },
+          "kept_booked_dates": {
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "title": "Kept Booked Dates",
+            "type": "array"
+          },
           "removed": {
             "title": "Removed",
             "type": "integer"
@@ -29398,7 +30813,8 @@
           "closed",
           "reopened",
           "capacity_updated",
-          "kept_booked"
+          "kept_booked",
+          "kept_booked_dates"
         ],
         "title": "VisitScheduleSlotSyncOut",
         "type": "object"
@@ -31444,18 +32860,27 @@
     },
     "/api/website/v1/admin/admissions/compare": {
       "get": {
-        "description": "五校比較：只列使用者授權範圍內的校區（super_admin 為五校）。只讀，不寫稽核。\nsemester 沒帶＝件數算整學年；名額剩餘用上學期（回應 seat_semester 標明）。",
+        "description": "五校比較：只列使用者授權範圍內的校區（super_admin 為五校）。只讀，不寫稽核。school_year 沒帶＝不限入學學年。\nsemester 沒帶＝件數算整學年；名額剩餘用上學期（回應 seat_semester 標明）。",
         "operationId": "get_admissions_compare_api_website_v1_admin_admissions_compare_get",
         "parameters": [
           {
+            "description": "入學學年；不帶＝不篩",
             "in": "query",
             "name": "school_year",
-            "required": true,
+            "required": false,
             "schema": {
-              "maximum": 200,
-              "minimum": 100,
-              "title": "School Year",
-              "type": "integer"
+              "anyOf": [
+                {
+                  "maximum": 200,
+                  "minimum": 100,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "入學學年；不帶＝不篩",
+              "title": "School Year"
             }
           },
           {
@@ -32808,6 +34233,30 @@
             }
           },
           {
+            "description": "contact 該聯絡的、open 還在考慮、dropped 不用再追、passed 入學時間已過（2026-12-23）",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "contact",
+                    "open",
+                    "dropped",
+                    "passed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "contact 該聯絡的、open 還在考慮、dropped 不用再追、passed 入學時間已過（2026-12-23）",
+              "title": "State"
+            }
+          },
+          {
             "in": "query",
             "name": "page",
             "required": false,
@@ -33032,6 +34481,30 @@
             }
           },
           {
+            "description": "contact 該聯絡的、open 還在考慮、dropped 不用再追、passed 入學時間已過（2026-12-23）",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "contact",
+                    "open",
+                    "dropped",
+                    "passed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "contact 該聯絡的、open 還在考慮、dropped 不用再追、passed 入學時間已過（2026-12-23）",
+              "title": "State"
+            }
+          },
+          {
             "in": "header",
             "name": "x-csrf-token",
             "required": false,
@@ -33236,6 +34709,147 @@
           }
         },
         "summary": "Get Admissions Potential",
+        "tags": [
+          "admissions"
+        ]
+      }
+    },
+    "/api/website/v1/admin/admissions/progress": {
+      "get": {
+        "description": "招生進度（2026-12-23 規格 §3）：近 30 天、各入學學期招到哪裡、該做什麼。不分入學學年學期。只讀，不寫稽核。",
+        "operationId": "get_admissions_progress_api_website_v1_admin_admissions_progress_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "campus_key",
+            "required": true,
+            "schema": {
+              "title": "Campus Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-csrf-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_admin_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdmissionsProgressOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Admissions Progress",
+        "tags": [
+          "admissions"
+        ]
+      }
+    },
+    "/api/website/v1/admin/admissions/progress/campuses": {
+      "get": {
+        "description": "各校一列：只列使用者授權範圍內的校區。只讀，不寫稽核。",
+        "operationId": "get_admissions_progress_campuses_api_website_v1_admin_admissions_progress_campuses_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-csrf-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_admin_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdmissionsProgressCampusesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Admissions Progress Campuses",
         "tags": [
           "admissions"
         ]
@@ -33626,6 +35240,57 @@
               ],
               "description": "no_village：未定位到里（有地址、但只到區、未定位、待比對或沒有比對結果；沒填地址與已匿名化的不算）",
               "title": "Geo"
+            }
+          },
+          {
+            "description": "要補的資料（2026-12-23，招生進度點過來）。近半年參觀、還沒填的欄位：grade 班別、category 來源分類、guide 帶參觀老師、reason 未預繳原因；不限參觀時間：term 入學學期沒填、enroll 已預繳而入學學期開始滿兩週還沒標記註冊、follow_up 已預繳而約好的聯絡時間到了、withdraw_reason 退出原因沒分類",
+            "in": "query",
+            "name": "missing",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "term",
+                    "grade",
+                    "category",
+                    "guide",
+                    "reason",
+                    "enroll",
+                    "follow_up",
+                    "withdraw_reason"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "要補的資料（2026-12-23，招生進度點過來）。近半年參觀、還沒填的欄位：grade 班別、category 來源分類、guide 帶參觀老師、reason 未預繳原因；不限參觀時間：term 入學學期沒填、enroll 已預繳而入學學期開始滿兩週還沒標記註冊、follow_up 已預繳而約好的聯絡時間到了、withdraw_reason 退出原因沒分類",
+              "title": "Missing"
+            }
+          },
+          {
+            "description": "近 30 天（含今天）發生的（2026-12-23，招生進度的數字點過來）：visits 參觀、deposits 收到預繳（之後退出的也算）、enrollments 註冊",
+            "in": "query",
+            "name": "recent",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "visits",
+                    "deposits",
+                    "enrollments"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "近 30 天（含今天）發生的（2026-12-23，招生進度的數字點過來）：visits 參觀、deposits 收到預繳（之後退出的也算）、enrollments 註冊",
+              "title": "Recent"
             }
           },
           {
@@ -34173,6 +35838,57 @@
               ],
               "description": "no_village：未定位到里（有地址、但只到區、未定位、待比對或沒有比對結果；沒填地址與已匿名化的不算）",
               "title": "Geo"
+            }
+          },
+          {
+            "description": "要補的資料（2026-12-23，招生進度點過來）。近半年參觀、還沒填的欄位：grade 班別、category 來源分類、guide 帶參觀老師、reason 未預繳原因；不限參觀時間：term 入學學期沒填、enroll 已預繳而入學學期開始滿兩週還沒標記註冊、follow_up 已預繳而約好的聯絡時間到了、withdraw_reason 退出原因沒分類",
+            "in": "query",
+            "name": "missing",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "term",
+                    "grade",
+                    "category",
+                    "guide",
+                    "reason",
+                    "enroll",
+                    "follow_up",
+                    "withdraw_reason"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "要補的資料（2026-12-23，招生進度點過來）。近半年參觀、還沒填的欄位：grade 班別、category 來源分類、guide 帶參觀老師、reason 未預繳原因；不限參觀時間：term 入學學期沒填、enroll 已預繳而入學學期開始滿兩週還沒標記註冊、follow_up 已預繳而約好的聯絡時間到了、withdraw_reason 退出原因沒分類",
+              "title": "Missing"
+            }
+          },
+          {
+            "description": "近 30 天（含今天）發生的（2026-12-23，招生進度的數字點過來）：visits 參觀、deposits 收到預繳（之後退出的也算）、enrollments 註冊",
+            "in": "query",
+            "name": "recent",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "visits",
+                    "deposits",
+                    "enrollments"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "近 30 天（含今天）發生的（2026-12-23，招生進度的數字點過來）：visits 參觀、deposits 收到預繳（之後退出的也算）、enrollments 註冊",
+              "title": "Recent"
             }
           },
           {
@@ -37378,6 +39094,28 @@
               "minimum": 7,
               "title": "Days",
               "type": "integer"
+            }
+          },
+          {
+            "description": "瀏覽次數只看手機或電腦；省略＝全部。速度本來就分裝置，不受影響",
+            "in": "query",
+            "name": "device",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "mobile",
+                    "desktop"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "瀏覽次數只看手機或電腦；省略＝全部。速度本來就分裝置，不受影響",
+              "title": "Device"
             }
           },
           {
@@ -48985,7 +50723,7 @@
     },
     "/api/website/v1/admin/visit-requests/{visit_request_id}/resend-confirmation": {
       "post": {
-        "description": "重寄預約成功信給家長。連結沿用目前有效的那條（寄件時重算），沒有就補發。\n沒設定寄信（SMTP 或 Resend）時回 409 PARENT_EMAIL_DISABLED：不排信、不記稽核，園方改把連結直接交給家長。",
+        "description": "重寄預約成功信給家長。連結沿用目前有效的那條（寄件時重算），沒有就補發。\n場次已經開始回 409 RESEND_NOT_AVAILABLE；沒設定寄信（SMTP 或 Resend）時回 409 PARENT_EMAIL_DISABLED：不排信、不記稽核，園方改把連結直接交給家長。",
         "operationId": "resend_parent_confirmation_api_website_v1_admin_visit_requests__visit_request_id__resend_confirmation_post",
         "parameters": [
           {
@@ -51884,6 +53622,7 @@
         ]
       },
       "patch": {
+        "description": "改掉收過修改連結的 Email（或電話）會作廢舊連結、換發新的（workflow_service）。回應的 link_reissued 讓家長頁\n講清楚；這台裝置原本就記著這一筆的話，記住的連結也換成新的（2026-12-24），「您已預約…」才不會消失。",
         "operationId": "parent_update_details_api_website_v1_public_visit_manage_me_patch",
         "parameters": [
           {
@@ -51916,6 +53655,22 @@
                 }
               ],
               "title": "Ivy Parent Session"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_visit_remember",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Visit Remember"
             }
           }
         ],

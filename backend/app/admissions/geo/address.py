@@ -153,10 +153,11 @@ def strip_county(text: str) -> tuple[str, bool]:
     """已正規化的地址 → (拿掉郵遞區號、國名與「高雄市」字首後的文字, 是否外縣市)。"""
     text = _POSTAL.sub("", text)
     text = re.sub(r"^(?:中華民國)?(?:台灣省?)?", "", text)
-    if text.startswith(("高雄市", "高雄縣")):
-        return text[3:], False
     if text.startswith("高雄"):
-        return text[2:], False
+        rest = text[3:] if text.startswith(("高雄市", "高雄縣")) else text[2:]
+        # 郵遞區號也有人寫在縣市後面（「高雄市807三民區…」，2026-12-24）；後面接得上區名才當郵遞區號拿掉。
+        after_postal = _POSTAL.sub("", rest)
+        return (after_postal if _DISTRICT.match(after_postal) else rest), False
     return text, text.startswith(OTHER_COUNTIES)
 
 

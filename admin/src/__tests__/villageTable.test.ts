@@ -238,6 +238,12 @@ describe('各里表的欄與說明', () => {
     expect(onlyOpportunity).toContain('參觀率＝')
     expect(onlyOpportunity).not.toContain('這一年淨增＝')
   })
+
+  it('看所有入學學年時（招生統計的預設）說明參觀人數是各學年加起來的；選了學年就不寫', () => {
+    const one = areaOpportunity()
+    expect(villageHowText(null, one)).not.toContain('所有入學學年')
+    expect(villageHowText(null, { ...one, filters: { ...one.filters, school_year: null } })).toContain('參觀人數是各學年加起來的，參觀率會比只看一年高')
+  })
 })
 
 describe('各里表：在建預售（2026-10-20 P10）', () => {

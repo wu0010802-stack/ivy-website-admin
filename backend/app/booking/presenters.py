@@ -7,8 +7,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.models import User
-from app.booking import access_service, consent, workflow_service
-from app.booking.parent_policy import change_deadline_hours
+from app.booking import access_service, admissions_filled, consent, workflow_service
+from app.booking.parent_policy import change_deadline_hours, day_closed
 from app.booking.models import VisitRequest, VisitRequestEvent
 from app.booking.schemas import (
     ParentAccessLinkOut,
@@ -43,8 +43,14 @@ async def visit_history(db: AsyncSession, visit_request_id: uuid.UUID) -> list[V
     ]
 
 
-async def full_detail(db: AsyncSession, visit_request: VisitRequest) -> VisitRequestFullOut:
+async def full_detail(
+    db: AsyncSession, visit_request: VisitRequest, *, include_admissions: bool
+) -> VisitRequestFullOut:
+    """include_admissions：看的人能不能讀招生（admissions_filled.visible）；不能就不查，回 null。
+    呼叫端要先載入 visit_request.slot。"""
     base = VisitRequestDetailOut.model_validate(visit_request)
+    if include_admissions:
+        base.admissions_filled = await admissions_filled.of(db, visit_request.id)
     token = await access_service.active_access_token(db, visit_request.id)
     return VisitRequestFullOut(
         **base.model_dump(),
@@ -54,4 +60,5 @@ async def full_detail(db: AsyncSession, visit_request: VisitRequest) -> VisitReq
         consent_revision_version=await consent.revision_version(db, visit_request.consent_revision_id),
         details_version=await workflow_service.details_version(db, visit_request.id),
         anonymized=visit_request.anonymized_at is not None,
+        day_closed=await day_closed(db, visit_request),
     )

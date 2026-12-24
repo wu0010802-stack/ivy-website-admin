@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, useId, useTemplateRef } from 'vue'
 import type { EditorSection } from '../composables/editorSections'
-import { ArrowRight, Delete, Plus } from '@element-plus/icons-vue'
+import { ArrowRight, Plus } from '@element-plus/icons-vue'
 import { useContentItem } from '../composables/useContentItem'
 import { DAY_MOMENT_TINTS, type DayExperiencePayload, type DayMomentPayload, type MediaAssetOut } from '../api/types'
 import ContentEditor from '../components/ContentEditor.vue'
@@ -9,9 +9,11 @@ import { vReadonlyValues } from '../composables/readonlyValues'
 import LengthHint from '../components/LengthHint.vue'
 import GlyphHint from '../components/GlyphHint.vue'
 import MediaSlotField from '../components/MediaSlotField.vue'
+import RemoveItemButton from '../components/RemoveItemButton.vue'
 import { momentTimeError, normalizeMomentTime } from '../composables/contentHints'
 import { altAfterPick, BUILTIN_PHOTO } from '../composables/mediaThumbs'
 import { moveKeepingFocus } from '../composables/moveKeepingFocus'
+import { removeKeepingFocus } from '../composables/removeKeepingFocus'
 import { revealListItem, useCollapsibleItems } from '../composables/newsContent'
 
 const MAX_MOMENTS = 12
@@ -123,7 +125,11 @@ function addMoment() {
 }
 
 function removeMoment(index: number) {
-  editor.form.value.moments.splice(index, 1)
+  void removeKeepingFocus(editor.form.value.moments, index, momentsList.value)
+}
+
+function momentFilled(moment: DayMomentPayload): boolean {
+  return Boolean(moment.photo) || [moment.title, moment.story, moment.question, moment.answer].some((text) => text.trim())
 }
 
 function moveMoment(index: number, delta: number) {
@@ -140,8 +146,10 @@ onMounted(editor.load)
 <template>
   <ContentEditor :editor="editor" :sections="navSections">
     <template #lead>
-      首頁「孩子的一天」的文字、背景影片與卡片。卡片的張數、順序照這裡顯示，刪掉的卡片官網也會拿掉。
-      照片、影片沒選的沿用官網內建：原有的六張用原本的照片，<strong>新增的卡片沒選照片時以空白相紙顯示</strong>。
+      首頁「孩子的一天」的文字、背景影片與卡片。<strong>新增的卡片沒選照片時以空白相紙顯示。</strong>
+    </template>
+    <template #lead-more>
+      卡片的張數、順序照這裡顯示，刪掉的卡片官網也會拿掉。照片、影片沒選的沿用官網內建，原有的六張用原本的照片。
     </template>
 
     <el-form v-readonly-values="editor.readOnly.value" label-position="top" :disabled="editor.readOnly.value" @submit.prevent>
@@ -234,16 +242,13 @@ onMounted(editor.load)
           <span v-if="!editor.readOnly.value" class="moment-actions">
             <el-button text size="small" :disabled="index === 0" :data-move-row="index" data-move-dir="-1" :aria-label="`上移「${momentName(moment, index)}」`" @click="moveMoment(index, -1)">上移</el-button>
             <el-button text size="small" :disabled="index === editor.form.value.moments.length - 1" :data-move-row="index" data-move-dir="1" :aria-label="`下移「${momentName(moment, index)}」`" @click="moveMoment(index, 1)">下移</el-button>
-            <el-button
-              text
-              size="small"
-              type="danger"
-              :icon="Delete"
+            <RemoveItemButton
+              :name="momentName(moment, index)"
+              note="照片、故事和問答要重新填。"
+              :filled="momentFilled(moment)"
               :disabled="editor.form.value.moments.length <= 1"
-              @click="removeMoment(index)"
-            >
-              移除
-            </el-button>
+              @remove="removeMoment(index)"
+            />
           </span>
         </div>
         <div v-show="collapse.isOpen(moment.key)" :id="`${uid}-moment-${moment.key}`">
@@ -320,8 +325,9 @@ onMounted(editor.load)
 
 .moment-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex: none;
   gap: 4px;
+  white-space: nowrap;
 }
 
 .moment-actions .el-button + .el-button {

@@ -108,6 +108,16 @@ describe('預約明細的返回鍵（6.2）', () => {
     await flushPromises()
     expect(direct.router.currentRoute.value.path).toBe('/visit-requests')
   })
+  it('從總覽、參觀場次、站內通知來：寫那一頁的名字並瀏覽器返回，回到剛才看的那一天、那一則（2026-12-22）', async () => {
+    for (const [from, label] of [['/', '營運總覽'], ['/visit-calendar?campus=yihua&day=2026-12-23', '參觀場次'], ['/notifications', '站內通知']] as const) {
+      const { wrapper, router } = await mountDetailFrom(from)
+      const back = vi.spyOn(router, 'back').mockImplementation(() => undefined)
+      expect(wrapper.get('.detail__back').text()).toBe(label)
+      await wrapper.get('.detail__back').trigger('click')
+      expect(back, label).toHaveBeenCalledOnce()
+      cleanup()
+    }
+  })
   it('從案件列表的頁籤點進來：返回鍵寫出頁籤名；「全部」或沒帶條件就不寫（2026-10-06 方向 B）', async () => {
     const upcoming = await mountDetailFrom('/visit-requests', `?list=${encodeURIComponent('view=upcoming&order=visit_asc')}`)
     expect(upcoming.wrapper.get('.detail__back').text()).toBe('參觀案件（接下來）')

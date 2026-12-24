@@ -24,7 +24,7 @@ import type { ChildrenShade } from './childrenHistory'
 // 著色模式的種類（2026-10-13 招生機會、2026-10-14 孩子增減與新屋交屋、2026-10-15 在籍學生）：
 // 2–5 歲孩子半徑內依孩子數分 5 級；招生機會明顯偏少／差不多／比附近多三色；孩子增減兩級增加、兩級減少、差不多；
 // 新屋交屋依近 4 季到里的新成屋筆數分 5 級；在籍學生不給里上色，改畫一層點（每格約 100 公尺一點，兩位以上畫大一級）。
-// 孩子少、不判斷、半徑外、里界調整合併的組一律不上色。托嬰中心用菱形標點、獨立圖層（預設不勾）。
+// 孩子少（招生機會是應來的人太少）、不判斷、半徑外、里界調整合併的組一律不上色。托嬰中心用菱形標點、獨立圖層（預設不勾）。
 // 2026-10-20 在建預售：里依在建預售戶數分 5 級（同新屋交屋的切法），另畫一層小點標出有座標的在建案（地號座標、精確或鄰近門牌），
 // 彈出框寫案名、戶數、預計交屋（粗估）、建照日與定位方式；只到里的建案沒有點，數字在里的顏色與排行裡。
 // 2026-10-16 地圖工作台：著色模式（含「同業」＝里不上色）由 AreaTab 的工具列決定，從 mode 傳進來；模式停用的原因與
@@ -735,7 +735,7 @@ onBeforeUnmount(destroyMap)
         <li><span class="area-swatch area-swatch--chance" aria-hidden="true" />明顯偏少</li>
         <li><span class="area-swatch area-swatch--typical" aria-hidden="true" />差不多</li>
         <li><span class="area-swatch area-swatch--strong" aria-hidden="true" />比附近多</li>
-        <li><span class="area-swatch area-swatch--l0" aria-hidden="true" />孩子少、還不判斷、在半徑外或沒有人口資料</li>
+        <li><span class="area-swatch area-swatch--l0" aria-hidden="true" />應來的人太少、還不判斷、在半徑外或沒有人口資料</li>
       </ul>
       <ul v-else-if="mode !== 'peers' && legend.length" class="area-legend area-legend--levels" :aria-label="`${modeLabel}圖例`">
         <li v-for="item in legend" :key="item.level">

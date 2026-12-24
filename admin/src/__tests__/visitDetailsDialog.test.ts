@@ -254,7 +254,7 @@ describe('VisitDetailsDialog', () => {
     await input('Email').setValue('a@b.co')
     await save()
     await errorShown()
-    expect(field('Email').text()).toContain('value is not a valid email address')
+    expect(field('Email').text()).toContain('請輸入正確的 Email')
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   })
 })

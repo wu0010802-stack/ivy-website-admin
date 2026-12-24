@@ -15,7 +15,9 @@ const props = withDefaults(defineProps<{
   campusKey?: string
   /** 要選照片還是影片（影片版位用 video） */
   kind?: 'image' | 'video'
-}>(), { kind: 'image' })
+  /** 開這個視窗的欄位，照片下面就有說明欄：提醒在那裡補，不叫人離開正在改的頁面去素材庫 */
+  altOnPage?: boolean
+}>(), { kind: 'image', altOnPage: false })
 
 const noun = computed(() => (props.kind === 'video' ? '影片' : '照片'))
 const unit = computed(() => (props.kind === 'video' ? '支' : '張'))
@@ -161,6 +163,8 @@ async function onUploadChange(event: Event) {
     const pending = picked!.status === 'processing' ? `，${noun.value}轉檔中，轉好才能發布` : ''
     if (picked!.alt_text) {
       ElMessage.success(`已上傳並選用${pending}`)
+    } else if (props.altOnPage) {
+      notifyWarning(`已上傳並選用${pending}。請在${noun.value}下面補上${altNoun.value}。`)
     } else {
       notifyWarning(`已上傳並選用${pending}。這${unit.value}${noun.value}還沒有${altNoun.value}，沒補上的話官網會沒有${altNoun.value}，可以到素材庫按「編輯」補上。`)
     }
@@ -179,6 +183,7 @@ async function onUploadChange(event: Event) {
     v-model="visible"
     :title="`選擇${noun}`"
     width="min(720px, 100%)"
+    top="4vh"
     :close-on-click-modal="!queue.running.value"
     :close-on-press-escape="!queue.running.value"
     :show-close="!queue.running.value"
@@ -194,7 +199,7 @@ async function onUploadChange(event: Event) {
     <p class="hint picker__hint">
       顯示跨校共用{{ campusKey ? `與${campusLabel(campusKey)}校` : '' }}的{{ noun }}；這裡上傳的會自動標記為{{ campusKey ? `${campusLabel(campusKey)}校` : '跨校共用' }}素材。<span class="picker__formats">可上傳 {{ uploadKindHint(limits, kind) }}。</span>
     </p>
-    <p v-if="missingAlt" class="picker__alt-note">標示「未填{{ altNoun }}」的{{ noun }}選用後，官網會沒有{{ altNoun }}（頁面上另外填了說明的除外），可以先到素材庫按「編輯」補上。</p>
+    <p v-if="missingAlt" class="picker__alt-note">標示「未填{{ altNoun }}」的{{ noun }}<template v-if="altOnPage">，選用後請在{{ noun }}下面補上。</template><template v-else>選用後，官網會沒有{{ altNoun }}（頁面上另外填了說明的除外），可以先到素材庫按「編輯」補上。</template></p>
 
     <el-alert v-if="error" :title="error" type="error" show-icon :closable="false"><el-button @click="load">重新載入</el-button></el-alert>
     <div v-else v-loading="loading" class="picker__grid">
@@ -260,7 +265,7 @@ async function onUploadChange(event: Event) {
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
   gap: 12px;
   min-height: 160px;
-  max-height: 60vh;
+  max-height: calc(92vh - 210px);
   overflow-y: auto;
 }
 
@@ -275,6 +280,8 @@ async function onUploadChange(event: Event) {
   overflow: hidden;
   cursor: pointer;
   font: inherit;
+  /* 視窗放在表單欄位裡，不沿用欄位的 32px 行高，一個畫面才看得到第二排。 */
+  line-height: 1.5;
   text-align: left;
   transition: border-color 150ms var(--ease-out), box-shadow 150ms var(--ease-out);
 }
@@ -344,6 +351,10 @@ async function onUploadChange(event: Event) {
 }
 
 @media (max-width: 720px) {
+  .picker__grid {
+    max-height: 60vh;
+  }
+
   .picker__alt-note {
     font-size: var(--text-base);
   }

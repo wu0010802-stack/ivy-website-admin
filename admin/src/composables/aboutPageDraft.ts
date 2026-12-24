@@ -50,6 +50,7 @@ export function aboutPageDraft(): AboutPagePayload {
     ],
     hope_photo: null,
     hope_photo_alt: '',
+    // 結尾「五所校園」2026-10-30 起官網不放、表單也拿掉；鍵留著同上
     outro_title: '五所校園',
     outro_text: '三民、左營、鳥松、仁武，五所校園各有自己的樣子。拉一條書籤，看看那所校園。',
   }

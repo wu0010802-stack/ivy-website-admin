@@ -18,13 +18,14 @@ import { ABOUT_BUILTIN_PHOTOS, ABOUT_CHAPTER_HINTS, ABOUT_PHOTO_PREVIEWS, aboutP
 const editor = useContentItem<AboutPagePayload>('about_page', aboutPageDraft())
 const form = editor.form
 const neverSaved = computed(() => !editor.loading.value && !editor.loadError.value && !editor.item.value?.latest_revision)
+// outro_title、outro_text（結尾：五所校園）2026-10-30 官網拿掉，表單不列（2026-12-24）；值照原樣存回、舊版本仍可還原，
+// 段落歸在最後一章，還原後有差異時才看得到打點（同首屏後排照片）。
 const navSections = computed<EditorSection[]>(() => [
   { id: 'section-about-hero', label: '首屏', fields: ['hero_title', 'hero_lede', 'hero_caption', 'hero_photo', 'hero_photo_alt', 'hero_back_photo', 'hero_back_photo_alt'] },
   { id: 'section-about-chapters', label: '章名', fields: ['chapter_names'] },
   { id: 'section-about-story', label: '第一章：一路走來', fields: ['story_title', 'story_text', 'milestones'] },
   { id: 'section-about-whole', label: '第二章：全人教育', fields: ['whole_title', 'whole_text', 'whole_fine', 'whole_fine_source'] },
-  { id: 'section-about-hope', label: '第三章：我們的期許', fields: ['hope_title', 'hope_quotes', 'hope_photo', 'hope_photo_alt'] },
-  { id: 'section-about-outro', label: '結尾：五所校園', fields: ['outro_title', 'outro_text'] },
+  { id: 'section-about-hope', label: '第三章：我們的期許', fields: ['hope_title', 'hope_quotes', 'hope_photo', 'hope_photo_alt', 'outro_title', 'outro_text'] },
 ])
 
 // 民國年＝西元 − 1911（同官網 utils/page-content.ts 的 rocYear）；年份清空時（null）不顯示。
@@ -46,7 +47,10 @@ onMounted(editor.load)
 <template>
   <ContentEditor :editor="editor" :sections="navSections">
     <template #lead>
-      官網 <code>/about</code> 關於常春藤頁的文字與照片。章節、沿革五站與版面是固定的，這裡只改字、換照片；校名、地址電話與沿革上的校舍手繪圖跟著「五校介紹」，家長分享影片在各校的五校介紹裡編。
+      官網 <code>/about</code> 關於常春藤頁的文字與照片。
+    </template>
+    <template #lead-more>
+      章節、沿革五站與版面是固定的，這裡只改字、換照片；校名、地址電話與沿革上的校舍手繪圖跟著「五校介紹」，家長分享影片在各校的五校介紹裡編。
     </template>
 
     <el-form v-readonly-values="editor.readOnly.value" label-position="top" :disabled="editor.readOnly.value" @submit.prevent>
@@ -70,7 +74,7 @@ onMounted(editor.load)
         builtin="官網內建的校外教學照片（兩個孩子和老師）"
         :builtin-src="builtinPhotoSrc(ABOUT_BUILTIN_PHOTOS.hero)"
         :previews="ABOUT_PHOTO_PREVIEWS.hero"
-        help="首屏的大照片：電腦上在標題右邊、裁成 6:5（左右會裁掉一些），手機上在標題底下、3:2；請用寬 2000 以上的橫式照片，並在下面點選焦點（點在主角臉上）。"
+        help="首屏的大照片：電腦上在標題右邊、裁成 6:5（左右會裁掉一些），手機上在標題底下、3:2；請用寬 2000 以上的橫式照片，並在上面的照片點選焦點（點在主角臉上）。"
         :disabled="editor.readOnly.value"
       />
 
@@ -128,13 +132,9 @@ onMounted(editor.load)
         builtin="官網內建的長輩與孩子合照"
         :builtin-src="builtinPhotoSrc(ABOUT_BUILTIN_PHOTOS.hope)"
         :previews="ABOUT_PHOTO_PREVIEWS.hope"
-        help="第三章深綠底上的那張大照片，裁成 3:2；請用寬 1400 以上的橫式照片，選人臉清楚的，並在下面點選焦點。換了照片以後，照片底下「創辦人和常春藤的孩子」那行字不會出現。"
+        help="第三章深綠底上的那張大照片，裁成 3:2；請用寬 1400 以上的橫式照片，選人臉清楚的，並在上面的照片點選焦點。換了照片以後，照片底下「創辦人和常春藤的孩子」那行字不會出現。"
         :disabled="editor.readOnly.value"
       />
-
-      <h3 id="section-about-outro" class="sub-title" data-section-anchor tabindex="-1">結尾：五所校園</h3>
-      <PageCopyField v-model="form.outro_title" label="五所校園的標題" hint="aboutOutroTitle" help="也是首屏目次的最後一格。" />
-      <PageCopyField v-model="form.outro_text" label="五所校園的說明" hint="aboutOutroText" multiline />
     </el-form>
   </ContentEditor>
 </template>

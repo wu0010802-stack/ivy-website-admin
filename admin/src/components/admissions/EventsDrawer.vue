@@ -214,7 +214,7 @@ async function onStale() {
       <div v-if="record && (editable || moveOptions.length)" class="events__actions">
         <el-button v-if="editable" type="primary" size="small" @click="openContact">記錄聯絡</el-button>
         <el-button v-if="editable && isOpenStage(record.stage)" size="small" @click="openFollowUp">
-          {{ record.follow_up_at ? '改期／負責人' : '排下次聯絡' }}
+          {{ record.follow_up_at ? '改下次聯絡／負責人' : '排下次聯絡' }}
         </el-button>
         <el-dropdown
           v-if="moveOptions.length"

@@ -103,6 +103,28 @@ async function focusFeedback() {
   await nextTick()
   feedback.value?.focus()
 }
+// 按下去自己就消失的按鈕要把焦點交出去（2026-12-24），否則鍵盤與讀屏掉回網頁最外層、跳過剛回來的操作按鈕：
+// 收起面板回到打開它的那顆，重新載入交給訊息區，重新載入場次交給月曆。
+const actions = ref<HTMLElement | null>(null)
+async function closePanel(panel: 'cancel' | 'reschedule' | 'edit') {
+  showCancel.value = false
+  showReschedule.value = false
+  showEdit.value = false
+  await nextTick()
+  const opener = actions.value?.querySelector<HTMLElement>(`[data-opens="${panel}"]`)
+  if (opener) opener.focus()
+  else await focusFeedback()
+}
+async function reloadVisit() {
+  await reload()
+  await focusFeedback()
+}
+async function reloadSlots() {
+  await loadSlots()
+  await nextTick()
+  const next = firstInput('visitDate') ?? rescheduleForm.value?.querySelector<HTMLElement>('button:not(:disabled)')
+  next?.focus()
+}
 async function openCancel() {
   showCancel.value = true
   showReschedule.value = false
@@ -233,11 +255,11 @@ async function submitEdit() {
             <p v-if="changeClosed" class="parent-visit-muted">已超過線上修改時間{{ deadlineRule ? `（${deadlineRule}截止）` : '' }}。要更改請來電<template v-if="campusPhone"> <a :href="`tel:${campusPhone}`">{{ campusPhone }}</a></template><template v-else>聯絡園所</template>。</p>
             <p v-else-if="deadlineLabel && visit.can_cancel" class="parent-visit-muted">線上修改截止：{{ deadlineLabel }}（台灣時間）。</p>
 
-            <div v-if="!cancelOpen && !rescheduleOpen && !editOpen" class="parent-visit-actions">
-              <button v-if="visit.can_reschedule" type="button" class="button primary" :disabled="busy" @click="openReschedule">改場次</button>
-              <button v-if="visit.can_edit" type="button" class="button outline" :disabled="busy" @click="openEdit">修改資料</button>
-              <button v-if="visit.can_cancel" type="button" class="button outline" :disabled="busy" @click="openCancel">取消預約</button>
-              <button v-if="visit.status !== 'cancelled'" type="button" class="button outline" :disabled="busy" @click="reload">重新載入預約</button>
+            <div v-if="!cancelOpen && !rescheduleOpen && !editOpen" ref="actions" class="parent-visit-actions">
+              <button v-if="visit.can_reschedule" type="button" data-opens="reschedule" class="button primary" :disabled="busy" @click="openReschedule">改場次</button>
+              <button v-if="visit.can_edit" type="button" data-opens="edit" class="button outline" :disabled="busy" @click="openEdit">修改資料</button>
+              <button v-if="visit.can_cancel" type="button" data-opens="cancel" class="button outline" :disabled="busy" @click="openCancel">取消預約</button>
+              <button v-if="visit.status !== 'cancelled'" type="button" class="button outline" :disabled="busy" @click="reloadVisit">重新載入預約</button>
               <NuxtLink v-if="visit.status === 'cancelled' && visitCampus?.listed" class="button primary" :to="`/visit/${visit.campus_key}`">重新預約</NuxtLink>
             </div>
 
@@ -245,7 +267,7 @@ async function submitEdit() {
               <h3 id="parent-cancel-title">確定要取消這次預約嗎？</h3>
               <p>取消後這個場次會釋出給其他家長，這條連結也會失效。</p>
               <div class="parent-visit-actions">
-                <button class="button outline" type="button" :disabled="busy" @click="showCancel = false">保留預約</button>
+                <button class="button outline" type="button" :disabled="busy" @click="closePanel('cancel')">保留預約</button>
                 <button class="button primary" type="button" :disabled="busy" @click="confirmCancel">{{ busy ? '正在取消…' : '確認取消預約' }}</button>
               </div>
             </section>
@@ -256,7 +278,7 @@ async function submitEdit() {
               <p v-if="slotsPending" role="status">正在讀取其他場次…</p>
               <div v-else-if="slotsError">
                 <p class="parent-visit-error" role="alert">{{ slotsError }}</p>
-                <button type="button" class="button outline" :disabled="busy" @click="loadSlots">重新載入場次</button>
+                <button type="button" class="button outline" :disabled="busy" @click="reloadSlots">重新載入場次</button>
               </div>
               <fieldset v-else-if="slots.length" class="parent-visit-pick" :disabled="busy">
                 <VisitDatePicker v-model="selectedDate" :counts="slotCounts" :invalid="Boolean(slotError) && !selectedDate" describedby="parent-slot-error" />
@@ -270,7 +292,7 @@ async function submitEdit() {
               <p v-else role="status">目前沒有其他可選的場次，請直接聯絡園所。</p>
               <div class="parent-visit-actions">
                 <button class="button primary" type="submit" :disabled="busy || slotsPending || Boolean(slotsError) || !slots.length">{{ busy ? '正在改…' : '確認改到這個場次' }}</button>
-                <button class="button outline" type="button" :disabled="busy" @click="showReschedule = false">返回預約</button>
+                <button class="button outline" type="button" :disabled="busy" @click="closePanel('reschedule')">返回預約</button>
               </div>
             </form>
 
@@ -292,12 +314,12 @@ async function submitEdit() {
               </div>
               <div class="parent-visit-actions">
                 <button class="button primary" type="submit" :disabled="busy">{{ busy ? '正在儲存…' : '儲存修改' }}</button>
-                <button class="button outline" type="button" :disabled="busy" @click="showEdit = false">返回預約</button>
+                <button class="button outline" type="button" :disabled="busy" @click="closePanel('edit')">返回預約</button>
               </div>
             </form>
           </template>
           <div v-else-if="!unavailable" class="parent-visit-actions">
-            <button class="button primary" type="button" @click="reload">重新載入預約</button>
+            <button class="button primary" type="button" @click="reloadVisit">重新載入預約</button>
           </div>
         </div>
 
@@ -322,6 +344,8 @@ async function submitEdit() {
 </template>
 
 <style scoped>
+/* 手機末行不留一個字（2026-12-24） */
+.parent-visit :where(p, li, small) { text-wrap: pretty; }
 .parent-visit { padding: 48px 0 80px; }
 .parent-visit-shell { width: min(760px, calc(100% - 40px)); margin-inline: auto; }
 .parent-visit h1, .parent-visit h2, .parent-visit h3 { font-family: var(--font); }

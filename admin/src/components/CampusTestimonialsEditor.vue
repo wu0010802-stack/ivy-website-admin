@@ -120,7 +120,7 @@ const POSTER_PREVIEWS = [{ label: '官網裁切（16:9）', ratio: '16 / 9' }] a
             :builtin-src="builtinPoster(item)"
             :campus-key="campusKey"
             :previews="POSTER_PREVIEWS"
-            help="沒選就用內建封面或 YouTube 縮圖。官網裁成橫式 16:9，重點放中間，或在下面點選焦點。"
+            help="沒選就用內建封面或 YouTube 縮圖。官網裁成橫式 16:9，重點放中間，或在上面的照片點選焦點。"
             :disabled="readOnly"
           />
         </div>

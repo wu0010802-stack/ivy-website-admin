@@ -10,7 +10,7 @@ import { taipeiToday } from '../../admissions/academic'
 import {
   DEFAULT_JOURNEY_FILTER, JOURNEY_PERIODS, JOURNEY_SOURCES, journeyRange, journeySummary, type JourneyFilter,
 } from '../../admissions/journeyFormat'
-import { useNarrowScreen } from '../../composables/useNarrowScreen'
+import { PHONE_ON_SCREEN, useNarrowScreen } from '../../composables/useNarrowScreen'
 import { useRequestSequence } from '../../composables/useRequestSequence'
 import { csvFilename } from '../../utils/csv'
 
@@ -28,7 +28,7 @@ const data = ref<AdmissionsJourney | null>(null)
 const loading = ref(false)
 const failed = ref(false)
 const requests = useRequestSequence()
-const narrow = useNarrowScreen()
+const narrow = useNarrowScreen(PHONE_ON_SCREEN)
 const MAX_RANGE_DAYS = 400
 
 const range = computed(() => journeyRange(filter.value, taipeiToday()))

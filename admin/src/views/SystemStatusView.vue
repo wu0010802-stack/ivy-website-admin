@@ -9,17 +9,18 @@ import PageHeader from '../components/PageHeader.vue'
 import { notifyError } from '../composables/notify'
 import { useAuthStore } from '../stores/auth'
 import {
-  LEVEL_LABELS,
-  LEVEL_TAG_TYPES,
   TEST_EMAIL_ERROR_TEXT,
-  describeItem,
+  describeAfterTag,
   formatClock,
   itemLabel,
   itemLink,
+  needsAction,
+  statusTag,
   type StatusSection,
+  type StatusTagText,
 } from '../utils/systemStatusFormat'
 
-interface Row { item: SystemStatusItem; label: string; text: string; link: { to: string; label: string } | null }
+interface Row { item: SystemStatusItem; label: string; tag: StatusTagText | null; text: string; link: { to: string; label: string } | null; todo: boolean }
 interface Section { key: StatusSection; title: string; rows: Row[] }
 
 const authStore = useAuthStore()
@@ -33,7 +34,14 @@ const testResult = ref<{ ok: boolean; text: string } | null>(null)
 const errorsPanel = ref<InstanceType<typeof ErrorReportsPanel> | null>(null)
 
 function rowsOf(items: SystemStatusItem[], section: StatusSection): Row[] {
-  return items.map((item) => ({ item, label: itemLabel(item, section), text: describeItem(item, section), link: itemLink(item, section) }))
+  return items.map((item) => ({
+    item,
+    label: itemLabel(item, section),
+    tag: statusTag(item, section),
+    text: describeAfterTag(item, section),
+    link: itemLink(item, section),
+    todo: needsAction(item, section),
+  }))
 }
 
 const sections = computed<Section[]>(() => {
@@ -47,6 +55,17 @@ const sections = computed<Section[]>(() => {
     { key: 'notifications', title: '通知與發布', rows: rowsOf(s.notifications, 'notifications') },
   ]
 })
+
+// 整頁三十幾列，要動手的常常排在後面（2026-12-22）：最上面先寫有幾項、是哪幾項，按了到那一列。
+const todo = computed(() => sections.value.flatMap((section) => section.rows.filter((row) => row.todo)))
+const root = ref<HTMLElement | null>(null)
+function reveal(selector: string) {
+  const target = root.value?.querySelector<HTMLElement>(selector)
+  target?.scrollIntoView({ block: 'center' })
+  target?.focus({ preventScroll: true })
+}
+// 「看錯誤」連到 /system-status#errors：已經在這一頁，路由不會換頁也不會捲動，要自己捲過去。
+const inPage = (to: string) => to.startsWith('/system-status#')
 
 // 能寄測試信：有設真實寄信（SMTP 或 Resend，該列 level 為 ok），或測試環境寫進本機資料夾（sink）。兩者都沒有時按鈕停用。
 const canSendTest = computed(() => {
@@ -101,7 +120,7 @@ onMounted(() => load())
 </script>
 
 <template>
-  <div class="page page--narrow">
+  <div ref="root" class="page page--narrow">
     <PageHeader lead="寄信、推播、背景排程與公開資料現在是否正常。設定要改，請技術人員在部署平台調整。">
       <template #actions>
         <span v-if="data" class="hint">資料時間 {{ formatClock(data.generated_at) }}</span>
@@ -115,17 +134,24 @@ onMounted(() => load())
     <el-skeleton v-else-if="loading && !data" animated :rows="8" />
 
     <template v-else-if="data">
+      <el-alert v-if="todo.length" class="status-todo" type="warning" show-icon :closable="false" :title="`${todo.length} 項要處理`">
+        <div class="status-todo__list">
+          <el-button v-for="row in todo" :key="row.item.key" link type="primary" @click="reveal(`li[data-key='${row.item.key}']`)">{{ row.label }}</el-button>
+        </div>
+      </el-alert>
+      <p v-else class="hint status-clear">目前沒有要處理的項目。</p>
+
       <section v-for="section in sections" :key="section.key" class="panel" :aria-labelledby="`status-${section.key}`">
         <div class="panel__head"><h2 :id="`status-${section.key}`">{{ section.title }}</h2></div>
         <ul class="status-list">
-          <li v-for="row in section.rows" :key="row.item.key" class="status-row" :data-key="row.item.key">
+          <li v-for="row in section.rows" :key="row.item.key" class="status-row" :data-key="row.item.key" tabindex="-1">
             <div class="status-row__head">
               <span class="status-row__name">{{ row.label }}</span>
-              <el-tag :type="LEVEL_TAG_TYPES[row.item.level]" size="small" disable-transitions>{{ LEVEL_LABELS[row.item.level] }}</el-tag>
+              <el-tag v-if="row.tag" :type="row.tag.type" size="small" disable-transitions>{{ row.tag.text }}</el-tag>
             </div>
-            <p class="status-row__text">{{ row.text }}</p>
+            <p v-if="row.text" class="status-row__text">{{ row.text }}</p>
             <div v-if="row.link || row.item.key === 'smtp'" class="status-row__actions">
-              <router-link v-if="row.link" :to="row.link.to">{{ row.link.label }}</router-link>
+              <router-link v-if="row.link" :to="row.link.to" @click="inPage(row.link.to) && reveal('#errors')">{{ row.link.label }}</router-link>
               <template v-if="row.item.key === 'smtp'">
                 <el-button size="small" :loading="sending" :disabled="!canSendTest" @click="sendTest">寄一封測試信給我</el-button>
                 <span v-if="!canSendTest" class="hint">尚未設定寄信</span>
@@ -164,6 +190,58 @@ onMounted(() => load())
   flex-wrap: wrap;
 }
 
+/* 列與錯誤區塊是程式把焦點移過來的，不是 Tab 停點：用鍵盤時才畫框。 */
+.status-row:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.status-row:focus-visible {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: -2px;
+}
+
+.status-todo {
+  margin-bottom: 20px;
+}
+
+.status-todo__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.status-todo__list .el-button {
+  margin-left: 0;
+}
+
+.status-clear {
+  margin: 0 0 16px;
+}
+
+/* 桌機一列排成「名稱＋狀態｜說明」：狀態標籤靠右對齊成一欄，由上往下掃一眼就看完；手機照舊上下排。 */
+@media (min-width: 721px) {
+  .status-row {
+    display: grid;
+    grid-template-columns: 236px minmax(0, 1fr);
+    gap: 4px 20px;
+    align-items: baseline;
+  }
+
+  .status-row .status-row__head {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+  }
+
+  .status-row .status-row__text {
+    margin: 0;
+  }
+
+  .status-row .status-row__actions {
+    grid-column: 2;
+    margin-top: 0;
+  }
+}
+
 .status-row__name {
   font-weight: 600;
   color: var(--ink);
@@ -183,6 +261,16 @@ onMounted(() => load())
   flex-wrap: wrap;
   margin-top: 8px;
   font-size: var(--text-sm);
+}
+
+/* 手機與觸控：處理連結單獨一行，不是夾在句子裡的字，要 44px 才好按。 */
+@media (max-width: 900px), (pointer: coarse) {
+  .status-row__actions > a,
+  .status-todo__list .el-button {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
 }
 
 .status-row__result {

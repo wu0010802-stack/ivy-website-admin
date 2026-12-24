@@ -21,7 +21,7 @@ from app.admissions.schemas._common import (
     SourceCategory,
     WithdrawReasonCategory,
     WithdrawnFrom,
-    _not_future,
+    _check_birthday,
     _required_text,
     _roc_date,
     _roc_visit_date,
@@ -81,7 +81,7 @@ class RecruitmentVisitCreate(_VisitEditable):
     @field_validator("birthday")
     @classmethod
     def _birthday(cls, value: date) -> date:
-        return _not_future(value)
+        return _check_birthday(value)
 
 
 class RecruitmentVisitUpdate(_VisitEditable):
@@ -119,7 +119,7 @@ class RecruitmentVisitUpdate(_VisitEditable):
     @field_validator("birthday")
     @classmethod
     def _birthday(cls, value: date | None) -> date | None:
-        return _not_future(value)
+        return _check_birthday(value)
 
 
 # 區域分析（2026-10-08 規格 §5.4）：比對等級與未定位原因，與 app/admissions/geo/models.py 的

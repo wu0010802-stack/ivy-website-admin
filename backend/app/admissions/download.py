@@ -42,8 +42,8 @@ RECORD_HEADERS: tuple[str, ...] = (
 )
 
 NO_DEPOSIT_HEADERS: tuple[str, ...] = (
-    "校區", "月份", "序號", "姓名", "班別", "原因分類", "轉換潛力", "冷名單",
-    "說明", "來源", "家長介紹", "電訪回應", "建檔時間",
+    "校區", "月份", "序號", "姓名", "班別", "參觀日期", "入學學年", "入學學期", "現在", "上次聯絡", "下次聯絡",
+    "原因分類", "轉換潛力", "冷名單", "說明", "來源", "家長介紹", "電訪回應", "建檔時間",
 )
 
 SEMESTER_LABELS = {1: "上學期", 2: "下學期"}
@@ -60,6 +60,8 @@ SOURCE_CATEGORY_SHORT_LABELS = {
     "invite_success": "邀約來園",
     "returning": "舊生復學",
 }
+# 同 admin waiting.ts WAITING_LABELS：還沒預繳的家長現在是哪一種（2026-12-23）。
+WAITING_LABELS = {"open": "還在考慮", "dropped": "不用再追", "passed": "入學時間已過"}
 # 畫面上原因分類沒填寫「未分類」。
 UNCLASSIFIED = "未分類"
 
@@ -164,6 +166,12 @@ def no_deposit_row(campus_key: str, record: dict[str, Any]) -> list[str]:
         record["seq_no"] or "",
         record["child_name"],
         record["grade"] or "",
+        _day(record["visit_date"]),
+        str(record["target_school_year"]) if record["target_school_year"] is not None else "",
+        SEMESTER_LABELS.get(record["target_semester"], ""),
+        WAITING_LABELS[record["state"]],
+        _when(record["last_contacted_at"]),
+        _when(record["follow_up_at"]),
         record["no_deposit_reason"] or UNCLASSIFIED,
         PRIORITY_LABELS.get(record["priority"] or "", ""),
         _yes_no(record["cold"]),
@@ -201,6 +209,9 @@ def records_audit_metadata(filters: RecruitmentVisitFilters) -> dict:
             if applied
         )
         or None,
+        # 沒填的資料（2026-12-23）只會是固定選項，記值本身。
+        "missing_field": filters.missing,
+        "recent_event": filters.recent,
     }
     return {key: value for key, value in applied.items() if value is not None}
 
@@ -226,14 +237,16 @@ def no_deposit_audit_metadata(
     priority: str | None,
     overdue_days: int | None,
     cold_only: bool | None,
+    state: str | None = None,
 ) -> dict:
     applied = {
         "school_year": school_year,
         "semester": semester,
-        "no_deposit_reason": _known_choice(reason, constants.NO_DEPOSIT_REASONS),
+        "no_deposit_reason": _known_choice(reason, (*constants.NO_DEPOSIT_REASONS, UNCLASSIFIED)),
         "grade": _known_choice(grade, constants.GRADES),
         "priority": priority,
         "overdue_days": overdue_days,
         "cold_only": True if cold_only else None,
+        "waiting_state": state,
     }
     return {key: value for key, value in applied.items() if value is not None}

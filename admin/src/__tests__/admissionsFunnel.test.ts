@@ -100,13 +100,13 @@ describe('看板：四欄、摘要列、卡片（規格第 10 節）', () => {
     expect(column(wrapper, 'visited').text()).toContain('王小安')
   })
 
-  it('頁首選「不限學年」：看板用目前學年並說明；學期不選就不帶', async () => {
+  it('頁首選「所有入學學年」：看板用目前學年並說明；學期不選就不帶', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-10-01T09:00:00+08:00'))
     const get = mockGet({ '/admin/admissions/board': board() })
     const { wrapper } = await mountWith(FunnelBoard, { props: boardProps({ schoolYear: null }) })
     expect(pathsTo(get, '/admin/admissions/board')).toEqual(['/admin/admissions/board?campus_key=yihua&school_year=115'])
-    expect(wrapper.text()).toContain('頁首選了「不限學年」，這裡先顯示 115 學年')
+    expect(wrapper.text()).toContain('頁首選了「所有入學學年」，這裡先顯示 115 學年')
   })
 
   it('快速切換校區：義華的看板較晚回來也不蓋掉仁武', async () => {
@@ -157,7 +157,7 @@ describe('換欄：拖曳與確認框（規格 6.3）', () => {
       to_stage: 'deposited', expected_version: 2, reason: null, deposit_collector: '林老師',
       enrolled_on: null, grade: null, target_school_year: null, target_semester: null, withdraw_reason_category: null,
     })
-    expect(success).toHaveBeenCalledWith('已更新階段')
+    expect(success).toHaveBeenCalledWith('王小安 已移到「已預繳」')
     expect(pathsTo(get, '/admin/admissions/board')).toHaveLength(2)
   })
 

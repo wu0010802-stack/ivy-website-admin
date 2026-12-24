@@ -73,12 +73,12 @@ export const NAV_GROUPS: NavGroup[] = [
       // 招生統計（2026-10-16 業主裁定）：原本招生入學的「統計分析」分頁抽出來，限總管理者（後端 admissions.stats）；
       // 2026-11-27 起總管理者也可以逐人授權給分校管理者，只看負責的校區。
       // 招生開關關閉時同招生入學不列出。
-      { name: 'admissions-stats', path: '/admissions-stats', title: '招生統計', icon: 'DataAnalysis', capability: 'admissions.stats', feature: 'admissions', keywords: ['統計分析', '轉換率', '預約統計', '到場率', '取消率', '五校比較', '班別', '來源分析', '區域分析', '未預繳', '預約全程', '招生潛力', '市佔率'] },
+      { name: 'admissions-stats', path: '/admissions-stats', title: '招生統計', icon: 'DataAnalysis', capability: 'admissions.stats', feature: 'admissions', keywords: ['招生進度', '離目標', '每月統計', '統計分析', '轉換率', '預約統計', '到場率', '取消率', '五校比較', '班別', '來源分析', '區域分析', '未預繳', '該聯絡', '預約全程', '招生潛力', '市佔率'] },
       // Meta 名單型廣告送進來的名單收件匣，挑要跟進的轉成參觀案件（2026-11-26）。排在招生統計後面：
       // 參觀案件→參觀場次→招生入學→招生統計 要一個接一個（receptionAndHistory、admissionsView、admissionsStatsView 測試）。
       { name: 'meta-leads', path: '/meta-leads', title: '廣告名單', icon: 'ChatDotSquare', capability: VISITS, keywords: ['Meta', 'Facebook', 'Instagram', '名單型廣告', '即時表單', '潛在顧客'] },
       { name: 'booking', path: '/booking', title: '各校預約方式', icon: 'Switch', capability: 'booking.manage', keywords: ['暫停預約', '開放預約', '外部表單'] },
-      { name: 'notifications', path: '/notifications', title: '站內通知', icon: 'Bell', capability: VISITS, keywords: ['改期', '提醒', '核准'] },
+      { name: 'notifications', path: '/notifications', title: '站內通知', icon: 'Bell', capability: VISITS, keywords: ['提醒'] },
       // 全站一份、總管理者維護（contact_phrases.manage）；接待與招生只在聯絡紀錄輸入框上方用，不開頁面。
       // 2026-11-29 從「系統」搬來、不佔側欄：改過一次就很少再動，入口是參觀案件頁右上角那顆，搜「片語」也找得到。
       { name: 'contact-phrases', path: '/contact-phrases', title: '聯絡片語', icon: 'ChatLineSquare', capability: 'contact_phrases.manage', searchOnly: true, keywords: ['範本', '片語', '聯絡', '常用語'] },
@@ -163,7 +163,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: '系統',
     items: [
       // 成效統計 2026-11-29 業主裁定只給總管理者（後端 analytics.site）。
-      { name: 'analytics', path: '/analytics', title: '成效統計', icon: 'DataLine', capability: 'analytics.site', keywords: ['統計', '流量', '報表', '數據', '瀏覽', '速度', '停留', '來源', '興趣'] },
+      { name: 'analytics', path: '/analytics', title: '成效統計', icon: 'DataLine', capability: 'analytics.site', keywords: ['統計', '流量', '報表', '數據', '造訪', '訪客', '瀏覽', '速度', '停留', '來源', '興趣'] },
       { name: 'audit', path: '/audit', title: '操作紀錄', icon: 'Memo', capability: 'audit.read', keywords: ['紀錄', '誰改的', '稽核'] },
       { name: 'users', path: '/users', title: '使用者', icon: 'User', capability: 'users.manage', keywords: ['帳號', '權限', '角色', '重設密碼', '停用', '新增人員'] },
       // 系統狀態（2026-10-15）：寄信、推播、背景排程、公開資料的設定現況與測試信，限總管理者（system.status）。
@@ -208,7 +208,7 @@ export function normalizeSearch(text: string): string {
  * 是為了不動每個選單項目那一行。 */
 const SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
   'visit-calendar': ['停班停課', '颱風', '放假', '國定假日', '寒假', '暑假'],
-  'visit-requests': ['取消預約', '未到場', '已到場', '補登', '改場次', '重寄確認信', '家長管理連結', '排除'],
+  'visit-requests': ['取消預約', '已取消', '未到場', '沒來', '已到場', '到了', '補登', '改場次', '改期', '重寄確認信', '家長管理連結', '排除'],
   account: ['手機通知', '手機推播'],
 }
 

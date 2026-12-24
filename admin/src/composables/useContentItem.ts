@@ -276,6 +276,8 @@ export interface ContentEditorState {
   /** 核准（並發布）或退回送審的版本 */
   review?: (decision: 'approve' | 'reject', note?: string) => Promise<boolean>
   schedules?: Ref<PublishJob[]>
+  /** 排程清單讀不到（schedules 可能是舊的或空的），不能當成沒有排程 */
+  schedulesFailed?: Ref<boolean>
   loadSchedules?: () => Promise<void>
   /** 這份內容成功讀回來過一次（還沒讀過就不必先問排程）。 */
   hasLoaded?: Ref<boolean>
@@ -413,6 +415,7 @@ export function useContentItem<TPayload extends object>(
   const reviewStatus = computed(() => item.value?.latest_revision?.review_status ?? 'draft')
   const reviewNote = computed(() => item.value?.latest_revision?.review_note ?? null)
   const schedules = ref<PublishJob[]>([])
+  const schedulesFailed = ref(false)
 
   /** 最新草稿的建立時間（ISO），沒有任何版本時為 null */
   const latestRevisionAt = computed(() => item.value?.latest_revision?.created_at ?? null)
@@ -450,6 +453,7 @@ export function useContentItem<TPayload extends object>(
     const request = requests.begin()
     // 校區在送出請求當下記下：載入途中校區選單被換掉，回來的仍是這一校的內容。
     const requestedCampus = unref(campusKey) || null
+    clearError()
     loading.value = true
     loadError.value = null
     conflict.value = false
@@ -483,9 +487,18 @@ export function useContentItem<TPayload extends object>(
   }
 
   // 存檔、發布失敗的訊息要看得完、找得到欄位：不自動消失，自己按關閉。
-  function showError(message: string) {
-    notifyError(message, { duration: 0 })
+  // 下一次操作開始或離開這一頁就收掉，免得「不能空白」和「已儲存草稿」同時留在畫面上。
+  // 不合併同一句（grouping）：馬上又被擋一次時，會併進正在淡出的那一則而跟著不見。
+  let shownError: ReturnType<typeof notifyError>
+  function clearError() {
+    shownError?.close()
+    shownError = undefined
   }
+  function showError(message: string) {
+    clearError()
+    shownError = notifyError(message, { duration: 0, grouping: false })
+  }
+  onBeforeUnmount(clearError)
 
   // 別人先存或先發布（版本衝突）：不跳一下就消失的 toast，改由 ContentEditor 顯示
   // 持續的提示，表單內容留著。回傳 true 表示已經處理。
@@ -493,6 +506,19 @@ export function useContentItem<TPayload extends object>(
     if (!isVersionConflict(err)) return false
     conflict.value = true
     return true
+  }
+
+  // 發布、送審、審核的回應帶的是這項內容「現在最新的一版」。做這件事的途中別人存了更新的草稿時，
+  // 不能把對方那版當成自己的：再按一次發布會把對方沒寫完的內容送上官網，再存檔會蓋掉對方（2026-12-24）。
+  // 只換掉官網相關的狀態，自己手上的版本不動，並顯示「其他人已經更新這項內容」。
+  function adopt(next: ContentItemOut): void {
+    const mine = item.value
+    if (!mine || next.latest_version === mine.latest_version) {
+      item.value = next
+      return
+    }
+    item.value = { ...next, latest_version: mine.latest_version, latest_revision: mine.latest_revision }
+    conflict.value = true
   }
 
   // 「儲存並發布」這類兩段動作：先儲存成功、後一段失敗時，要講清楚草稿已經
@@ -512,6 +538,7 @@ export function useContentItem<TPayload extends object>(
 
   async function save(options: SaveOptions = {}): Promise<boolean> {
     if (!item.value) return false
+    clearError()
     const scope = scopeNow()
     saving.value = true
     const sent = JSON.stringify(form.value)
@@ -557,6 +584,7 @@ export function useContentItem<TPayload extends object>(
   }
 
   async function publishRevision(revisionId: string, savedFirst = false): Promise<boolean> {
+    clearError()
     const scope = scopeNow()
     publishing.value = true
     try {
@@ -567,8 +595,8 @@ export function useContentItem<TPayload extends object>(
         expected_published_revision_id: item.value?.current_published_revision_id ?? null,
       })
       if (!sameScope(scope)) return false
-      item.value = published
-      isPublished.value = item.value.current_published_revision_id === item.value.latest_revision?.id
+      adopt(published)
+      isPublished.value = item.value?.current_published_revision_id === item.value?.latest_revision?.id
       // 官網換了版本，之前沒有發布的排程就算處理過了，提示跟著更新。
       void loadSchedules()
       // 發布是唯一會被家長看到的動作，成功後直接給連結，不用自己去找官網。
@@ -603,6 +631,7 @@ export function useContentItem<TPayload extends object>(
   async function submitForReview(): Promise<boolean> {
     // 送審的版本核准時一樣過不了發布前檢查，先講清楚，不讓核准的人才發現。
     if (publishBlocked()) return false
+    clearError()
     const savedFirst = isDirty.value
     if (savedFirst && !(await save({ silent: true }))) return false
     if (!item.value?.latest_revision) return false
@@ -613,7 +642,7 @@ export function useContentItem<TPayload extends object>(
         revision_id: item.value.latest_revision.id,
       })
       if (!sameScope(scope)) return false
-      item.value = submitted
+      adopt(submitted)
       ElMessage.success(`已送審，${approver}核准後才會出現在官網`)
       return true
     } catch (err) {
@@ -628,6 +657,7 @@ export function useContentItem<TPayload extends object>(
   async function review(decision: 'approve' | 'reject', note?: string): Promise<boolean> {
     if (!item.value?.latest_revision) return false
     if (decision === 'approve' && publishBlocked(withDefaults(item.value.latest_revision.payload))) return false
+    clearError()
     const scope = scopeNow()
     publishing.value = true
     try {
@@ -637,8 +667,8 @@ export function useContentItem<TPayload extends object>(
         note: note ?? null,
       })
       if (!sameScope(scope)) return false
-      item.value = reviewed
-      isPublished.value = item.value.current_published_revision_id === item.value.latest_revision?.id
+      adopt(reviewed)
+      isPublished.value = item.value?.current_published_revision_id === item.value?.latest_revision?.id
       if (decision === 'approve') void loadSchedules()
       ElMessage.success(decision === 'approve' ? '已核准並發布到官網' : '已退回，內容編輯會看到你寫的原因')
       return true
@@ -653,16 +683,23 @@ export function useContentItem<TPayload extends object>(
 
   // 排程清單只採用最後一次讀取：換校、存檔、發布後都會重讀，先送出、較晚回來的舊校清單不能蓋掉。
   const scheduleRequests = useRequestSequence()
+  // schedules 是哪一校的：讀取失敗時保留上一次的清單，但換了校就不能留著別校的。
+  let schedulesScope: string | null = null
 
   async function loadSchedules(): Promise<void> {
     const request = scheduleRequests.begin()
+    const scope = scopeNow()
     try {
       const list = await api.get<PublishJob[]>(`/admin/content-items/${kind}/schedules${query()}`)
       if (!scheduleRequests.isCurrent(request)) return
       schedules.value = Array.isArray(list) ? list : []
+      schedulesFailed.value = false
+      schedulesScope = scope
     } catch {
       if (!scheduleRequests.isCurrent(request)) return
-      schedules.value = []
+      // 不清成空的：看起來會和沒有排程一樣，同仁可能以為要自己發布（2026-12-24）。
+      if (schedulesScope !== scope) schedules.value = []
+      schedulesFailed.value = true
     }
     // 不擋住排程、取消排程後的提示；讀到版號後排程列自己會更新。
     void learnLiveVersion()
@@ -686,6 +723,7 @@ export function useContentItem<TPayload extends object>(
 
   async function schedule(publishAt: string): Promise<boolean> {
     if (publishBlocked()) return false
+    clearError()
     const savedFirst = isDirty.value
     if (savedFirst && !(await save({ silent: true }))) return false
     if (!item.value?.latest_revision) return false
@@ -752,6 +790,7 @@ export function useContentItem<TPayload extends object>(
     savedPayload: () => withDefaults(item.value?.latest_revision?.payload) as Record<string, unknown>,
     async restore(revisionId, publishNow) {
       if (!item.value) return false
+      clearError()
       const scope = scopeNow()
       const busyFlag = publishNow ? publishing : saving
       busyFlag.value = true
@@ -901,6 +940,9 @@ export function useContentItem<TPayload extends object>(
 
   function reset() {
     if (!snapshot.value) return
+    // 表單回到上次儲存的內容，被擋下的那份的錯誤清單與不會自己消失的提示一起收掉（2026-12-24）。
+    clearError()
+    fieldErrors.value = []
     form.value = JSON.parse(snapshot.value) as TPayload
     // 還沒有任何版本時，放棄修改回到初稿（跟載入時一樣），不是空白表單。
     applySeed()
@@ -993,6 +1035,7 @@ export function useContentItem<TPayload extends object>(
     submitForReview,
     review,
     schedules,
+    schedulesFailed,
     loadSchedules,
     hasLoaded: computed(() => item.value !== null),
     schedule,

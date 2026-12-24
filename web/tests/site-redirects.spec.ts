@@ -91,6 +91,8 @@ describe('主網域轉址（NUXT_REDIRECT_HOSTS）', () => {
     expect(resolve('/about', { host: 'evil.example', redirectHosts: hosts })).toBeNull()
     expect(resolve('/api/website/v1/health', { host: RAILWAY, redirectHosts: hosts })).toBeNull()
     expect(resolve('/release.json?commit=abc', { host: RAILWAY, redirectHosts: hosts })).toBeNull()
+    // Nuxt 畫錯誤頁的內部請求：轉走的話 502 會變成快取一小時的 301（2026-12-24）
+    expect(resolve('/__nuxt_error?statusCode=502', { host: RAILWAY, redirectHosts: hosts })).toBeNull()
   })
 
   it('沒有有效正式網址就不轉；清單裡跟正式網址同主機的會被忽略', () => {

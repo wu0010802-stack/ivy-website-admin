@@ -22,6 +22,9 @@ const micReloaded = ref(false)
 const MIC_FLAG = 'ivy-anni-mic-reload'
 let ctl: CakeController | null = null
 let announceTimer = 0
+let disposed = false
+let motion: MediaQueryList | null = null
+const onMotion = () => ctl?.setReduce(motion!.matches)
 
 // 只在吹到一半時顯示還剩幾支；點蠟燭中、全部點著、全部吹熄都不另外寫字（吹熄後蛋糕上方有「生日快樂！」）
 const counter = computed(() => (blowing.value && !allOut.value && lit.value > 0 ? `還有 ${lit.value} 支` : ''))
@@ -80,14 +83,17 @@ onMounted(() => {
   } catch { /* 讀不到就當作沒有 */ }
   const el = stage.value
   if (!el) return
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
+  // 頁面開著時才打開減少動態也要立刻停（2026-12-24）
+  motion = matchMedia('(prefers-reduced-motion: reduce)')
+  motion.addEventListener('change', onMotion)
   const io = new IntersectionObserver(async (es) => {
     if (!es.some((e) => e.isIntersecting)) return
     io.disconnect()
     try {
       const { mountCake } = await import('~/utils/anniversary/cake')
-      ctl = await mountCake(el, {
-        reduce,
+      if (disposed) return
+      const mounted = await mountCake(el, {
+        reduce: motion!.matches,
         colors: props.colors,
         onChange: (n) => {
           if (n < lit.value) blowing.value = true
@@ -103,13 +109,17 @@ onMounted(() => {
           birthdaySong()
         }
       })
+      // 還在載入就離開：清理已經跑過了，這裡自己收掉（2026-12-24）
+      if (disposed) { mounted.destroy(); return }
+      ctl = mounted
+      onMotion()
       ready.value = true
     } catch (e) { console.error(e) }
   }, { rootMargin: '400px 0px' })
   io.observe(el)
   onBeforeUnmount(() => io.disconnect())
 })
-onBeforeUnmount(() => { clearTimeout(announceTimer); stopSong(); ctl?.destroy(); ctl = null })
+onBeforeUnmount(() => { disposed = true; motion?.removeEventListener('change', onMotion); clearTimeout(announceTimer); stopSong(); ctl?.destroy(); ctl = null })
 </script>
 
 <template>
@@ -135,7 +145,7 @@ onBeforeUnmount(() => { clearTimeout(announceTimer); stopSong(); ctl?.destroy();
           >
             按住吹氣
           </button>
-          <button type="button" class="button outline" :aria-pressed="mic === 'on'" :aria-busy="micBusy" :disabled="!ready || allOut || micBusy" @click="toggleMic">{{ micLabel }}</button>
+          <button type="button" class="button outline" :aria-busy="micBusy" :disabled="!ready || allOut || micBusy" @click="toggleMic">{{ micLabel }}</button>
           <AnniversarySoundToggle />
         </div>
         <p v-if="micNote" class="anni-cake-note">{{ micNote }}</p>

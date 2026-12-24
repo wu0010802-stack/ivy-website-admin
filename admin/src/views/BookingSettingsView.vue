@@ -290,7 +290,7 @@ async function save() {
     <el-alert v-else-if="loadError" type="error" :closable="false" show-icon :title="loadError"><el-button @click="load(selectedCampus)">重新載入</el-button></el-alert>
     <el-skeleton v-else-if="loading" animated :rows="5" />
 
-    <div v-else-if="config" class="panel">
+    <div v-else-if="config" class="panel booking-panel">
       <div class="panel__body">
         <el-alert v-if="saveError" class="inline-error" type="error" :closable="false" show-icon :title="saveError"><el-button v-if="conflict" @click="reloadLatest">載入最新設定</el-button></el-alert>
         <el-form label-position="top" :disabled="saving" :aria-busy="saving" @submit.prevent="save">
@@ -311,6 +311,7 @@ async function save() {
           </el-form-item>
           <el-form-item v-if="form.mode === 'phone'" label="洽詢電話" required>
             <el-input v-model="form.phone" placeholder="07-000-0000" inputmode="tel" maxlength="32" autocomplete="off" />
+            <p class="hint">和「五校介紹」的參觀專線是同一支時，之後在那邊改號碼並發布，這裡會跟著換；填的是另一支就不會動，要在這裡改。</p>
           </el-form-item>
           <el-form-item v-if="form.mode === 'external'" label="外部預約網址" required :error="externalUrlError">
             <el-input v-model="form.external_url" placeholder="https://…" inputmode="url" maxlength="500" autocomplete="off" />
@@ -331,7 +332,7 @@ async function save() {
             <el-input v-model="form.message" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" maxlength="500" show-word-limit :placeholder="form.mode === 'paused' ? '例如：暑假期間暫停參觀，9 月起恢復' : '顯示在預約鈕附近的一句提醒'" />
           </el-form-item>
 
-          <div class="form-actions">
+          <div class="form-actions" :class="{ 'is-dirty': isDirty }">
             <div class="save-row">
               <el-button type="primary" :loading="saving" :disabled="!isDirty || selectedReasons.length > 0 || deadlineInvalid || linkInvalid || conflict" @click="save">
                 儲存並套用到官網
@@ -449,6 +450,23 @@ async function save() {
   align-items: center;
   gap: 12px;
   margin-top: 8px;
+}
+
+/* 有修改時儲存列黏在畫面下緣（2026-12-22）：筆電上選完預約方式，儲存鈕還在下一屏，看不出要按。
+   .panel 的 overflow: hidden 會自成捲動範圍、黏不住視窗，這張卡改成不裁切。手機的說明有四五行，黏著會占掉半個畫面，照舊接在後面。 */
+@media (min-width: 721px) {
+  .booking-panel { overflow: visible; }
+  .booking-panel :deep(:focus-visible) { scroll-margin-bottom: 96px; }
+  .form-actions.is-dirty {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    margin: 8px -24px -20px;
+    padding: 12px 24px;
+    border-top: 1px solid var(--line);
+    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+    background: var(--surface);
+  }
 }
 
 .campus-zone {

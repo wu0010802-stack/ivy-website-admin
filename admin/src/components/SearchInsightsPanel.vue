@@ -8,6 +8,7 @@ import { SEARCH_GROUP_LABELS } from '../api/analyticsMore'
 import { useRequestSequence } from '../composables/useRequestSequence'
 import AnalyticsExplainer from './analytics/AnalyticsExplainer.vue'
 import AnalyticsMeta from './analytics/AnalyticsMeta.vue'
+import LoadFailure from './analytics/LoadFailure.vue'
 import RowsToggle from './analytics/RowsToggle.vue'
 import { DEFAULT_ANALYTICS_DAYS, periodText, type AnalyticsDays } from './analytics/filters'
 import { formatCount } from './analytics/format'
@@ -80,11 +81,9 @@ const deviceShare = (clicks: number) => (deviceClicks.value ? `${Math.round((cli
 </script>
 
 <template>
-  <section class="search" aria-label="Google 搜尋" :aria-busy="loading">
-    <el-alert v-if="failed" type="error" :closable="false" show-icon :title="failed" class="search__alert">
-      <el-button @click="load">重新載入</el-button>
-    </el-alert>
-    <div v-else-if="loading && !data" class="panel">
+  <div class="search" :aria-busy="loading">
+    <LoadFailure v-if="failed" :message="failed" :stale="rangeText" class="search__alert" @retry="load" />
+    <div v-if="loading && !data" class="panel">
       <el-skeleton animated :rows="4" class="panel__body" aria-label="正在讀取 Google 搜尋資料" />
     </div>
 
@@ -108,7 +107,7 @@ const deviceShare = (clicks: number) => (deviceClicks.value ? `${Math.round((cli
       <section class="panel" aria-labelledby="search-title">
         <div class="panel__head"><h2 id="search-title">Google 搜尋</h2></div>
         <div class="panel__body search__body">
-          <div class="stat-list search__stats" data-test="search-totals">
+          <div class="stat-list is-plain search__stats" data-test="search-totals">
             <div class="stat">
               <span class="stat__label">點進官網</span>
               <span class="stat__value">{{ formatCount(totals.clicks) }}</span>
@@ -235,6 +234,7 @@ const deviceShare = (clicks: number) => (deviceClicks.value ? `${Math.round((cli
                 </table>
               </div>
               <RowsToggle v-model="pagesExpanded" :total="pages.length" :limit="LIST_LIMIT" data-test="search-pages-toggle" />
+              <p v-if="pages.length" class="hint">同一頁的不同網址（有沒有 www、頁內段落）已合併，和 Search Console 逐條網址的數字會不同。</p>
             </div>
           </section>
 
@@ -243,7 +243,7 @@ const deviceShare = (clicks: number) => (deviceClicks.value ? `${Math.round((cli
             <div class="panel__body search__body">
               <p v-if="!devices.length" class="hint">這段期間沒有資料。</p>
               <div v-else class="search__scroll">
-                <table class="search__table" data-test="search-devices">
+                <table class="search__table search__table--devices" data-test="search-devices">
                   <thead><tr><th scope="col">裝置</th><th scope="col" class="num">點進<wbr>官網</th><th scope="col" class="num">占</th><th scope="col" class="num">出現<wbr>次數</th><th scope="col" class="num">比例</th><th scope="col" class="num">排名</th></tr></thead>
                   <tbody>
                     <tr v-for="row in devices" :key="row.device">
@@ -262,7 +262,7 @@ const deviceShare = (clicks: number) => (deviceClicks.value ? `${Math.round((cli
         </div>
       </div>
     </div>
-  </section>
+  </div>
 </template>
 
 <style scoped>
@@ -372,6 +372,11 @@ const deviceShare = (clicks: number) => (deviceClicks.value ? `${Math.round((cli
 
 .search__table--words tbody th {
   overflow-wrap: break-word;
+}
+
+/* 裝置名稱只有兩個字，不拆成「手／機」。 */
+.search__table--devices th:first-child {
+  white-space: nowrap;
 }
 
 .search__table tbody tr {

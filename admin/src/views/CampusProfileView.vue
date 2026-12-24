@@ -149,7 +149,7 @@ function blankError(value: string | null | undefined): string {
           <!-- 首頁五校大標用官網標題字型 LINE Seed（2026-11-03 起不再是明體）。 -->
           <GlyphHint :value="editor.form.value.name" />
         </el-form-item>
-        <el-form-item label="行政區">
+        <el-form-item label="行政區" required :error="blankError(editor.form.value.district)">
           <el-input v-model="editor.form.value.district" placeholder="例如：鳳山區" />
         </el-form-item>
       </div>
@@ -165,7 +165,7 @@ function blankError(value: string | null | undefined): string {
       </el-form-item>
       <el-form-item label="參觀專線" required :error="blankError(editor.form.value.phone)">
         <el-input v-model="editor.form.value.phone" inputmode="tel" placeholder="07-000-0000" />
-        <span class="field-help">也會出現在頁首選單、頁尾、預約表單與家長修改頁。</span>
+        <span class="field-help">也會出現在頁首選單、頁尾、預約表單與家長修改頁。「各校預約方式」的洽詢電話原本是同一支時，發布後一起換。</span>
       </el-form-item>
 
       <h3 id="section-profile-cover" class="form-section" data-section-anchor tabindex="-1">封面照片與建築線稿</h3>

@@ -5,10 +5,12 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-from app.admissions import retention, stats
+from sqlalchemy import select
+
+from app.admissions import estimation, retention, stats
 from app.admissions.academic import roc_month
 from app.admissions.constants import split_tour_guides
-from app.admissions.models import GradeIntakeTarget, RecruitmentVisit
+from app.admissions.models import GradeIntakeTarget, RecruitmentContactLog, RecruitmentEventLog, RecruitmentVisit
 from tests.admissions_helpers import reception_yihua_client, readonly_yihua_client  # noqa: F401
 
 API = "/api/website/v1"
@@ -26,6 +28,8 @@ def snap(visit, deposit, enrolled, transfer, pending, effective, v2d, v2e, d2e, 
     return {
         "visit": visit, "deposit": deposit, "enrolled": enrolled, "transfer_term": transfer,
         "pending_deposit": pending, "effective_deposit": effective,
+        # 有轉期又註冊的另外測（test_effective_rate_leaves_transfers_out_of_both_sides），這裡都沒有。
+        "effective_enrolled": enrolled,
         "visit_to_deposit_rate": v2d, "visit_to_enrolled_rate": v2e,
         "deposit_to_enrolled_rate": d2e, "effective_to_enrolled_rate": e2e,
     }
@@ -53,6 +57,15 @@ def add_visit(db, *, campus_key="yihua", visit_date=date(2026, 9, 1), child_name
     )
     db.add(visit)
     return visit
+
+
+def add_contact(db, visit: RecruitmentVisit, at: datetime, *, next_follow_up_at: datetime | None = None) -> None:
+    """記錄一次聯絡；沒排下次就是「不用再追」（同 follow_up.add_contact_log 寫的）。"""
+    db.add(RecruitmentContactLog(
+        id=uuid.uuid4(), recruitment_visit_id=visit.id, contacted_at=at, channel="phone", reached=False, note=None,
+        next_follow_up_at=next_follow_up_at, created_by=None, created_at=at,
+    ))
+    visit.last_contacted_at, visit.follow_up_at = at, next_follow_up_at
 
 
 async def seed_r10(db) -> None:
@@ -109,6 +122,9 @@ async def test_stats_matches_ivy_semantics(db_session):
     # 唯一幼生：V1 與 V7 同「王小明|2022-03-01」→ 9－1＝8；預繳唯一：V1 V2 V3 V7(=V1) V9 → 4。
     assert result["kpi"] == {**snap(9, 5, 2, 1, 2, 4, 55.6, 22.2, 40.0, 50.0), "unique_visit": 8, "unique_deposit": 4}
     assert result["filters"] == {"campus_key": "yihua", "school_year": 115, "semester": 1, "reference_month": None}
+    assert result["without_term"] == 1  # X3 沒填入學學期：選哪一個學年都算不到
+    everything = await stats.query_stats(db_session, "yihua", school_year=None, semester=None, reference_month=None, now=NOW)
+    assert (everything["without_term"], everything["kpi"]["visit"]) == (0, 12)
     assert result["as_of"] == NOW
 
     # 月度（民國月份升序）：114.12＝V9；115.08＝V1 V2 V3；115.09＝V4–V8。
@@ -130,30 +146,32 @@ async def test_stats_matches_ivy_semantics(db_session):
     assert result["reference_month"] == "115.09"
     summary = result["decision_summary"]
     assert summary["current_month"] == snap(5, 1, 0, 0, 1, 1, 20.0, 0.0, 0.0, 0.0)
-    # 近 30 天看 created_at（>= now－30 天）：V3(29) V4(28) V5(26) V6(21) V7(11) V8(6) → 6 筆；
-    # 預繳 V3 V7＝2、轉學期 V3＝1、預繳未註冊 V7＝1、有效 V7＝1 → 2/6＝33.3、0/6＝0.0、0/2＝0.0、0/1＝0.0
-    assert summary["rolling_30d"] == snap(6, 2, 0, 1, 1, 1, 33.3, 0.0, 0.0, 0.0)
-    # 近 90 天：上列＋V1(50)；V2(95) 建立時間早於參觀日，證明看 created_at 不看月份 → 7 筆；
-    # 預繳 V1 V3 V7＝3、註冊 V1＝1、轉學期 V3＝1、預繳未註冊 V7＝1、有效 V1 V7＝2
-    # → 3/7＝42.9、1/7＝14.3、1/3＝33.3、1/2＝50.0
-    assert summary["rolling_90d"] == snap(7, 3, 1, 1, 1, 2, 42.9, 14.3, 33.3, 50.0)
+    # 近 30 天看參觀日（2026-12-23 起，契約第 21 點），含今天：09-02～10-01 → V4–V8＝5 筆（V3 08-15 參觀、29 天前才建檔，不算）；
+    # 預繳 V7＝1、轉學期 0、預繳未註冊 V7＝1、有效 V7＝1 → 1/5＝20.0、0/5＝0.0、0/1＝0.0、0/1＝0.0
+    assert summary["rolling_30d"] == snap(5, 1, 0, 0, 1, 1, 20.0, 0.0, 0.0, 0.0)
+    # 近 90 天：07-04～10-01 → V1–V8＝8 筆（V2 的建檔時間在 95 天前，照樣算）；
+    # 預繳 V1 V2 V3 V7＝4、註冊 V1＝1、轉學期 V3＝1、預繳未註冊 V2 V7＝2、有效 V1 V2 V7＝3
+    # → 4/8＝50.0、1/8＝12.5、1/4＝25.0、1/3＝33.3
+    assert summary["rolling_90d"] == snap(8, 4, 1, 1, 2, 3, 50.0, 12.5, 25.0, 33.3)
     # 年度累計＝同民國年、月份 <= 9：115.08＋115.09（114.12 不算）
     assert summary["ytd"] == snap(8, 4, 1, 1, 2, 3, 50.0, 12.5, 25.0, 33.3)
     assert result["funnel_snapshot"] == {
         "visit": 5, "deposit": 1, "enrolled": 0, "transfer_term": 0, "effective_deposit": 1, "pending_deposit": 1,
     }
 
-    # 月比：115.09 對 115.08；delta＝round(本月－上月, 1)。
+    # 月比（2026-12-23 起是同期）：115.09 到今天（10-01），對 115.08 到一個月前的今天（09-01）；delta＝round(本月－上月, 1)。
+    # V3 是 09-02 才建檔的：09-01 那天還看不到，整筆不算、另外寫 1 筆。沒有歷程的照現在的階段：
+    # V1 V2 → 預繳 2、註冊 V1＝1、預繳未註冊 V2＝1、有效 2 → 2/2＝100.0、1/2＝50.0、1/2＝50.0、1/2＝50.0。
     assert result["month_over_month"] == {
-        "current_month": "115.09", "previous_month": "115.08",
-        "visit": {"current": 5, "previous": 3, "delta": 2},
-        "deposit": {"current": 1, "previous": 3, "delta": -2},
+        "current_month": "115.09", "previous_month": "115.08", "previous_until": date(2026, 9, 1), "previous_entered_later": 1,
+        "visit": {"current": 5, "previous": 2, "delta": 3},
+        "deposit": {"current": 1, "previous": 2, "delta": -1},
         "enrolled": {"current": 0, "previous": 1, "delta": -1},
         "effective_deposit": {"current": 1, "previous": 2, "delta": -1},
         "pending_deposit": {"current": 1, "previous": 1, "delta": 0},
         "visit_to_deposit_rate": {"current": 20.0, "previous": 100.0, "delta": -80.0},
-        "visit_to_enrolled_rate": {"current": 0.0, "previous": 33.3, "delta": -33.3},
-        "deposit_to_enrolled_rate": {"current": 0.0, "previous": 33.3, "delta": -33.3},
+        "visit_to_enrolled_rate": {"current": 0.0, "previous": 50.0, "delta": -50.0},
+        "deposit_to_enrolled_rate": {"current": 0.0, "previous": 50.0, "delta": -50.0},
         "effective_to_enrolled_rate": {"current": 0.0, "previous": 50.0, "delta": -50.0},
     }
 
@@ -207,13 +225,18 @@ async def test_stats_matches_ivy_semantics(db_session):
          "visit_to_deposit_range": {"low": 30.6, "high": 68.6},
          "by_grade": {"未填寫": {"visit": 1, "deposit": 0}}},
     ]
-    # 介紹者 × 來源：欄是前 10 名來源，缺的補 0；total＝該介紹者全部來源合計。
+    # 管道（2026-12-23）：Facebook、Google 評論都是網路上看到＝6（預繳 4）→ 66.7；寫法多的在前。
+    assert [(row["channel"], row["visit"], row["deposit"], row["visit_to_deposit_rate"]) for row in result["by_channel"]] == [
+        ("網路上看到", 6, 4, 66.7), ("親友介紹", 2, 1, 50.0), ("未填寫", 1, 0, 0.0),
+    ]
+    assert result["by_channel"][0]["variants"] == [{"text": "Facebook", "count": 5}, {"text": "Google 評論", "count": 1}]
+    # 帶參觀老師 × 管道：缺的補 0；total＝這位老師帶的參觀筆數。
     assert result["tour_guide_source_cross"] == {
-        "sources": ["Facebook", "親友介紹", "Google 評論", "未填寫"],
+        "sources": ["網路上看到", "親友介紹", "未填寫"],
         "tour_guides": [
-            {"tour_guide": "林老師", "sources": {"Facebook": 4, "親友介紹": 1, "Google 評論": 0, "未填寫": 0}, "total": 5},
-            {"tour_guide": "張老師", "sources": {"Facebook": 1, "親友介紹": 1, "Google 評論": 1, "未填寫": 0}, "total": 3},
-            {"tour_guide": "未填寫", "sources": {"Facebook": 0, "親友介紹": 0, "Google 評論": 0, "未填寫": 1}, "total": 1},
+            {"tour_guide": "林老師", "sources": {"網路上看到": 4, "親友介紹": 1, "未填寫": 0}, "total": 5},
+            {"tour_guide": "張老師", "sources": {"網路上看到": 2, "親友介紹": 1, "未填寫": 0}, "total": 3},
+            {"tour_guide": "未填寫", "sources": {"網路上看到": 0, "親友介紹": 0, "未填寫": 1}, "total": 1},
         ],
     }
 
@@ -226,7 +249,7 @@ async def test_stats_matches_ivy_semantics(db_session):
     assert result["no_deposit_total"] == 3
     assert result["no_deposit_priority"] == {"high": 2, "medium": 0, "low": 0, "other": 1}
     # 高潛力 V4 V6＝2；參觀日 <= 台北今天－14 天（09-17）：V4(09-03) V5(09-05) V6(09-10)＝3；
-    # <= 今天－90 天（07-03）：0；高潛力且逾 14 天：V4 V6＝2（V8 已退出，不算）。
+    # <= 今天－90 天（07-03）：0；高潛力、還沒聯絡過：V4 V6＝2（V8 已退出，不算）。
     assert result["no_deposit_summary"] == {
         "high_potential_count": 2, "overdue_followup_count": 3, "cold_count": 0, "high_potential_backlog_count": 2,
     }
@@ -240,18 +263,19 @@ async def test_stats_matches_ivy_semantics(db_session):
         "observed": 0, "slow": False,
     }
     assert result["deposit_timing"] == {
-        "status": "insufficient", "visits": 3, "deposited": 0, "missing_time": 6, "min_events": 10,
+        "status": "insufficient", "visits": 3, "deposited": 0, "missing_time": 6, "backfilled": 0, "min_events": 10,
         "checkpoints": [], "half_by_day": None,
     }
     assert result["top_action_queue"] == [
         {
-            "code": "FOLLOW_HIGH_POTENTIAL", "title": "查看高風險未預繳",
-            "description": "目前有 2 筆高潛力名單逾期未追。",
-            "target_tab": "nodeposit", "target_filter": {"priority": "high", "overdue_days": 14},
+            "code": "FOLLOW_HIGH_POTENTIAL", "title": "查看該聯絡的高潛力家長",
+            "description": "有 2 位高潛力家長該聯絡了。",
+            "target_tab": "nodeposit", "target_filter": {"state": "contact", "priority": "high"},
         },
         {
-            "code": "REVIEW_CURRENT_MONTH", "title": "查看本月明細",
-            "description": "切換到 115.09 明細，檢查本月漏斗掉點。",
+            # 今天是 10-01，最新有人參觀的是上個月：寫月份，不叫「本月」。
+            "code": "REVIEW_CURRENT_MONTH", "title": "查看 115.09 明細",
+            "description": "到訪視明細看 115.09 參觀的家長現在到哪一步。",
             "target_tab": "records", "target_filter": {"month": "115.09"},
         },
     ]
@@ -272,19 +296,172 @@ async def test_stats_endpoint_serializes_service_result(admin_client, db_session
     assert body["filters"] == {"campus_key": "yihua", "school_year": 115, "semester": 1, "reference_month": None}
 
 
-async def test_cross_total_counts_sources_outside_top_ten(db_session):
-    # 11 個來源各 1 筆、都同一位帶參觀老師：前 10 名依來源升序是 來源01–來源10，來源11 不在欄上，
-    # 但 total 仍是 11（園務 referrer_source_cross 的 total 含前 10 以外）。
-    for n in range(1, 12):
-        add_visit(db_session, campus_key="international", source=f"來源{n:02d}", tour_guide_name="林老師")
+async def test_channels_count_each_ticked_option_once(db_session):
+    """複選的來源（2026-12-23）：「親友介紹、網路上看到」兩個管道各算一次，不再是第三個來源；
+    同一筆寫了兩個同管道的寫法只算一次。帶參觀老師的 total 是參觀筆數，不是各管道相加。"""
+    add_visit(db_session, campus_key="international", source="親友介紹、網路上看到", tour_guide_name="林老師", has_deposit=True)
+    add_visit(db_session, campus_key="international", source="親友介紹", tour_guide_name="林老師")
+    add_visit(db_session, campus_key="international", source="FB、臉書", tour_guide_name="林老師")
+    add_visit(db_session, campus_key="international", source=None, tour_guide_name="林老師")
     await db_session.commit()
 
     result = await stats.query_stats(db_session, "international", school_year=None, semester=None, reference_month=None, now=NOW)
 
-    assert result["top_source_names"] == [f"來源{n:02d}" for n in range(1, 11)]
+    assert [(row["channel"], row["visit"], row["deposit"]) for row in result["by_channel"]] == [
+        ("網路上看到", 2, 1), ("親友介紹", 2, 1), ("未填寫", 1, 0),
+    ]
+    assert result["by_channel"][0]["variants"] == [
+        {"text": "FB", "count": 1}, {"text": "網路上看到", "count": 1}, {"text": "臉書", "count": 1},
+    ]
+    assert result["by_channel"][0]["variant_total"] == 3
+    # 可能範圍用管道自己的筆數，全體平均同其他表。
+    assert result["by_channel"][0]["visit_to_deposit_range"] == estimation.rate_range(1, 2, estimation.prior_rate(1, 4))
     [row] = result["tour_guide_source_cross"]["tour_guides"]
-    assert sum(row["sources"].values()) == 10
-    assert row["total"] == 11
+    assert row["sources"] == {"網路上看到": 2, "親友介紹": 2, "未填寫": 1}
+    assert row["total"] == 4
+    # 原文分組還在（還沒重新整理的舊後台頁面用）。
+    assert result["top_source_names"] == ["親友介紹、網路上看到", "FB、臉書", "未填寫", "親友介紹"]
+
+
+async def test_source_categories_picked_by_teachers(db_session):
+    for category, has_deposit in (("sibling_current", True), ("sibling_current", False), ("self_report", False), (None, False)):
+        add_visit(db_session, campus_key="international", has_deposit=has_deposit).source_category = category
+    await db_session.commit()
+
+    result = await stats.query_stats(db_session, "international", school_year=None, semester=None, reference_month=None, now=NOW)
+
+    assert [(row["code"], row["visit"], row["deposit"], row["visit_to_deposit_rate"]) for row in result["by_source_category"]] == [
+        ("sibling_current", 2, 1, 50.0), (None, 1, 0, 0.0), ("self_report", 1, 0, 0.0),
+    ]
+
+
+async def test_children_too_young_for_the_youngest_class_are_not_unfilled(db_session):
+    """入學那年 9/1 還沒滿 2 歲的（滿 2 歲就能在學期中入學）：另列「未滿 2 歲」，不混在沒填的裡面。"""
+    young = {"campus_key": "international", "target_school_year": 115}
+    add_visit(db_session, birthday=date(2024, 9, 2), has_deposit=True, tour_guide_name="林老師", **young)  # 9/1 差一天滿 2 歲
+    add_visit(db_session, birthday=date(2024, 9, 1), **young)                   # 剛好滿 2 歲卻沒填班別：真的沒填
+    add_visit(db_session, birthday=date(2025, 1, 5), grade="幼幼班", **young)    # 老師填了就照填的
+    add_visit(db_session, birthday=None, **young)
+    add_visit(db_session, campus_key="international", birthday=date(2025, 1, 5), target_school_year=None, target_semester=None)  # 不知道哪一年入學
+    await db_session.commit()
+
+    result = await stats.query_stats(db_session, "international", school_year=None, semester=None, reference_month=None, now=NOW)
+
+    assert {row["grade"]: row["visit"] for row in result["by_grade"]} == {"未填寫": 3, "幼幼班": 1, "未滿 2 歲": 1}
+    assert result["month_grade"]["115.09"] == {"未填寫": 3, "幼幼班": 1, "未滿 2 歲": 1, "合計": 5}
+    assert [row["grade"] for row in result["month_grade_rows"]] == ["幼幼班", "未滿 2 歲", None]
+    assert result["by_tour_guide"][-1]["by_grade"] == {"未滿 2 歲": {"visit": 1, "deposit": 1}}
+    assert result["no_deposit_reasons"][0]["by_grade"] == {"未填寫": 3, "幼幼班": 1}
+    listing = await no_deposit(db_session, "international", school_year=None, semester=None)
+    assert sorted(row["grade"] or "" for row in listing["records"]) == ["", "", "", "幼幼班"]
+
+
+async def test_without_term_looks_at_what_is_filtered(db_session):
+    """「有幾筆沒填、算不進來」只看選了的那幾格：選學期時，只填學年、沒填學期的那筆也算不到。"""
+    add_visit(db_session, campus_key="minghua", target_semester=None)
+    add_visit(db_session, campus_key="minghua", target_school_year=None, target_semester=None)
+    add_visit(db_session, campus_key="minghua")
+    await db_session.commit()
+
+    async def without(school_year, semester) -> int:
+        result = await stats.query_stats(
+            db_session, "minghua", school_year=school_year, semester=semester, reference_month=None, now=NOW
+        )
+        return result["without_term"]
+
+    assert [await without(*term) for term in ((None, None), (115, None), (115, 1), (None, 1))] == [0, 1, 2, 2]
+
+
+async def test_effective_rate_leaves_transfers_out_of_both_sides(db_session):
+    """排除轉期→註冊率：分母不算轉期，分子也不算，不會超過 100%（園務的分子沒有排除）。"""
+    add_visit(db_session, campus_key="minghua", has_deposit=True, enrolled=True)
+    add_visit(db_session, campus_key="minghua", has_deposit=True, enrolled=True, transfer_term=True)
+    add_visit(db_session, campus_key="minghua", has_deposit=True)
+    await db_session.commit()
+
+    kpi = (await stats.query_stats(db_session, "minghua", school_year=None, semester=None, reference_month=None, now=NOW))["kpi"]
+    assert (kpi["enrolled"], kpi["effective_deposit"], kpi["effective_enrolled"], kpi["effective_to_enrolled_rate"]) == (2, 2, 1, 50.0)
+    row = (await stats.compare(db_session, ["minghua"], school_year=None, semester=None, now=NOW))["rows"][0]
+    assert row["effective_to_enrolled_rate"] == rate(50.0, 1, 2)
+
+
+async def test_reference_month_ignores_mistyped_future_dates(db_session):
+    """參觀日打成明年的一筆，不會讓「本月」變成明年那個月；明年那筆照樣算在合計裡。"""
+    add_visit(db_session, campus_key="minghua", visit_date=date(2026, 9, 20))
+    add_visit(db_session, campus_key="minghua", visit_date=date(2027, 9, 20))
+    await db_session.commit()
+    result = await stats.query_stats(db_session, "minghua", school_year=None, semester=None, reference_month=None, now=NOW)
+    assert (result["reference_month"], result["decision_summary"]["current_month"]["visit"], result["kpi"]["visit"]) == ("115.09", 1, 2)
+    # 全部都在未來：退回最後一個月，不會變成沒有月份。
+    add_visit(db_session, campus_key="renwu", visit_date=date(2027, 9, 20))
+    await db_session.commit()
+    only = await stats.query_stats(db_session, "renwu", school_year=None, semester=None, reference_month=None, now=NOW)
+    assert only["reference_month"] == "116.09"
+
+
+async def test_compare_gives_every_campus_the_same_sixty_days(db_session):
+    """各校開始記錄的時間不同：只看參觀滿 60 天的家長、只算那 60 天內發生的，才比得起。今天是台北 10-01。"""
+    def visited(days: int, deposit_after: int | None = None, enrolled_after: int | None = None, created_days: int | None = None) -> RecruitmentVisit:
+        day = date(2026, 10, 1) - timedelta(days=days)
+        visit = add_visit(db_session, campus_key="minghua", visit_date=day, has_deposit=deposit_after is not None,
+                          enrolled=enrolled_after is not None, created_at=days_ago(days if created_days is None else created_days))
+        if enrolled_after is not None:
+            visit.enrolled_on = day + timedelta(days=enrolled_after)
+        return visit
+
+    kept = [
+        visited(60, deposit_after=5, enrolled_after=60),   # 剛好 60 天：兩個都算
+        visited(100, deposit_after=61, enrolled_after=70), # 超過 60 天才預繳：只在分母
+        visited(90),
+    ]
+    visited(59, deposit_after=1)                           # 還沒滿 60 天
+    old = visited(200, deposit_after=195, created_days=5)  # 上禮拜才補登的舊資料：不知道哪天預繳，不列入
+    visited(200, created_days=5)                           # 一起補登、沒預繳的也不列入：只留它們會把比率拉低
+    gone = add_visit(db_session, campus_key="minghua", visit_date=date(2026, 7, 1), withdrawn_at=days_ago(10), created_at=days_ago(92))
+    await db_session.flush()
+    for visit, after in ((kept[0], 5), (kept[1], 61), (old, 195), (gone, 3)):
+        at = datetime.combine(visit.visit_date + timedelta(days=after), NOW.timetz())
+        db_session.add(RecruitmentEventLog(
+            id=uuid.uuid4(), recruitment_visit_id=visit.id, event_type="deposit_added", from_stage="visited", to_stage="deposited", created_at=at,
+        ))
+    await db_session.commit()
+
+    row = (await stats.compare(db_session, ["minghua"], school_year=None, semester=None, now=NOW))["rows"][0]
+    assert row["matured"] == {"days": 60, "deposit_rate": rate(50.0, 2, 4), "enrolled_rate": rate(25.0, 1, 4)}
+
+
+async def test_month_grade_rows_tell_cohort_from_happened(db_session):
+    """參觀、預繳、註冊統計表（2026-12-23）：8 月參觀、9 月才預繳的，兩種算法落在不同的月份。"""
+    august = add_visit(db_session, campus_key="international", visit_date=date(2026, 8, 20), grade="小班", has_deposit=True, enrolled=True,
+                       created_at=days_ago(42))
+    august.enrolled_on = date(2026, 9, 28)
+    withdrawn = add_visit(db_session, campus_key="international", visit_date=date(2026, 8, 25), grade="小班", created_at=days_ago(37),
+                          withdrawn_at=datetime(2026, 9, 30, 17, 0, tzinfo=timezone.utc))  # 台北 10-01 01:00
+    legacy = add_visit(db_session, campus_key="international", visit_date=date(2026, 9, 2), has_deposit=True)
+    await db_session.flush()
+    for visit, at in ((august, datetime(2026, 9, 3, 2, 0, tzinfo=timezone.utc)), (withdrawn, datetime(2026, 8, 31, 17, 0, tzinfo=timezone.utc))):
+        db_session.add(RecruitmentEventLog(
+            id=uuid.uuid4(), recruitment_visit_id=visit.id, event_type="deposit_added", from_stage="visited", to_stage="deposited", created_at=at,
+        ))
+    await db_session.commit()
+    assert legacy.has_deposit
+
+    result = await stats.query_stats(db_session, "international", school_year=None, semester=None, reference_month=None, now=NOW)
+
+    def cell(month, grade, visit=0, deposit=0, enrolled=0, deposit_received=0, enrolled_received=0, withdrawn=0):
+        return {"month": month, "grade": grade, "visit": visit, "deposit": deposit, "enrolled": enrolled,
+                "deposit_received": deposit_received, "enrolled_received": enrolled_received, "withdrawn": withdrawn}
+
+    assert result["month_grade_rows"] == [
+        # 8 月參觀的 2 位：現在 1 位預繳並註冊、1 位退出；那個月一筆預繳都沒收到。
+        cell("115.08", "小班", visit=2, deposit=1, enrolled=1),
+        # 9 月收到 2 筆預繳（台北 09-01 01:00 那筆也是 9 月）、1 筆註冊。
+        cell("115.09", "小班", deposit_received=2, enrolled_received=1),
+        # 沒填年級的排在同月最後；預繳過卻沒有紀錄時間的不算收到。
+        cell("115.09", None, visit=1, deposit=1),
+        cell("115.10", "小班", withdrawn=1),
+    ]
+    assert result["deposits_without_date"] == 1
 
 
 @pytest.mark.parametrize(
@@ -326,20 +503,20 @@ async def test_multi_tour_guides_each_counted_once(db_session):
 
     cross = {row["tour_guide"]: row for row in result["tour_guide_source_cross"]["tour_guides"]}
     assert cross["林老師"]["total"] == 3
-    assert cross["林老師"]["sources"]["Facebook"] == 2 and cross["林老師"]["sources"]["Google 評論"] == 1
+    assert cross["林老師"]["sources"] == {"網路上看到": 3}
     assert cross["王老師"]["total"] == 1
     assert cross["未填寫"]["total"] == 1
 
 
 async def test_high_potential_backlog_alert(db_session):
-    # 明華：社區傳單 6 筆都是高潛力、未預繳——4 筆 09-10 參觀、1 筆剛好參觀滿 14 天（09-17，<= 截止，算）、
-    # 1 筆 09-18 參觀（不算）。逾期看參觀日不看建檔：6 筆都是 20 天前建檔；親友介紹 4 筆 10 天前、預繳 3。
+    # 明華：社區傳單 6 筆都是高潛力、未預繳、沒聯絡過——4 筆 09-10 參觀、1 筆剛好參觀滿 3 天（09-28，該聯絡了）、
+    # 1 筆 09-29 參觀（還不用催）。看參觀日不看建檔：6 筆都是 20 天前建檔；親友介紹 4 筆 10 天前、預繳 3。
     for _ in range(4):
         add_visit(db_session, campus_key="minghua", visit_date=date(2026, 9, 10), source="社區傳單",
                   no_deposit_reason=HIGH, created_at=days_ago(20))
-    add_visit(db_session, campus_key="minghua", visit_date=date(2026, 9, 17), source="社區傳單",
+    add_visit(db_session, campus_key="minghua", visit_date=date(2026, 9, 28), source="社區傳單",
               no_deposit_reason=HIGH, created_at=days_ago(20))
-    add_visit(db_session, campus_key="minghua", visit_date=date(2026, 9, 18), source="社區傳單",
+    add_visit(db_session, campus_key="minghua", visit_date=date(2026, 9, 29), source="社區傳單",
               no_deposit_reason=HIGH, created_at=days_ago(20))
     for has_deposit in (True, True, True, False):
         add_visit(db_session, campus_key="minghua", visit_date=date(2026, 9, 12), source="親友介紹",
@@ -353,46 +530,81 @@ async def test_high_potential_backlog_alert(db_session):
     assert result["alerts"] == [
         {
             "code": "HIGH_POTENTIAL_BACKLOG", "level": "danger", "title": "高潛力未預繳名單堆積",
-            "message": "參觀超過 14 天仍未預繳的高潛力名單有 5 筆。",
-            "target_tab": "nodeposit", "target_filter": {"priority": "high", "overdue_days": 14},
+            "message": "現在該聯絡的高潛力家長有 5 位。",
+            "target_tab": "nodeposit", "target_filter": {"state": "contact", "priority": "high"},
         },
     ]
     assert [action["code"] for action in result["top_action_queue"]] == ["FOLLOW_HIGH_POTENTIAL", "REVIEW_CURRENT_MONTH"]
+    # 警示寫幾位，點過去的名單就是幾位。
+    listing = await stats.no_deposit_records(
+        db_session, "minghua", school_year=None, semester=None, reason=None, grade=None, priority="high", overdue_days=None,
+        cold_only=None, page=1, page_size=50, state="contact", now=NOW,
+    )
+    assert listing["total"] == 5
 
-    # 早一天算（台北 09-30）：09-17 參觀那筆變成「還沒逾期」→ 積壓 4 < 5，不警示；行動入口只要 > 0 就列。
+    # 早一天算（台北 09-30）：09-28 參觀那筆還沒滿 3 天 → 4 < 5，不警示；行動入口只要 > 0 就列。
     earlier = await stats.query_stats(
         db_session, "minghua", school_year=None, semester=None, reference_month=None, now=NOW - timedelta(days=1)
     )
     assert earlier["alerts"] == []
-    assert earlier["top_action_queue"][0]["description"] == "目前有 4 筆高潛力名單逾期未追。"
+    assert earlier["top_action_queue"][0]["description"] == "有 4 位高潛力家長該聯絡了。"
 
 
-async def test_rolling_windows_cut_at_exact_instant_across_taipei_midnight(db_session):
-    """R11：現在是台北 10/01 00:30（UTC 還是 09/30）。近 30／90 天以瞬間比較，截止點本身算在內。"""
-    now = datetime(2026, 9, 30, 16, 30, tzinfo=timezone.utc)  # 台北 2026-10-01 00:30
-    cut_30 = now - timedelta(days=30)  # 台北 2026-09-01 00:30
-    cut_90 = now - timedelta(days=90)  # 台北 2026-07-03 00:30
-    for created_at in (
-        cut_30,                          # A：近 30、近 90
-        cut_30 - timedelta(seconds=1),   # B：只有近 90
-        cut_90,                          # C：近 90
-        cut_90 - timedelta(seconds=1),   # D：都不算
-        now - timedelta(hours=1),        # E：台北 09/30 23:30（台北的昨天、UTC 的今天）→ 都算
+async def test_high_potential_backlog_goes_away_once_handled(db_session):
+    """處理完警示就要消失（2026-12-23，契約第 23 點）：排了之後再聯絡、聯絡過不用再追、入學時間已過的都不算。"""
+    def high(**kwargs) -> RecruitmentVisit:
+        return add_visit(db_session, campus_key="minghua", visit_date=date(2026, 9, 10), no_deposit_reason=HIGH, **kwargs)
+
+    waiting = [high() for _ in range(5)]
+    old = add_visit(db_session, campus_key="minghua", visit_date=date(2026, 3, 10), no_deposit_reason=HIGH,
+                    target_school_year=114, target_semester=2)
+    await db_session.commit()
+
+    async def backlog() -> int:
+        result = await stats.query_stats(db_session, "minghua", school_year=None, semester=None, reference_month=None, now=NOW)
+        assert ("HIGH_POTENTIAL_BACKLOG" in [alert["code"] for alert in result["alerts"]]) == (
+            result["no_deposit_summary"]["high_potential_backlog_count"] >= 5
+        )
+        return result["no_deposit_summary"]["high_potential_backlog_count"]
+
+    assert await backlog() == 5  # 3 月參觀、想念 114 下的那位入學時間已過
+    waiting[0].follow_up_at = NOW + timedelta(days=2)
+    add_contact(db_session, waiting[1], NOW - timedelta(days=1))
+    await db_session.commit()
+    assert await backlog() == 3
+    # 約好的時間到了又會回來；入學時間過了但有人排了聯絡的也算。
+    waiting[0].follow_up_at = NOW - timedelta(hours=1)
+    old.follow_up_at = NOW - timedelta(days=1)
+    await db_session.commit()
+    assert await backlog() == 5
+
+
+async def test_rolling_windows_follow_visit_date_in_taipei(db_session):
+    """R11（2026-12-23 改看參觀日）：現在是台北 10/01 00:30（UTC 還是 09/30）。近 30／90 天含今天，
+    今天剛補登一批舊資料不會變成「近 30 天」。"""
+    now = datetime(2026, 9, 30, 16, 30, tzinfo=timezone.utc)
+    for visit_date in (
+        date(2026, 10, 1),  # A：台北的今天（UTC 的明天）→ 近 30、近 90
+        date(2026, 9, 2),   # B：剛好第 30 天 → 近 30、近 90
+        date(2026, 9, 1),   # C：第 31 天 → 只有近 90
+        date(2026, 7, 4),   # D：剛好第 90 天 → 近 90
+        date(2026, 7, 3),   # E：都不算
+        date(2026, 10, 2),  # F：明天（日期打錯）→ 都不算
     ):
-        add_visit(db_session, visit_date=date(2026, 9, 15), created_at=created_at)
+        add_visit(db_session, visit_date=visit_date, created_at=now)
     await db_session.commit()
 
     result = await stats.query_stats(db_session, "yihua", school_year=115, semester=1, reference_month=None, now=now)
 
-    assert result["kpi"]["visit"] == 5
-    assert result["decision_summary"]["rolling_30d"]["visit"] == 2  # A E
-    assert result["decision_summary"]["rolling_90d"]["visit"] == 4  # A B C E
+    assert result["kpi"]["visit"] == 6
+    assert result["decision_summary"]["rolling_30d"]["visit"] == 2  # A B
+    assert result["decision_summary"]["rolling_90d"]["visit"] == 4  # A B C D
     assert result["as_of"] == now
 
 
 async def test_reference_month_previous_month_and_ytd_cross_year(db_session):
     """R11：參考月份與上月跨年（115.01 的上月是 114.12），年度累計只算同一個民國年。"""
-    add_visit(db_session, visit_date=date(2025, 12, 31), has_deposit=True)   # 114.12
+    add_visit(db_session, visit_date=date(2025, 12, 31), has_deposit=True, created_at=datetime(2025, 12, 31, 4, tzinfo=timezone.utc))  # 114.12
     add_visit(db_session, visit_date=date(2026, 1, 1))                        # 115.01
     add_visit(db_session, visit_date=date(2026, 1, 20), has_deposit=True)    # 115.01
     await db_session.commit()
@@ -425,6 +637,94 @@ async def test_reference_month_previous_month_and_ytd_cross_year(db_session):
 
     with pytest.raises(stats.InvalidReferenceMonth):
         await stats.query_stats(db_session, "yihua", school_year=115, semester=1, reference_month="115.13", now=NOW)
+
+
+async def test_month_over_month_compares_the_same_period(db_session):
+    """月比兩邊過了一樣多天（2026-12-23 使用者裁定）：上個月只看到一個月前的今天，狀態也是那一天的。
+    原本拿整個上個月、而且是現在的狀態來比，上個月的家長多了一個月可以決定，月中以前幾乎一定是下降。"""
+    now = datetime(2026, 12, 23, 4, tzinfo=timezone.utc)  # 台北 12/23 中午
+
+    def noon(month: int, day: int) -> datetime:
+        return datetime(2026, month, day, 4, tzinfo=timezone.utc)
+
+    def visit(month: int, day: int, *steps: tuple[datetime, str], entered: datetime | None = None, **fields) -> None:
+        """steps：什麼時候換到哪個階段；最後一個就是現在的階段。"""
+        entered = (entered or noon(month, day)) - timedelta(hours=1)  # 比同一天換階段的早，兩筆歷程才分得出先後
+        stage = steps[-1][1] if steps else "visited"
+        row = add_visit(
+            db_session, visit_date=date(2026, month, day), created_at=entered, has_deposit=stage in ("deposited", "enrolled"),
+            enrolled=stage == "enrolled", withdrawn_at=steps[-1][0] if stage == "withdrawn" else None, **fields,
+        )
+        rows.append((row, [(entered, "visited"), *steps]))
+
+    rows: list = []
+    # 11 月，看到 11/23 為止。
+    visit(11, 5, (noon(11, 10), "deposited"))
+    visit(11, 8, (noon(12, 1), "deposited"))                              # 那天還沒預繳
+    visit(11, 9, (noon(11, 10), "deposited"), transfer_term=True)         # 預繳了，但轉其他學期
+    visit(11, 12, (noon(11, 15), "deposited"), (noon(11, 20), "withdrawn"))  # 那天已經退出
+    visit(11, 13, (noon(11, 16), "deposited"), (noon(12, 10), "withdrawn"))  # 之後才退出，那天還在
+    visit(11, 2, (noon(11, 3), "deposited"), (noon(11, 20), "enrolled"), (noon(12, 2), "deposited"))  # 那天是已註冊
+    visit(11, 20, (noon(12, 5), "deposited"), entered=noon(12, 5))        # 12/5 才建檔：那天還看不到
+    visit(11, 24, (noon(11, 25), "deposited"))                            # 一個月前的今天還沒來參觀
+    # 台北換日：11/23 23:59 標的算，11/24 00:00 標的不算。
+    visit(11, 23, (datetime(2026, 11, 23, 15, 59, tzinfo=timezone.utc), "deposited"))
+    visit(11, 23, (datetime(2026, 11, 23, 16, 0, tzinfo=timezone.utc), "deposited"))
+    # 12 月到今天。
+    visit(12, 2, (noon(12, 9), "deposited"))
+    visit(12, 20)
+    # 10 月，只給「參考月份選 11 月」用：看到 11/23，整個月都算；11/24 才預繳的不算。
+    visit(10, 31, (noon(11, 23), "deposited"))
+    visit(10, 1, (noon(11, 24), "deposited"))
+    await db_session.flush()
+    for row, steps in rows:
+        before = None
+        for at, stage in steps:
+            db_session.add(RecruitmentEventLog(
+                id=uuid.uuid4(), recruitment_visit_id=row.id, from_stage=before, to_stage=stage, created_at=at,
+                event_type={"visited": "created", "deposited": "deposit_added", "enrolled": "converted", "withdrawn": "withdrawn"}[stage],
+            ))
+            before = stage
+    await db_session.commit()
+
+    async def mom(reference_month: str | None) -> dict:
+        result = await stats.query_stats(db_session, "yihua", school_year=None, semester=None, reference_month=reference_month, now=now)
+        return result["month_over_month"]
+
+    december = await mom(None)
+    assert (december["current_month"], december["previous_month"]) == ("115.12", "115.11")
+    assert (december["previous_until"], december["previous_entered_later"]) == (date(2026, 11, 23), 1)
+    # 那天看得到的 8 位（11/24 那位還沒來、12/5 那位還沒建檔）：預繳 5（含已註冊的 1 位）、有效 4、還沒註冊的 3。
+    assert december["visit"] == {"current": 2, "previous": 8, "delta": -6}
+    assert {name: december[name]["previous"] for name in ("deposit", "enrolled", "effective_deposit", "pending_deposit")} == {
+        "deposit": 5, "enrolled": 1, "effective_deposit": 4, "pending_deposit": 3,
+    }
+    assert december["visit_to_deposit_rate"] == {"current": 50.0, "previous": 62.5, "delta": -12.5}
+    assert december["visit_to_enrolled_rate"] == {"current": 0.0, "previous": 12.5, "delta": -12.5}
+    # 11 月已經過完：11 月到今天（現在的狀態），和 10 月到 11/23 比，一樣差一個月。
+    november = await mom("115.11")
+    assert (november["previous_until"], november["previous_entered_later"]) == (date(2026, 11, 23), 0)
+    assert november["visit"] == {"current": 10, "previous": 2, "delta": 8}
+    assert november["visit_to_deposit_rate"]["previous"] == 50.0
+    # 參觀日打成明年的那個月沒有「同期」可言，照現在的比。
+    assert (await mom("116.01"))["previous_until"] == date(2026, 12, 23)
+
+
+async def test_month_over_month_is_fair_when_visits_are_entered_late(db_session):
+    """每天剛好來一位、一律晚三天才建檔：看 12/10，這個月數得到 7 位，上月同期也是那天數得到的 7 位，不是 10 位。
+    整個上月同期都是後來才回頭補的（才剛開始用）：一位都不算，另外寫有幾位。"""
+    now = datetime(2026, 12, 10, 4, tzinfo=timezone.utc)
+    for month, days in ((11, 30), (12, 7)):
+        for day in range(1, days + 1):
+            seen = date(2026, month, day)
+            add_visit(db_session, visit_date=seen, created_at=datetime(2026, month, day, 4, tzinfo=timezone.utc) + timedelta(days=3))
+            add_visit(db_session, campus_key="minghua", visit_date=seen, has_deposit=True, created_at=now - timedelta(days=1))
+    await db_session.commit()
+    steady = (await stats.query_stats(db_session, "yihua", school_year=None, semester=None, reference_month=None, now=now))["month_over_month"]
+    assert (steady["visit"], steady["previous_entered_later"]) == ({"current": 7, "previous": 7, "delta": 0}, 3)
+    started = (await stats.query_stats(db_session, "minghua", school_year=None, semester=None, reference_month=None, now=now))["month_over_month"]
+    assert (started["visit"]["previous"], started["effective_deposit"]["previous"], started["previous_entered_later"]) == (0, 0, 10)
+    assert started["visit_to_deposit_rate"] == {"current": 100.0, "previous": None, "delta": None}
 
 
 async def test_invalid_reference_month_is_422(admin_client):
@@ -467,7 +767,7 @@ async def test_stats_empty_campus(admin_client, db_session):
         ("high_potential_count", "overdue_followup_count", "cold_count", "high_potential_backlog_count"), 0
     )
     assert result["deposit_timing"] == {
-        "status": "insufficient", "visits": 0, "deposited": 0, "missing_time": 0, "min_events": 10,
+        "status": "insufficient", "visits": 0, "deposited": 0, "missing_time": 0, "backfilled": 0, "min_events": 10,
         "checkpoints": [], "half_by_day": None,
     }
     assert result["deposit_pace"] == {
@@ -570,7 +870,9 @@ async def test_compare_rows_and_seats(db_session):
     # 剩餘：小班 10－1－0＝9，中班 0－0－1＝－1，大班沒計畫不算 → 8；計畫合計 10＋0＝10。
     assert rows[0] == {
         "campus_key": "yihua", "visit": 4, "deposit": 3, "enrolled": 1, "transfer_term": 0,
-        "effective_deposit": 3, "pending_deposit": 2,
+        "effective_deposit": 3, "effective_enrolled": 1, "pending_deposit": 2,
+        # 都還沒參觀滿 60 天：沒有可以比的。
+        "matured": {"days": 60, "deposit_rate": NO_RATE, "enrolled_rate": NO_RATE},
         "visit_to_deposit_rate": rate(75.0, 3, 4),
         # 三校合計 3/5 → prior 4/7，義華 3/4 的範圍往合計收縮。
         "visit_to_deposit_range": {"low": 45.5, "high": 78.2},
@@ -604,12 +906,13 @@ async def test_compare_without_targets(db_session):
     """Review Focus 5：沒設計畫名額＝未設定（None），不是 0；沒資料的比率是 None。"""
     await seed_compare(db_session)
 
-    rows = (await stats.compare(db_session, ["minghua", "renwu"], school_year=115, semester=1))["rows"]
+    rows = (await stats.compare(db_session, ["minghua", "renwu"], school_year=115, semester=1, now=NOW))["rows"]
 
     # 明華：1 筆未預繳 → 0/1＝0.0；預繳 0 → 後兩個比率分母 0＝None。
     assert rows[0] == {
         "campus_key": "minghua", "visit": 1, "deposit": 0, "enrolled": 0, "transfer_term": 0,
-        "effective_deposit": 0, "pending_deposit": 0,
+        "effective_deposit": 0, "effective_enrolled": 0, "pending_deposit": 0,
+        "matured": {"days": 60, "deposit_rate": NO_RATE, "enrolled_rate": NO_RATE},
         "visit_to_deposit_rate": rate(0.0, 0, 1),
         # 明華 0/1、仁武 0/0 合計 0/1 → prior 1/3；範圍不是 0–0%（Review Focus 3）。
         "visit_to_deposit_range": {"low": 13.9, "high": 48.5},
@@ -664,8 +967,16 @@ async def test_compare_endpoint_scope(admin_client, minghua_client, reception_yi
     assert (whole_body["rows"][0]["visit"], whole_body["rows"][0]["remaining_seats"]) == (5, 8)
     second = (await admin_client.get(f"{API}/admin/admissions/compare?school_year=115&semester=2")).json()
     assert (second["semester"], second["seat_semester"]) == (2, 2)
-    # 學年仍必填。
-    assert (await admin_client.get(f"{API}/admin/admissions/compare?semester=1")).status_code == 422
+    # 不帶學年＝所有入學學年（2026-12-23），沒填入學學年的也算；沒有哪一年的名額可比，兩欄是 null。
+    add_visit(db_session, target_school_year=116)
+    add_visit(db_session, target_school_year=None, target_semester=None)
+    await db_session.commit()
+    every = (await admin_client.get(f"{API}/admin/admissions/compare")).json()
+    assert (every["school_year"], every["semester"]) == (None, None)
+    assert every["rows"][0]["visit"] == whole_body["rows"][0]["visit"] + 2
+    assert (every["rows"][0]["target_seats"], every["rows"][0]["remaining_seats"], every["rows"][0]["grades_with_target"]) == (None, None, 0)
+    first_terms = (await admin_client.get(f"{API}/admin/admissions/compare?semester=1")).json()
+    assert first_terms["rows"][0]["visit"] <= every["rows"][0]["visit"]
 
 
 # ── 未預繳明細（C2b）：園務 GET /no-deposit-analysis（stats.py:938-1005）──
@@ -677,6 +988,7 @@ UNSPECIFIED = "未註明／待追蹤"
 RECORD_KEYS = {
     "id", "month", "seq_no", "child_name", "grade", "no_deposit_reason", "no_deposit_reason_detail",
     "source", "referrer", "parent_response", "created_at", "priority", "cold",
+    "visit_date", "target_school_year", "target_semester", "follow_up_at", "last_contacted_at", "state", "anonymized", "contact",
 }
 # seed_no_deposit 的 N1–N7 依「月份降序、序號數字升序」排好的順序。
 ALL_SEVEN = ["陳小魚", "林小安", "黃小雨", "王小樹", "李小美", "周小宇", "鄭小芸"]
@@ -772,6 +1084,8 @@ async def test_no_deposit_records_population_order_and_fields(db_session):
         "id": n1_id, "month": "115.09", "seq_no": "2", "child_name": "林小安", "grade": "小班",
         "no_deposit_reason": HIGH, "no_deposit_reason_detail": "想等明年再決定", "source": "Facebook",
         "referrer": "林老師", "parent_response": "下週再電訪", "created_at": days_ago(20), "priority": "high", "cold": False,
+        "visit_date": date(2026, 9, 3), "target_school_year": 115, "target_semester": 1, "follow_up_at": None, "last_contacted_at": None,
+        "state": "open", "anonymized": False, "contact": "never",
     }
     # 潛力：「未註明／待追蹤」與沒填原因（未分類）都是 None；冷名單＝參觀滿 90 天。
     assert [(row["priority"], row["cold"]) for row in result["records"]] == [
@@ -863,8 +1177,67 @@ async def test_no_deposit_records_empty_campus(db_session):
     assert result == {
         "total": 0, "page": 1, "page_size": 100,
         "summary": {"high_potential_count": 0, "overdue_followup_count": 0, "cold_count": 0},
+        "states": {"contact": 0, "due": 0, "never": 0, "open": 0, "dropped": 0, "passed": 0},
         "records": [],
     }
+
+
+async def test_no_deposit_records_states_and_urgency(db_session):
+    """現在是哪一種、該不該聯絡（2026-12-23）：states 受其他篩選影響、不受 state 影響；選了 state，最近才該聯絡的在最上面。
+    今天是台北 10-01；要讀 114 下學期（02-01 開始）、07-03 參觀的到今天剛好滿 90 天＝入學時間已過，07-04 的差一天。"""
+    await seed_no_deposit(db_session)
+    rows = {row.child_name: row for row in await db_session.scalars(
+        select(RecruitmentVisit).where(RecruitmentVisit.campus_key == "yihua")
+    )}
+    for name in ("周小宇", "李小美"):
+        rows[name].target_school_year, rows[name].target_semester = 114, 2
+    rows["王小樹"].follow_up_at = NOW - timedelta(days=2)         # 約好的時間到了
+    rows["黃小雨"].follow_up_at = NOW + timedelta(days=3)         # 排了、還沒到
+    add_contact(db_session, rows["林小安"], NOW - timedelta(days=5))  # 聯絡過、不用再追
+    rows["鄭小芸"].follow_up_at = NOW - timedelta(days=9)         # 去年參觀，但有人排了聯絡：還在追
+    await db_session.commit()
+
+    every_term = {"school_year": None, "semester": None}
+    everyone = await no_deposit(db_session, **every_term)
+    # 沒選 state：順序照舊（月份降序、序號升序；蘇小晨是下學期的）。
+    assert names(everyone) == ["陳小魚", "林小安", "蘇小晨", "黃小雨", "王小樹", "李小美", "周小宇", "鄭小芸"]
+    assert everyone["states"] == {"contact": 5, "due": 2, "never": 3, "open": 6, "dropped": 1, "passed": 1}
+    assert {row["child_name"]: (row["state"], row["contact"]) for row in everyone["records"]} == {
+        "陳小魚": ("open", "never"), "林小安": ("dropped", None), "蘇小晨": ("open", "never"), "黃小雨": ("open", "scheduled"),
+        "王小樹": ("open", "due"), "李小美": ("open", "never"), "周小宇": ("passed", None), "鄭小芸": ("open", "due"),
+    }
+
+    contact = await no_deposit(db_session, state="contact", **every_term)
+    # 約好 09-29 的、09-22 的，和 09-18、09-15、07-04 參觀還沒聯絡過的（參觀滿 3 天那天：09-21、09-18、07-07）放在一起排。
+    assert (names(contact), contact["total"]) == (["王小樹", "鄭小芸", "陳小魚", "蘇小晨", "李小美"], 5)
+    assert contact["states"] == everyone["states"]
+    assert contact["summary"] == everyone["summary"]
+    assert names(await no_deposit(db_session, state="open", **every_term)) == ["王小樹", "鄭小芸", "陳小魚", "蘇小晨", "李小美", "黃小雨"]
+    # 同一天該聯絡的，約好的在前：07-04 參觀的那位滿 3 天是 07-07，另一位約在 07-07。
+    rows["黃小雨"].follow_up_at = datetime(2026, 7, 7, 2, 0, tzinfo=timezone.utc)
+    await db_session.commit()
+    assert names(await no_deposit(db_session, state="contact", **every_term)) == ["王小樹", "鄭小芸", "陳小魚", "蘇小晨", "黃小雨", "李小美"]
+    # 同一天約好的照時間先後：鄭小芸和王小樹同一天、早兩個小時。
+    was, rows["鄭小芸"].follow_up_at = rows["鄭小芸"].follow_up_at, rows["王小樹"].follow_up_at - timedelta(hours=2)
+    await db_session.commit()
+    assert names(await no_deposit(db_session, state="contact", **every_term))[:2] == ["鄭小芸", "王小樹"]
+    rows["鄭小芸"].follow_up_at = was
+    rows["黃小雨"].follow_up_at = NOW + timedelta(days=3)
+    await db_session.commit()
+    assert names(await no_deposit(db_session, state="dropped", **every_term)) == ["林小安"]
+    assert names(await no_deposit(db_session, state="passed", **every_term)) == ["周小宇"]
+    # 潛力等篩選兩邊都套：高潛力裡該聯絡的。
+    high = await no_deposit(db_session, state="contact", priority="high", **every_term)
+    assert (names(high), high["states"]["contact"], high["states"]["dropped"]) == (["鄭小芸", "陳小魚", "蘇小晨"], 3, 1)
+    # 「未分類」（還沒填原因）也篩得到：原因分佈最多的常常是這一列。
+    unfilled = await no_deposit(db_session, reason="未分類", **every_term)
+    assert names(unfilled) == [row["child_name"] for row in everyone["records"] if row["no_deposit_reason"] is None] != []
+    # 已匿名化的沒有姓名電話、聯絡不了：不管哪天參觀，都不會叫人聯絡。
+    rows["陳小魚"].anonymized_at = NOW
+    await db_session.commit()
+    left = await no_deposit(db_session, **every_term)
+    assert left["states"] == {"contact": 4, "due": 2, "never": 2, "open": 5, "dropped": 1, "passed": 2}
+    assert {row["contact"] for row in left["records"] if row["state"] == "passed"} == {None}
 
 
 async def test_no_deposit_records_endpoint(admin_client, db_session):
@@ -886,7 +1259,10 @@ async def test_no_deposit_records_endpoint(admin_client, db_session):
     assert (filtered.json()["total"], [row["child_name"] for row in filtered.json()["records"]]) == (3, ["陳小魚", "林小安"])
 
     base = f"{API}/admin/admissions/no-deposit-records?campus_key=yihua"
-    for bad in ("priority=urgent", "overdue_days=0", "overdue_days=366", "page=0", "page_size=0", "page_size=501", "semester=3"):
+    urgent = await admin_client.get(f"{base}&school_year=115&semester=1&state=contact")
+    assert urgent.status_code == 200, urgent.text
+    assert {row["state"] for row in urgent.json()["records"]} <= {"open"}
+    for bad in ("priority=urgent", "state=waiting", "overdue_days=0", "overdue_days=366", "page=0", "page_size=0", "page_size=501", "semester=3"):
         assert (await admin_client.get(f"{base}&{bad}")).status_code == 422, bad
 
 

@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { notifyError } from '../composables/notify'
 import { api, ApiError } from '../api/client'
+import { apiErrorMessage } from '../api/errors'
 import {
   contentEditorPath,
   contentItemLabel,
@@ -17,6 +18,9 @@ import {
 } from '../api/labels'
 import type { PublishJobListOut, ReleaseOut, ReleasePageOut, ReleaseRestoreOut, UserNotificationOut } from '../api/types'
 import { usePermissions } from '../composables/usePermissions'
+import { canOpenPath } from '../router/nav'
+import { useAuthStore } from '../stores/auth'
+import { useOpenRequestsStore } from '../stores/openRequests'
 import PageHeader from '../components/PageHeader.vue'
 import StatusTag from '../components/StatusTag.vue'
 
@@ -27,6 +31,14 @@ const route = useRoute()
 const router = useRouter()
 const { can } = usePermissions()
 const canRestore = computed(() => can('content.release_restore'))
+const authStore = useAuthStore()
+const openRequests = useOpenRequestsStore()
+
+// 開不了的內容（由總部管理的，校區管理者進不去）點下去會被送回起始頁，只寫名稱、不做成連結。
+function editorLink(kind: string, campusKey: string | null): string | null {
+  const to = contentEditorPath(kind, campusKey)
+  return canOpenPath(to, authStore.user) ? to : null
+}
 
 type Tab = 'releases' | 'schedules'
 const tab = ref<Tab>(route.query.tab === 'schedules' ? 'schedules' : 'releases')
@@ -41,7 +53,8 @@ onBeforeUnmount(() => { alive = false })
 function apiDetail(err: unknown): { code?: string; message?: string; items?: { kind: string; campus_key: string | null; message: string }[] } {
   if (!(err instanceof ApiError)) return {}
   const detail = err.detail
-  if (typeof detail === 'string') return { message: detail }
+  // 字串 detail 走共用解析：閘道回的 HTML 錯誤頁不會原文跳給員工看（2026-12-24）。
+  if (typeof detail === 'string') return { message: apiErrorMessage(err, '') || undefined }
   return detail && typeof detail === 'object' ? (detail as ReturnType<typeof apiDetail>) : {}
 }
 
@@ -86,6 +99,7 @@ async function markNoticeRead(n: UserNotificationOut) {
   try {
     const updated = await api.post<UserNotificationOut>(`/admin/my-notifications/${n.id}/read`)
     n.read_at = updated.read_at ?? new Date().toISOString()
+    openRequests.noticesRead(1)
   } catch {
     if (alive) notifyError('標記失敗，請重試')
   } finally {
@@ -100,6 +114,7 @@ async function markAllNoticesRead() {
     await api.post('/admin/my-notifications/read-all')
     const now = new Date().toISOString()
     for (const n of notices.value) if (!n.read_at) n.read_at = now
+    openRequests.noticesRead('all')
   } catch {
     if (alive) notifyError('標記失敗，請重試')
   } finally {
@@ -200,7 +215,7 @@ async function restoreRelease(release: ReleaseOut) {
     preview.length
       ? `預計換回 ${preview.length} 項：${preview.slice(0, 8).join('、')}${preview.length > 8 ? ' 等' : ''}。`
       : '依目前的紀錄，官網內容和那次一樣，預計不會換掉任何內容。',
-    '那次之後才第一次上線的內容維持現狀；各頁的草稿、預約設定、時段與案件都不會變。',
+    '那次之後才第一次上線的內容維持現狀；各頁的草稿、預約設定、場次與案件都不會變。',
     '實際換回哪些以還原後的訊息為準；原本的紀錄都會保留，之後可以再還原回來。',
   ]
   try {
@@ -324,9 +339,12 @@ refreshAll()
           <span v-if="!n.read_at" class="notice__dot" role="img" aria-label="未讀" />
           <div class="notice__body">
             <strong>{{ userNotificationLabel(n.kind) }}</strong>
-            <router-link v-if="n.content_kind" :to="contentEditorPath(n.content_kind, n.campus_key)" class="notice__link" @click="openNotice(n)">
-              {{ contentItemLabel(n.content_kind, n.campus_key) }} →
-            </router-link>
+            <template v-if="n.content_kind">
+              <router-link v-if="editorLink(n.content_kind, n.campus_key)" :to="editorLink(n.content_kind, n.campus_key)!" class="notice__link" @click="openNotice(n)">
+                {{ contentItemLabel(n.content_kind, n.campus_key) }} →
+              </router-link>
+              <span v-else class="notice__link">{{ contentItemLabel(n.content_kind, n.campus_key) }}</span>
+            </template>
             <span v-if="noticeDetail(n)" class="notice__meta" :title="staffEmail(staffOf(n, 'actor')) || undefined">{{ noticeDetail(n) }}</span>
             <span v-if="noticeReason(n)" class="notice__reason">{{ noticeReason(n) }}</span>
           </div>
@@ -351,7 +369,7 @@ refreshAll()
         <el-button @click="loadReleases">重新載入</el-button>
       </el-alert>
       <el-skeleton v-else-if="releasesLoading && !releases.length" :rows="6" animated />
-      <el-empty v-else-if="!releases.length" description="還沒有任何發布紀錄" />
+      <el-empty v-else-if="!releases.length" :description="nextBefore ? '最近的發布都和你負責的校區無關，按下面載入更早的紀錄' : '還沒有任何發布紀錄'" />
       <ol v-else class="panel releases" aria-label="發布紀錄">
         <li v-for="release in releases" :key="release.id" class="release">
           <div class="release__head">
@@ -367,7 +385,8 @@ refreshAll()
           <p v-if="release.source === 'release_restore'" class="release__restored">{{ restoredFromLabel(release) }}</p>
           <ul v-if="release.changes.length" class="release__changes">
             <li v-for="change in release.changes" :key="change.content_item_id">
-              <router-link :to="contentEditorPath(change.kind, change.campus_key)">{{ contentItemLabel(change.kind, change.campus_key) }}</router-link>
+              <router-link v-if="editorLink(change.kind, change.campus_key)" :to="editorLink(change.kind, change.campus_key)!">{{ contentItemLabel(change.kind, change.campus_key) }}</router-link>
+              <span v-else>{{ contentItemLabel(change.kind, change.campus_key) }}</span>
               <span class="num release__version">{{ versionChange(change) }}</span>
             </li>
           </ul>
@@ -395,7 +414,8 @@ refreshAll()
           <ul v-else class="jobs__list">
             <li v-for="job in upcomingJobs" :key="job.id" class="job">
               <div class="job__main">
-                <router-link :to="contentEditorPath(job.kind, job.campus_key)"><strong>{{ contentItemLabel(job.kind, job.campus_key) }}</strong></router-link>
+                <router-link v-if="editorLink(job.kind, job.campus_key)" :to="editorLink(job.kind, job.campus_key)!"><strong>{{ contentItemLabel(job.kind, job.campus_key) }}</strong></router-link>
+                <strong v-else>{{ contentItemLabel(job.kind, job.campus_key) }}</strong>
                 <span class="job__meta"><span class="num">{{ formatDateTime(job.publish_at) }}</span> 發布排程時選定的內容<template v-if="job.created_by_email || job.created_by_display_name">・<span :title="staffEmail(staffOf(job, 'created_by')) || undefined">{{ staffLabel(staffOf(job, 'created_by')) }}</span> 排程</template></span>
               </div>
               <el-button v-if="job.can_cancel" size="small" :loading="cancellingId === job.id" :disabled="cancellingId !== null" @click="cancelJob(job)">取消排程</el-button>
@@ -408,7 +428,8 @@ refreshAll()
             <li v-for="job in finishedJobs" :key="job.id" class="job">
               <div class="job__main">
                 <span class="job__title">
-                  <router-link :to="contentEditorPath(job.kind, job.campus_key)"><strong>{{ contentItemLabel(job.kind, job.campus_key) }}</strong></router-link>
+                  <router-link v-if="editorLink(job.kind, job.campus_key)" :to="editorLink(job.kind, job.campus_key)!"><strong>{{ contentItemLabel(job.kind, job.campus_key) }}</strong></router-link>
+                  <strong v-else>{{ contentItemLabel(job.kind, job.campus_key) }}</strong>
                   <StatusTag :meta="publishJobStatus(job.status)" />
                 </span>
                 <span class="job__meta">排程 <span class="num">{{ formatDateTime(job.publish_at) }}</span><template v-if="job.created_by_email || job.created_by_display_name">・<span :title="staffEmail(staffOf(job, 'created_by')) || undefined">{{ staffLabel(staffOf(job, 'created_by')) }}</span></template></span>

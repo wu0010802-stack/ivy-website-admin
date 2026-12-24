@@ -25,11 +25,11 @@ import { lazyComponent } from '../../composables/lazyComponent'
 const RecordDialog = lazyComponent(() => import('./RecordDialog.vue'))
 
 // 漏斗看板（園務 FunnelBoard／FunnelColumn／FunnelSummaryBar）。以入學學年學期圈範圍：
-// 學年必填（API 需要），頁首選「不限學年」時用目前學年並說明（本檔調整第 18 條）；學期不選＝整學年。
+// 學年必填（API 需要），頁首選「所有入學學年」時用目前學年並說明（本檔調整第 18 條）；學期不選＝整學年。
 // 換欄一律先跳確認框（園務 needsDialog 等於所有合法轉換），所以不做樂觀移動：
 // 409 時重讀看板，卡片就停在伺服器的欄（Review Focus 3）。
 const props = defineProps<{ campusKey: string; schoolYear: number | null; semester: Semester | null }>()
-const emit = defineEmits<{ 'show-unscoped': [] }>()
+const emit = defineEmits<{ 'show-unscoped': []; 'view-term': [term: { schoolYear: number; semester: Semester | null }] }>()
 
 const { can } = usePermissions()
 const router = useRouter()
@@ -189,18 +189,23 @@ function onTransitioned() {
 // ---- 新增訪視、歷程 ----
 const addOpen = ref(false)
 const options = ref<AdmissionsOptions | null>(null)
+const optionRequests = useRequestSequence()
 async function openAdd() {
   addOpen.value = true
   // 來源、家長介紹、帶參觀老師的建議清單（園務 FunnelAddVisit 先 fetchOptions）；讀不到不影響新增。
   if (options.value) return
+  // 換校後，上一校晚到的回應不能寫回來（2026-12-24）：不然會列出別校的老師，而且之後不再重讀。
+  const request = optionRequests.begin()
   try {
     const result = await getOptions(props.campusKey)
+    if (!optionRequests.isCurrent(request)) return
     options.value = result && typeof result === 'object' && !Array.isArray(result) ? result : null
   } catch {
-    options.value = null
+    if (optionRequests.isCurrent(request)) options.value = null
   }
 }
 watch(() => props.campusKey, () => {
+  optionRequests.begin()
   options.value = null
 })
 
@@ -230,7 +235,7 @@ function openEvents(card: BoardCard) {
             </span>
           </p>
         </template>
-        <p v-if="schoolYear === null" class="hint funnel__note">看板一次看一個學年：頁首選了「不限學年」，這裡先顯示 {{ defaultYear }} 學年。</p>
+        <p v-if="schoolYear === null" class="hint funnel__note">看板一次看一個學年：頁首選了「所有入學學年」，這裡先顯示 {{ defaultYear }} 學年。</p>
       </div>
       <div class="funnel__actions">
         <el-input v-model="query" class="funnel__search" clearable placeholder="找幼生姓名" aria-label="找幼生姓名" :prefix-icon="Search" />
@@ -319,7 +324,15 @@ function openEvents(card: BoardCard) {
     </template>
 
     <TransitionDialog v-model="transitionOpen" :target="transitionTarget" @done="onTransitioned" @stale="onTransitioned" />
-    <RecordDialog v-model="addOpen" mode="add" :campus-key="campusKey" :options="options" @saved="load({ keep: true })" />
+    <RecordDialog
+      v-model="addOpen"
+      mode="add"
+      :campus-key="campusKey"
+      :options="options"
+      :scope="{ schoolYear: boardYear, semester }"
+      @saved="load({ keep: true })"
+      @view-term="emit('view-term', $event)"
+    />
     <EventsDrawer v-model="eventsOpen" :visit-id="eventsFor?.id ?? null" :child-name="eventsFor?.child_name ?? ''" @changed="load({ keep: true })" />
   </section>
 </template>

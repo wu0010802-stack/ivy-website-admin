@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, provide, ref, useId, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, provide, ref, useId, useTemplateRef, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { usePermissions } from '../composables/usePermissions'
 import { formatDateTime, staffLabel, staffOf } from '../api/labels'
@@ -36,6 +36,10 @@ const props = defineProps<{
   /** 長頁面的段落目錄（composables/editorSections.ts）；少於兩段不顯示 */
   sections?: EditorSection[]
 }>()
+
+// 頁首說明只留一句（lead），其餘放 lead-more、收進「說明」：同 PageHeader 的 more。
+const leadMoreOpen = ref(false)
+const leadMoreId = useId()
 
 const loading = computed(() => props.editor.loading.value)
 const loadError = computed(() => props.editor.loadError.value)
@@ -305,20 +309,50 @@ function retryLoad() {
 
 // 存檔被擋下的欄位清單：點一條就展開那一則、捲過去並聚焦。
 const bodyEl = useTemplateRef<HTMLElement>('body')
-async function jumpToError(error: ContentFieldError) {
+async function jumpToError(error: ContentFieldError): Promise<boolean> {
   const kind = props.editor.kind ?? props.editor.history?.kind
-  await revealContentPath(bodyEl.value, error.path, contentPathFieldLabel(kind, error.path))
+  return revealContentPath(bodyEl.value, error.path, contentPathFieldLabel(kind, error.path))
 }
+
+// 提示都在表單上方，長頁面捲到下面才按儲存時完全看不到（2026-12-22）：捲過去並聚焦。
+// 已經整塊看得到就不捲。
+async function revealNotice(selector: string) {
+  await nextTick()
+  const notice = editorRoot.value?.querySelector<HTMLElement>(selector)
+  if (!notice) return
+  const rect = notice.getBoundingClientRect()
+  const top = document.querySelector('header.top')?.getBoundingClientRect().bottom ?? 0
+  const bottom = editorActions.value?.getBoundingClientRect().top ?? window.innerHeight
+  if (rect.top < top || rect.bottom > bottom) {
+    const reduce = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    notice.scrollIntoView?.({ block: 'start', behavior: reduce ? 'auto' : 'smooth' })
+  }
+  notice.focus({ preventScroll: true })
+}
+
+// 每次存檔被擋都是新的一份清單：只有一個地方就直接跳到那一欄，好幾個（或畫面上找不到那一欄）停在清單。
+watch(fieldErrors, async (errors) => {
+  if (!errors.length) return
+  // 「儲存並排程」被擋時先關掉對話框（選好的時間留著），不然頁面在它後面捲、焦點也跑到遮罩後面。
+  scheduleOpen.value = false
+  // 等處理中的 inert 拿掉，欄位才聚焦得到。
+  await nextTick()
+  if (errors.length === 1 && errors[0]!.path.length && (await jumpToError(errors[0]!))) return
+  await revealNotice('.editor__errors')
+})
 
 // 版本衝突：看對方改了什麼（和自己開始編輯時的內容比），或載入最新內容。
 const otherChanges = ref<FieldChange[] | null>(null)
 const inspecting = ref(false)
 const inspectFailed = ref(false)
 watch(conflict, (value) => {
-  if (!value) {
-    otherChanges.value = null
-    inspectFailed.value = false
+  if (value) {
+    scheduleOpen.value = false
+    void revealNotice('.editor__conflict')
+    return
   }
+  otherChanges.value = null
+  inspectFailed.value = false
 })
 async function inspectConflict() {
   if (!props.editor.inspectConflict) return
@@ -364,7 +398,19 @@ defineExpose({ confirmLeave })
 
 <template>
   <div ref="editorRoot" class="editor" :class="{ 'editor--wide': width === 'wide', 'editor--with-nav': hasNav, 'editor--preview': showPreviewPane }" :style="previewPaneVars">
-    <div v-if="$slots.lead" class="page-lead"><slot name="lead" /></div>
+    <div v-if="$slots.lead" class="page-lead">
+      <slot name="lead" />
+      <template v-if="$slots['lead-more']">
+        <button
+          type="button"
+          class="editor__lead-toggle"
+          :aria-expanded="leadMoreOpen"
+          :aria-controls="leadMoreId"
+          @click="leadMoreOpen = !leadMoreOpen"
+        >{{ leadMoreOpen ? '收起說明' : '說明' }}</button>
+        <div v-show="leadMoreOpen" :id="leadMoreId" class="editor__lead-more"><slot name="lead-more" /></div>
+      </template>
+    </div>
 
     <div v-if="$slots.toolbar" class="toolbar"><slot name="toolbar" /></div>
 
@@ -426,7 +472,7 @@ defineExpose({ confirmLeave })
       <!-- 按下發布、送審之後到結果出來前，報讀「正在處理」，不要一片安靜。 -->
       <p class="visually-hidden" role="status">{{ busy ? '正在處理，請稍候…' : status.label }}</p>
       <EditorSchedules :editor="editor" :named="named" :can-manage="canPublishRole && !readOnly" />
-      <el-alert v-if="conflict" type="error" :closable="false" show-icon title="其他人已經更新這項內容" class="editor__alert editor__conflict">
+      <el-alert v-if="conflict" type="error" :closable="false" show-icon title="其他人已經更新這項內容" class="editor__alert editor__conflict" tabindex="-1">
         <p>你的修改還在畫面上、還沒存進去，儲存和發布先停用。可以先看對方改了什麼，再載入最新內容；載入後可以把你的修改套回。</p>
         <template v-if="otherChanges">
           <p v-if="!otherChanges.length">最新一版和你開始編輯時的內容一樣，可能是對方發布了同一份內容。</p>
@@ -460,7 +506,7 @@ defineExpose({ confirmLeave })
           <el-button size="small" @click="discardStash">不要了</el-button>
         </div>
       </el-alert>
-      <div v-if="fieldErrors.length" class="editor__errors" role="alert">
+      <div v-if="fieldErrors.length" class="editor__errors" role="alert" tabindex="-1">
         <p class="editor__errors-title">存檔沒有成功，有 {{ fieldErrors.length }} 個地方要修改{{ fieldErrors.some((e) => e.path.length) ? '（點一下就會跳到那一欄）' : '' }}：</p>
         <ul>
           <li v-for="(error, index) in fieldErrors" :key="index">
@@ -606,8 +652,52 @@ defineExpose({ confirmLeave })
   .editor__layout.has-preview > .editor__preview { grid-area: preview; }
 }
 
+/* 樣子和行為同 PageHeader 的 more。 */
+.editor__lead-toggle {
+  display: inline;
+  margin-left: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--admin-accent-strong);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.editor__lead-more {
+  margin-top: 6px;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+@media (pointer: coarse) {
+  .editor__lead-toggle {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    margin-block: -12px;
+  }
+  .editor__lead-toggle::after { position: absolute; inset: 0 -9px; content: ''; }
+}
+
 .editor__alert {
   margin-bottom: 16px;
+}
+
+/* 存檔被擋時程式會捲過來並聚焦：上方留給頁首的空間同 [data-section-anchor]；用滑鼠按儲存時不畫焦點框。 */
+.editor__conflict,
+.editor__errors {
+  scroll-margin-top: 80px;
+}
+
+.editor__conflict:focus:not(:focus-visible),
+.editor__errors:focus:not(:focus-visible) {
+  outline: none;
 }
 
 .editor__alert p {
@@ -811,5 +901,12 @@ defineExpose({ confirmLeave })
     white-space: nowrap;
     border: 0;
   }
+}
+
+/* 矮的筆電：狀態卡與動作列收窄，第一格往上移、動作列少蓋一點表單。--editor-actions-h 的算法同上，內距換成 8＋8。 */
+@media (min-width: 1280px) and (max-height: 760px) {
+  .editor { --editor-actions-h: calc(var(--control-h) + 33px); }
+  .editor__status { padding-block: 8px; }
+  .editor__actions { padding: 8px 0 max(8px, env(safe-area-inset-bottom)); }
 }
 </style>

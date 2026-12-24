@@ -49,17 +49,20 @@ test('素材庫上傳照片，在「關於常春藤」選用並發布到官網',
     await expect(page.getByRole('button', { name: '發布到官網' })).toBeDisabled()
   })
 
-  // 「發布到官網」在儲存、發布處理中也是停用的，上面那行可能在存檔還沒完成時就通過；
-  // 讀 API 要等到新版本寫進去（2026-10-06 查到這就是本 spec 間歇讀到 photo 為空的原因）。
+  // 「發布到官網」在儲存、發布處理中也是停用的，上面那行可能在存檔還沒完成時就通過；要讀 API 等到照片那一版真的發布出去。
+  // 只等草稿裡有照片不夠：「發布」是存好草稿之後才送的另一支請求，這時換頁會把它中斷，官網一直是原本的照片
+  // （2026-12-23 CI 的追蹤檔：換頁比送出發布早 14 毫秒）。
   await expect.poll(async () => {
-    const item = await api.get<{ latest_revision: { payload: { photo: { media_id: string } | null } } }>(
+    const item = await api.get<{ current_published_revision_id: string | null; latest_revision: { id: string; payload: { photo: { media_id: string } | null } } }>(
       '/admin/content-items/home_about',
     )
-    return item.latest_revision.payload.photo?.media_id
+    return item.current_published_revision_id === item.latest_revision.id ? item.latest_revision.payload.photo?.media_id : null
   }, { timeout: 15_000 }).toBe(asset?.id)
   await api.dispose()
 
   await test.step('官網首頁的關於區塊改用素材庫的照片', async () => {
+    // 官網 SSR 有 3 秒已發布內容快取（web/server/utils/published-site.ts）：首頁的 HTML 換了再打開。
+    await expect.poll(async () => (await (await page.request.get('/')).text()).includes(String(asset?.id)), { timeout: 15_000 }).toBe(true)
     await page.goto('/')
     const photo = page.locator(`img[src*="${asset?.id}"], img[srcset*="${asset?.id}"]`).first()
     await expect(photo).toBeAttached()

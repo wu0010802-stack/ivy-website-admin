@@ -37,8 +37,19 @@ describe('側欄搜尋：園方的說法', () => {
     ['補登', '參觀案件'],
     ['確認信', '參觀案件'],
     ['手機通知', '我的帳號'],
+    // 2026-12-22：列上與頁首的按鈕、狀態就這樣寫；改期申請早就沒有了，不再帶到站內通知。
+    ['改期', '參觀案件'],
+    ['沒來', '參觀案件'],
+    ['到了', '參觀案件'],
+    ['已取消', '參觀案件'],
   ])('搜「%s」第一筆是%s', (query, title) => {
     expect(topHit(query)).toBe(title)
+  })
+
+  it('「改期」「核准」不再列出站內通知（2026-12-22）', () => {
+    const titles = (query: string) => navSearchHits(ALL_ITEMS, normalizeSearch(query)).map(hit => hit.item.title)
+    expect(titles('改期')).toEqual(['參觀案件'])
+    expect(titles('核准')).not.toContain('站內通知')
   })
 
   it('兩個詞的查詢：關鍵字出現在搜尋字裡也算（「上傳照片」→ 素材庫、「新增消息」→ 消息頁）', () => {

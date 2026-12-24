@@ -8,12 +8,12 @@
     "width": 1100
   },
   "calendar-day": {
-    "height": 231,
-    "width": 1100
+    "height": 305,
+    "width": 392
   },
   "calendar-tools": {
-    "height": 232,
-    "width": 1100
+    "height": 300,
+    "width": 780
   },
   "custom": {
     "height": 244,
@@ -92,7 +92,7 @@
     "width": 720
   },
   "records-more": {
-    "height": 234,
+    "height": 265,
     "width": 1100
   },
   "release-restore": {
@@ -124,7 +124,7 @@
     "width": 1100
   },
   "title-break": {
-    "height": 220,
+    "height": 226,
     "width": 550
   },
   "users-more": {
@@ -148,7 +148,7 @@
     "width": 1100
   },
   "visit-filters": {
-    "height": 188,
+    "height": 164,
     "width": 1100
   },
   "visit-next": {
@@ -156,11 +156,11 @@
     "width": 1100
   },
   "visit-notes": {
-    "height": 302,
+    "height": 314,
     "width": 772
   },
   "visit-preview": {
-    "height": 594,
+    "height": 609,
     "width": 1100
   },
   "visit-slot-card": {

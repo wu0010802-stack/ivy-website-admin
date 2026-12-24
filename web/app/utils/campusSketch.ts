@@ -173,6 +173,24 @@ const readSize = (card: HTMLElement, size?: () => CardSize | null): CardSize => 
 const LINE_FILTER = 'grayscale(1) brightness(.8) contrast(2.4)'
 // 淡彩層稍微提一點彩度
 const COLOUR_FILTER = 'saturate(1.2)'
+/**
+ * Safari 的 canvas 沒有 ctx.filter（iPhone、iPad、Mac 到 26 都預設關閉），設了會被忽略：線稿的米白紙底沒被推成全白，
+ * multiply 後在卡片紙色上露出一塊硬邊方塊、線也比較淡（2026-12-24）。不支援時照 Filter Effects 規格的同一組係數自己算像素。
+ */
+const LINE_CURVE = Uint8ClampedArray.from({ length: 256 }, (_, v) => (v * 0.8 - 127.5) * 2.4 + 127.5)
+export function filterPixels(data: Uint8ClampedArray, filter: string) {
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i]!, g = data[i + 1]!, b = data[i + 2]!
+    const grey = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    if (filter === LINE_FILTER) data[i] = data[i + 1] = data[i + 2] = LINE_CURVE[Math.round(grey)]!
+    else {
+      // saturate(1.2)：離灰階的距離放大 1.2 倍（規格的灰階係數四捨五入成 .213／.715／.072，差不到 1 階）
+      data[i] = grey + (r - grey) * 1.2
+      data[i + 1] = grey + (g - grey) * 1.2
+      data[i + 2] = grey + (b - grey) * 1.2
+    }
+  }
+}
 interface CachedLayer { campus: string, filter: string, src: string, layer: Layer }
 /**
  * 線稿層（加深一次畫好，逐幀用 ctx.filter 太貴）與淡彩層依「濾鏡＋圖＋線稿框尺寸」快取（2026-11-05）：
@@ -190,8 +208,15 @@ let generation = 0
 /** 畫一層濾鏡圖層（同步）；sketchLayer 與閒置時間的預建共用，同一串指令畫出同一張 */
 function buildLayer(campus: string, filter: string, src: string, lw: number, lh: number, image: SketchImage, startedAt: number) {
   const built = layer(lw, lh)
-  built.ctx.filter = filter
+  const native = 'filter' in built.ctx
+  if (native) built.ctx.filter = filter
   built.ctx.drawImage(image, 0, 0, lw, lh)
+  if (!native) {
+    const ctx = built.ctx as CanvasRenderingContext2D
+    const pixels = ctx.getImageData(0, 0, built.el.width, built.el.height)
+    filterPixels(pixels.data, filter)
+    ctx.putImageData(pixels, 0, 0)
+  }
   if (kept(campus) && startedAt === generation) {
     // 同一張圖舊尺寸的那層用不到了
     for (const [other, entry] of layers) if (entry.src === src && entry.filter === filter) layers.delete(other)

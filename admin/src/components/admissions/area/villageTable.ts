@@ -185,7 +185,7 @@ function buildRow(context: BuildContext, source: RowSource): VillageTableRow {
     visit,
     rate,
     expected,
-    expected_text: expectedText(expected),
+    expected_text: expectedText(expected, verdict?.signal),
     signal: verdict ? verdict.signal : null,
     shortfall: verdict ? verdict.shortfall : null,
     signal_text: verdict ? signalText(verdict) : NO_VALUE,
@@ -238,7 +238,7 @@ function byNumber(rows: readonly VillageTableRow[], pick: (row: VillageTableRow)
   })
 }
 
-/** 參觀偏少：有 shortfall 的依少最多排前面；其次是有判讀但沒有 shortfall 的（孩子少）；最後是沒有判讀的（合併組、沒有招生機會列）。 */
+/** 參觀偏少：有 shortfall 的依少最多排前面；其次是有判讀但沒有 shortfall 的（應來的人太少）；最後是沒有判讀的（合併組、沒有招生機會列）。 */
 function shortfallTier(row: VillageTableRow): number {
   return row.shortfall !== null ? 0 : row.signal !== null ? 1 : 2
 }
@@ -400,7 +400,9 @@ function opportunityHow(data: AreaOpportunity | null): string {
   if (!data?.population.version || opportunityUnavailable(data) || data.baseline?.judged !== true) return ''
   return (
     '參觀率＝參觀人數 ÷ 2–5 歲孩子數；照附近應有＝孩子數 × 本校附近的參觀率。' +
-    '「少了約 N 位」只標和附近比明顯偏少的里，約有一成機率是誤報。' +
+    // 招生統計預設看所有學年（2026-12-23）：分子是好幾年加起來的，分母是現在的孩子，不說會被當成一年的比率。
+    (data.filters.school_year === null ? '現在看的是所有入學學年，參觀人數是各學年加起來的，參觀率會比只看一年高；要看一年的，在上面選入學學年。' : '') +
+    '「少了約 N 位」只標和附近比明顯偏少的里，約有一成機率是誤報；「應來的人太少」是照附近應有不到 1 位，沒有人來也不算少。' +
     `${data.population.source_note}，${populationVersionLabel(data.population.version)}。`
   )
 }

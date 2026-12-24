@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
+import { rocDate } from '../../admissions/academic'
 import { apiErrorCode, apiErrorMessage, apiFieldError, isVersionConflict } from '../../api/errors'
 import { expectedStartStaffOptions } from '../../api/labels'
 import type { AdminDetailsUpdate, AdminDetailsUpdateOut, VisitRequestFullOut } from '../../api/types'
 import { detailsNotices, emailError, normalizePhoneInput, phoneError, updateVisitDetails } from '../../api/visitDetails'
 import { notifyWarning } from '../../composables/notify'
+import { useUnsavedChanges } from '../../composables/useUnsavedChanges'
+import { BIRTHDAY_PLACEHOLDER, birthdayDisabled, birthdayStart } from '../../utils/birthday'
 import { taipeiDay } from '../../utils/visitSchedule'
+import DateInput from '../DateInput.vue'
 
 // 預約明細的「修改」（2026-10-12 規格 3.3）：園方人員代家長改稱呼、手機、Email、孩子姓名與生日；
 // 2026-10-15 起也能改預計入學時間（選項是後台範圍，清空送 null）。
@@ -77,6 +81,9 @@ const changes = computed(() => {
   return out
 })
 
+// 改到一半按返回鍵、登入逾時：先問或留在原頁（同 ManualVisitDialog，2026-12-24）。
+useUnsavedChanges(computed(() => open.value && Object.keys(changes.value).length > 0), computed(() => open.value && submitting.value))
+
 // 只檢查有改的欄位：沒動的欄位送不出去，舊資料格式不合新規則也不該擋住別的修改。
 const errors = computed<Record<FieldName, string>>(() => {
   const t = trimmed.value
@@ -95,10 +102,6 @@ const valid = computed(() => FIELDS.every((field) => !errors.value[field]))
 
 // 選項依台北今天算；現值不在範圍內（很久以前選的）也列出來，打開表單不會把它弄丟。
 const startOptions = computed(() => expectedStartStaffOptions(taipeiDay(Date.now()), base.value.expected_start))
-
-function disableFuture(date: Date): boolean {
-  return date.getTime() > Date.now()
-}
 
 function announce(result: AdminDetailsUpdateOut) {
   const { success, warnings } = detailsNotices(result, props.emailEnabled)
@@ -178,7 +181,8 @@ async function submit() {
           <el-input v-model="form.child_name" maxlength="64" />
         </el-form-item>
         <el-form-item label="孩子生日" :error="fieldError('child_birthdate')">
-          <el-date-picker v-model="form.child_birthdate" type="date" value-format="YYYY-MM-DD" :disabled-date="disableFuture" style="width: 100%" />
+          <DateInput v-model="form.child_birthdate" :placeholder="BIRTHDAY_PLACEHOLDER" :disabled-date="birthdayDisabled" :default-value="birthdayStart()" />
+          <span v-if="form.child_birthdate" class="field-help num">民國：{{ rocDate(form.child_birthdate) }}</span>
         </el-form-item>
       </div>
       <el-form-item label="Email" :error="fieldError('email')">

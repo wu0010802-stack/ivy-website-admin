@@ -175,11 +175,11 @@ export const populationVersionLabel = doorplateVersionLabel
 /** 人數加千分位：「12,883」。 */
 export const formatCount = (value: number): string => value.toLocaleString('zh-TW')
 
-/** 照附近應有：「約 6 位」；四捨五入後是 0 寫「不到 1 位」；沒有附近平均（null）寫「—」。 */
-export function expectedText(expected: number | null | undefined): string {
+/** 照附近應有：「約 6 位」；沒有附近平均（null）寫「—」。不到 1 位的不四捨五入成「約 1 位」：旁邊的判讀正是因為不到 1 位
+ *  才寫「應來的人太少」（後端用沒捨入的數字判斷，0.96 傳過來是 1.0，所以也看 signal）。 */
+export function expectedText(expected: number | null | undefined, signal?: OpportunitySignal | null): string {
   if (expected === null || expected === undefined) return NO_VALUE
-  const rounded = Math.round(expected)
-  return rounded < 1 ? '不到 1 位' : `約 ${formatCount(rounded)} 位`
+  return expected < 1 || signal === 'few_children' ? '不到 1 位' : `約 ${formatCount(Math.round(expected))} 位`
 }
 
 /** 判讀（表格、地圖彈出框共用）。明顯偏少寫少了幾位（至少 1 位：偏少一定少了東西，不寫「少了約 0 位」）。 */
@@ -192,13 +192,14 @@ export function signalText(row: Pick<AreaOpportunityRow, 'signal' | 'shortfall'>
     case 'typical':
       return '差不多'
     case 'few_children':
-      return '孩子少，看不出來'
+      // 不寫「孩子少」：條件是照附近的參觀率換算不到 1 位，孩子不少、但附近本來就很少人來的里也是（2026-12-23 使用者裁定）。
+      return '應來的人太少，看不出來'
     default:
       return '還不判斷'
   }
 }
 
-/** 地圖上招生機會的色階：明顯偏少、比附近多、差不多各一色；孩子少與不判斷不上色（none）。 */
+/** 地圖上招生機會的色階：明顯偏少、比附近多、差不多各一色；應來的人太少與不判斷不上色（none）。 */
 export function signalTone(signal: OpportunitySignal): 'chance' | 'strong' | 'typical' | 'none' {
   if (signal === 'below') return 'chance'
   if (signal === 'above') return 'strong'

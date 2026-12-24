@@ -1,4 +1,5 @@
 import type { SiteContent } from '../types/site-content'
+import { campusShortNames, countWord } from './campus-count'
 
 const OLD_DESCRIPTION = '走進常春藤，認識五校的環境與孩子的校園生活。官網設計互動提案。'
 
@@ -244,13 +245,20 @@ export function withTaFacts(site: SiteContent): SiteContent {
   }
 }
 
+/** 內建的搜尋描述：校名與校數跟著目前公開的校區（2026-12-24）。 */
+function siteDescription(site: SiteContent): string {
+  const names = campusShortNames(site.campuses)
+  const list = names.length > 1 ? `${names.slice(0, -1).join('、')}與${names.at(-1)}${countWord(names.length)}校` : `${names.join('')}校`
+  return `認識高雄常春藤幼兒園${list}，查看校園環境、所在地、聯絡方式與參觀資訊。`
+}
+
 /** 僅替換已知原型原文，不蓋掉園方後來發布的自訂說明；順便拿掉官網已不顯示的舊欄位。 */
 export function publicCopy(source: SiteContent): SiteContent {
   const site = withTaFacts(withoutRepeatedCopy(withSourceNotes(withoutRetiredFields(source))))
   return {
     ...site,
     siteMeta: { ...site.siteMeta, description: site.siteMeta.description === OLD_DESCRIPTION
-      ? '認識高雄常春藤幼兒園義華、明華、崇德、國際與仁武五校，查看校園環境、所在地、聯絡方式與參觀資訊。'
+      ? siteDescription(site)
       : site.siteMeta.description },
     // 原型說明在正式站不顯示；頁尾底列遇空字串會整段隱藏，CMS 另填的備註照常顯示。
     footer: { ...site.footer, bottomNote: site.footer.bottomNote === '官網設計提案 · 預約為操作示範，不會送出資料'

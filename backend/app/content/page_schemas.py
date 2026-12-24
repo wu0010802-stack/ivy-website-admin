@@ -349,9 +349,10 @@ _ABOUT_TEXTS = {
     "whole_text": (100, "全人教育的說明", False),
     "whole_fine": (100, "全人教育的補充", False),
     "whole_fine_source": (30, "全人教育的出處", True),
-    # 也是首屏目次的最後一格，和章名一樣短。
-    "outro_title": (6, "五所校園的標題", False),
-    "outro_text": (80, "五所校園的說明", False),
+    # 2026-10-30 官網拿掉「結尾：五所校園」，後台 2026-12-24 起不列、改成可留空；欄位留著讓舊值照原樣存回、
+    # 舊版本仍可還原。官網的內容檢查要求是字串，所以預設空字串、照樣輸出。
+    "outro_title": (6, "五所校園的標題", True),
+    "outro_text": (80, "五所校園的說明", True),
 }
 
 
@@ -379,8 +380,8 @@ class AboutPagePayload(_ContentPayload):
     hope_quotes: list[AboutHopeQuote]
     hope_photo: MediaSlotPayload | None = None
     hope_photo_alt: str = Field(default="", max_length=MEDIA_ALT_MAX_LENGTH)
-    outro_title: str
-    outro_text: str
+    outro_title: str = ""
+    outro_text: str = ""
 
     @field_validator(*_ABOUT_TITLES)
     @classmethod

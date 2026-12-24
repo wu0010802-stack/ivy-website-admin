@@ -1,4 +1,4 @@
-import { ElMessageBox } from 'element-plus'
+import { ElMessageBox, type ElMessageBoxOptions } from 'element-plus'
 import { api, ApiError } from '../api/client'
 import { apiErrorCode, apiErrorMessage } from '../api/errors'
 import { formatShortSlotWhen, formatSlotWhen, formatTime, slotStarted } from '../api/labels'
@@ -36,20 +36,34 @@ export function earlyArrivalNote(
   return `原本約 ${formatSlotWhen(slot)}。標記已到場後，那一場的名額會釋出給其他家長，參觀日期記為今天。${admissions}`
 }
 
-// 列表一列一列很密，兩種都先確認一次，寫出家長與場次，免得點到隔壁那列。
-// 招生入學開著時，標記已到場會在同一個交易裡建立招生訪視（同明細的說法）。
-export async function confirmAttendance(kind: AttendanceKind, row: AttendanceRow, withAdmissions: boolean, opensForm = false): Promise<boolean> {
-  const who = `${row.parent_name}（${formatShortSlotWhen(row.slot)}）`
-  const [title, message, confirmButtonText, type] =
-    kind === 'complete'
-      ? ['標記已到場？', `${who}標記為已到場。${withAdmissions ? arrivalAdmissionsNote(opensForm) : ''}`, '標記已到場', 'info' as const]
-      : ['標記為未到場？', `${who}標記為未到場後，這筆案件會結案。這一場的名額仍算已使用，不會再開放給別人。`, '標記未到場', 'warning' as const]
+// 到了、沒來都不能改回（後端兩個都是終點狀態），確認框要寫出來（2026-12-22）。案件明細同一組字。
+export const ARRIVAL_FINAL = '標記後不能改回。'
+export const NO_SHOW_FINAL = '這筆案件會結案，不能改回。這一場的名額仍算已使用，不會再開放給別人。'
+
+// 確認框共用：點遮罩不關。習慣連點兩下的人，第二下會落在剛蓋上來的遮罩上，框一閃就不見、什麼都沒標到。
+export const ARRIVAL_BOX = { confirmButtonText: '標記已到場', cancelButtonText: '先不要', type: 'info', closeOnClickModal: false } as const
+// 沒來會結案，確認鈕用危險色，焦點不先放在上面。
+export const NO_SHOW_BOX = {
+  confirmButtonText: '標記未到場', cancelButtonText: '先不要', type: 'warning', closeOnClickModal: false,
+  confirmButtonClass: 'el-button--danger', autofocus: false,
+} as const
+
+async function confirmed(message: string, title: string, options: ElMessageBoxOptions): Promise<boolean> {
   try {
-    await ElMessageBox.confirm(message, title, { confirmButtonText, cancelButtonText: '先不要', type })
+    await ElMessageBox.confirm(message, title, options)
     return true
   } catch {
     return false
   }
+}
+
+// 列表一列一列很密，兩種都先確認一次，寫出家長與場次，免得點到隔壁那列。
+// 招生入學開著時，標記已到場會在同一個交易裡建立招生訪視（同明細的說法）。
+export function confirmAttendance(kind: AttendanceKind, row: AttendanceRow, withAdmissions: boolean, opensForm = false): Promise<boolean> {
+  const who = `${row.parent_name}（${formatShortSlotWhen(row.slot)}）`
+  return kind === 'complete'
+    ? confirmed(`${who}標記為已到場。${withAdmissions ? arrivalAdmissionsNote(opensForm) : ''}${ARRIVAL_FINAL}`, '標記已到場？', ARRIVAL_BOX)
+    : confirmed(`${who}標記為未到場後，${NO_SHOW_FINAL}`, '標記為未到場？', NO_SHOW_BOX)
 }
 
 export function submitAttendance(id: string, kind: AttendanceKind): Promise<unknown> {
@@ -63,33 +77,23 @@ export function attendanceChanged(err: unknown): boolean {
 
 // ── 批次標記已到場／沒來（2026-10-04 參觀後追蹤規格 7.5；2026-10-05 從招生入學「官網預約」分頁搬到案件列表；2026-10-12 加批次沒來）──
 // 一天的場次結束後，把來了的家長一次勾起來標記已到場，沒來的也可以勾起來一次標記沒來。
-export async function confirmBatchArrival(count: number, withAdmissions: boolean): Promise<boolean> {
-  const message = withAdmissions
-    ? `會同時建立 ${count} 筆招生訪視，之後在招生入學頁追蹤。沒來的家長請另外勾選，標記沒來。`
-    : '沒來的家長請另外勾選，標記沒來。'
-  try {
-    await ElMessageBox.confirm(message, `${count} 位標記已到場？`, { confirmButtonText: '標記已到場', cancelButtonText: '先不要', type: 'info' })
-    return true
-  } catch {
-    return false
-  }
+// 確認框列出姓名，勾錯一位當場看得出來（2026-12-22）；太多位只列前五位，框才不會比畫面高。
+const NAMES_SHOWN = 5
+function listNames(names: readonly string[]): string {
+  return names.length > NAMES_SHOWN ? `${names.slice(0, NAMES_SHOWN).join('、')}等 ${names.length} 位` : names.join('、')
 }
 
-// 標記沒來不能復原（會結案、停用家長的修改連結），確認鈕用危險色、焦點不放在確認鈕；
-// 名額不會釋出，和單筆「沒來」（confirmAttendance）同一條規則。
-export async function confirmBatchNoShow(count: number): Promise<boolean> {
-  try {
-    await ElMessageBox.confirm(`把 ${count} 筆標成沒來？會結案、停用家長的修改連結，名額不會釋出。`, '批次標記沒來', {
-      confirmButtonText: '標記沒來',
-      cancelButtonText: '先不要',
-      type: 'warning',
-      confirmButtonClass: 'el-button--danger',
-      autofocus: false,
-    })
-    return true
-  } catch {
-    return false
-  }
+export function confirmBatchArrival(names: readonly string[], withAdmissions: boolean): Promise<boolean> {
+  const admissions = withAdmissions ? `會同時建立 ${names.length} 筆招生訪視，之後在招生入學頁追蹤。` : ''
+  return confirmed(`${listNames(names)}。${admissions}${ARRIVAL_FINAL}沒來的家長請另外勾選。`, `${names.length} 位標記已到場？`, ARRIVAL_BOX)
+}
+
+// 名額不會釋出，和單筆「沒來」（confirmAttendance）同一條規則。標題與確定鈕用批次列上那顆鈕的字「標記沒來」。
+export function confirmBatchNoShow(names: readonly string[]): Promise<boolean> {
+  return confirmed(
+    `${listNames(names)}。會結案、停用家長的修改連結，不能改回；名額不會釋出。`, `${names.length} 位標記沒來？`,
+    { ...NO_SHOW_BOX, confirmButtonText: '標記沒來' },
+  )
 }
 
 export interface BatchFailure { id: string; name: string; reason: string }

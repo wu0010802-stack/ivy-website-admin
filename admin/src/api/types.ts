@@ -709,6 +709,16 @@ export type AdmissionsRate = components['schemas']['AdmissionsRate']
 export type NoDepositRecords = components['schemas']['NoDepositRecordsOut']
 export type NoDepositRecord = components['schemas']['NoDepositRecordOut']
 
+// 招生進度（2026-12-23，招生統計第一頁）：近 30 天、各月、各入學學期、該聯絡的、沒填的資料；Campuses 是各校一列。
+export type AdmissionsProgress = components['schemas']['AdmissionsProgressOut']
+export type AdmissionsProgressCampuses = components['schemas']['AdmissionsProgressCampusesOut']
+export type ProgressCampusRow = components['schemas']['ProgressCampusRow']
+export type ProgressTerm = components['schemas']['ProgressTerm']
+export type ProgressMonth = components['schemas']['ProgressMonth']
+export type ProgressChange = components['schemas']['ProgressChange']
+// 各月各年級的參觀、預繳、註冊（2026-12-23），班別分析的統計表用。
+export type AdmissionsMonthGradeRow = components['schemas']['AdmissionsMonthGradeRow']
+
 // 國定假日匯入、停班停課（2026-10-14）
 export type HolidayCalendarOut = components['schemas']['HolidayCalendarOut']
 export type HolidayApplyOut = components['schemas']['HolidayApplyOut']

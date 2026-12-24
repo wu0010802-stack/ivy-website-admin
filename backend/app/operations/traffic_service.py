@@ -62,8 +62,11 @@ def _rating(metric: str, p75: float) -> str:
     return "good" if p75 <= good else "needs_improvement" if p75 <= poor else "poor"
 
 
-async def get_traffic_summary(db: AsyncSession, days: int, stats_start: date | None = None) -> dict:
-    """stats_start：成效統計的起算日（設定 analytics_stats_start），期間碰到它就從它開始（stats_window.py）。"""
+async def get_traffic_summary(
+    db: AsyncSession, days: int, stats_start: date | None = None, *, device: str | None = None,
+) -> dict:
+    """stats_start：成效統計的起算日（設定 analytics_stats_start），期間碰到它就從它開始（stats_window.py）。
+    device：瀏覽次數只看手機或電腦（None＝全部，2026-12-23）；速度本來就每個裝置各一組，不跟著篩。"""
     today = today_local()
     since = stats_since(today, days, stats_start)
     span = (today - since).days + 1
@@ -71,17 +74,17 @@ async def get_traffic_summary(db: AsyncSession, days: int, stats_start: date | N
     rows = (await db.execute(
         select(PageViewDaily.day, PageViewDaily.page, PageViewDaily.campus_key, PageViewDaily.device,
                func.sum(PageViewDaily.views))
-        .where(PageViewDaily.day >= since)
+        .where(PageViewDaily.day >= since, *([PageViewDaily.device == device] if device else []))
         .group_by(PageViewDaily.day, PageViewDaily.page, PageViewDaily.campus_key, PageViewDaily.device)
     )).all()
     by_day = {since + timedelta(days=i): 0 for i in range(span)}
     by_page: dict[tuple[str, str], int] = {}
     by_device: dict[str, int] = {}
-    for day, page, campus_key, device, views in rows:
+    for day, page, campus_key, used_device, views in rows:
         views = int(views)
         by_day[day] = by_day.get(day, 0) + views
         by_page[(page, campus_key)] = by_page.get((page, campus_key), 0) + views
-        by_device[device] = by_device.get(device, 0) + views
+        by_device[used_device] = by_device.get(used_device, 0) + views
 
     p75 = func.percentile_cont(0.75).within_group(WebVitalSample.value)
     vital_rows = (await db.execute(
@@ -94,6 +97,7 @@ async def get_traffic_summary(db: AsyncSession, days: int, stats_start: date | N
         "days": days,
         "since": since.isoformat(),
         "until": today.isoformat(),
+        "device": device,
         "total_views": sum(by_day.values()),
         "daily": [{"day": d.isoformat(), "views": v} for d, v in sorted(by_day.items())],
         "pages": sorted(

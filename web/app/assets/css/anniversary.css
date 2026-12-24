@@ -91,7 +91,9 @@
 .anni-card-still, .anni-card-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .anni-card-still { object-fit: contain; opacity: .9; }
 .anni.is-live .anni-card-still { opacity: 0; transition: opacity .4s; }
-.anni.is-live .anni-card.is-fallback .anni-card-still { opacity: .95; }
+.anni.is-live .anni-card[data-fallback] .anni-card-still { opacity: .95; }
+/* 換成靜態圖時，畫到一半的那張不要疊在上面（畫布仍要量得到尺寸，所以不用 display） */
+.anni-card[data-fallback] .anni-card-canvas, .anni-finale.is-fallback .anni-crest-canvas { visibility: hidden; }
 .anni-card-back { position: absolute; inset: 6% 0 0; transform: rotateY(180deg); padding: 10px; background: var(--white); box-shadow: 0 16px 30px -18px rgb(var(--ink) / .5); }
 .anni-card-back img { width: 100%; height: 100%; object-fit: cover; }
 .anni-card-shadow { position: absolute; left: 6%; right: 6%; bottom: -8px; height: 18px; border-radius: 50%; background: rgb(var(--ink) / .22); filter: blur(10px); transform-origin: 50% 0;
@@ -200,9 +202,13 @@ html[data-ivy-motion] .anni-finale-stage { min-height: max(100svh, 560px); }
 .anni-crayon-body { position: absolute; left: 9px; right: 9px; top: 22px; bottom: 0; border-radius: 3px; background: var(--crayon);
   box-shadow: inset 0 -16px 0 rgb(var(--shadow-rgb) / .12), inset 0 10px 0 rgb(var(--on-dark) / .16); }
 .anni-crayon-tip { position: absolute; left: 13px; right: 13px; top: 4px; height: 22px; background: var(--crayon); clip-path: polygon(50% 0, 100% 100%, 0 100%); filter: brightness(.92); }
-.anni-crayon[aria-checked="true"] { transform: translateY(-10px); }
-.anni-crayon[aria-checked="true"]::after { content: ""; position: absolute; left: 50%; bottom: -14px; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: var(--green); }
-.anni-crayon:focus-visible { outline: 3px solid var(--leaf); outline-offset: 4px; border-radius: 6px; }
+.anni-crayon.is-picked { transform: translateY(-10px); }
+.anni-crayon.is-picked::after { content: ""; position: absolute; left: 50%; bottom: -14px; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: var(--green); }
+/* 原生單選（2026-12-24）：看不見，但蓋滿整支蠟筆接點擊，焦點框也畫在它身上 */
+.anni-crayon input { appearance: none; -webkit-appearance: none; position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; border-radius: 6px; background: none; cursor: pointer; }
+.anni-crayon input:focus-visible { outline: 3px solid var(--leaf); outline-offset: 4px; }
+.anni-crayon:has(input:disabled) { opacity: .5; }
+.anni-crayon input:disabled { cursor: not-allowed; }
 .anni-draw-tools { display: flex; flex-wrap: wrap; gap: 10px; }
 .anni-draw-tools .button { min-height: 46px; padding: 10px 18px; gap: 6px; }
 .anni-draw-tools .button[aria-pressed="true"] { background: var(--mint); border-color: var(--mint); }
@@ -228,6 +234,12 @@ html[data-ivy-motion] .anni-finale-stage { min-height: max(100svh, 560px); }
 .anni-visit { padding-block: clamp(64px, 7vw, 112px); }
 .anni-visit-inner { display: grid; justify-items: start; gap: 16px; }
 .anni-visit-inner p { font-size: var(--fs-lg); text-wrap: balance; }
+
+/* 1101–1400 寬左右只有 48px 頁邊距，24px 的建校年份左緣超出視窗 2–8px、第一個數字被切掉（2026-12-24）。
+   只收年份和蠟筆線之間的空隙；不能再少，線擺到最左時刻度會碰到字。 */
+@media (min-width: 1101px) and (max-width: 1400px) {
+  .anni-years > li.is-campus > .anni-year { padding-right: 9px; }
+}
 
 /* ── 窄螢幕 ─────────────────────────────────────────── */
 @media (max-width: 1100px) {

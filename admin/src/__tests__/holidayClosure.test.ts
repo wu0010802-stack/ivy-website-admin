@@ -51,6 +51,17 @@ function mountDialog(component: Component, props: Record<string, unknown>) {
 const bodyText = () => document.body.textContent ?? ''
 const bodyButton = (test: string) => document.body.querySelector<HTMLButtonElement>(`[data-test="${test}"]`)!
 
+// 五校、二十幾天的清單比筆電畫面高：內容自己捲、送出鈕留在下緣（style.css 的 .dialog-fit）。
+it.each([
+  ['停班停課', ClosureDialog, '.closure-dialog'],
+  ['匯入國定假日', HolidayImportDialog, '.holiday-dialog'],
+])('%s：對話框不超過畫面，按鈕不用捲到底才找得到', async (_name, component, selector) => {
+  vi.spyOn(api, 'post').mockResolvedValue(closureOut(true) as never)
+  mountDialog(component as Component, { campusKeys: ['yihua'], defaultCampus: 'yihua' })
+  await flushPromises()
+  expect(document.body.querySelector(selector)!.classList).toContain('dialog-fit')
+})
+
 describe('停班停課對話框', () => {
   it('打開就試算（dry run），列出每校會關幾場、會寄給幾位、幾位要來電；確認後才真的送出', async () => {
     const post = vi.spyOn(api, 'post').mockImplementation(async (_path: string, body: unknown) => closureOut((body as { dry_run: boolean }).dry_run) as never)
@@ -110,6 +121,50 @@ describe('停班停課對話框', () => {
     expect(document.body.querySelector('[data-test="closure-campuses"]')).toBeNull()
     expect(bodyText()).toContain('這天已經是休假日；沒有開放中的場次')
     expect(bodyButton('closure-submit').textContent).toContain('寄停課通知')
+  })
+
+  it('一位都沒通知到：不寫「已寄出」，改成提醒；之前都通知過、這次有通知各寫各的', async () => {
+    const fixed = { date: '2026-10-20', campus: 'yihua', reason: '教師研習' }
+    const send = async (row: Record<string, unknown>) => {
+      vi.spyOn(api, 'post').mockImplementation(async (_path: string, body: unknown) => closureOut((body as { dry_run: boolean }).dry_run, [closureRow({ already_closed: true, closed_slots: 0, ...row })]) as never)
+      const wrapper = mountDialog(ClosureDialog, { campusKeys: ['yihua'], defaultCampus: 'yihua', fixed })
+      await flushPromises()
+      bodyButton('closure-submit').click()
+      await flushPromises()
+      const alert = document.body.querySelector('[data-test="closure-result"] .el-alert')!
+      const shown = { text: alert.textContent ?? '', warning: alert.className.includes('el-alert--warning') }
+      wrapper.unmount()
+      document.body.innerHTML = ''
+      return shown
+    }
+    expect(await send({ notified: 0, with_email: 0, no_email: 1 })).toEqual({ text: expect.stringContaining('這次沒有寄出通知'), warning: true })
+    expect(await send({ notified: 0, already_notified: 2 })).toEqual({ text: expect.stringContaining('之前都通知過了'), warning: false })
+    // 後端的 notified 已經包含用 LINE 通知的那一位：總共 2 位，不能寫成 2 封再加 1 位。
+    expect(await send({ notified: 2, with_line: 1 })).toEqual({ text: expect.stringContaining('已通知 2 位家長'), warning: false })
+  })
+
+  it('有家長是用 LINE 通知的：逐校的結果寫幾位，不把 LINE 那位算成一封信又另外加一次', async () => {
+    vi.spyOn(api, 'post').mockImplementation(async (_path: string, body: unknown) => closureOut((body as { dry_run: boolean }).dry_run, [closureRow({ with_email: 1, with_line: 1, notified: 2 })]) as never)
+    mountDialog(ClosureDialog, { campusKeys: ['yihua'], defaultCampus: 'yihua' })
+    await flushPromises()
+    bodyButton('closure-submit').click()
+    await flushPromises()
+    const result = document.body.querySelector('[data-test="closure-result"]')!.textContent
+    expect(result).toContain('已通知 2 位家長（含 LINE）')
+    expect(result).not.toContain('封停課通知')
+  })
+
+  it('管多校：一鍵勾全部校區，再按一次只留原本那一校', async () => {
+    const post = vi.spyOn(api, 'post').mockImplementation(async (_path: string, body: unknown) => closureOut((body as { dry_run: boolean }).dry_run) as never)
+    mountDialog(ClosureDialog, { campusKeys: ['yihua', 'minghua', 'renwu'], defaultCampus: 'minghua' })
+    await flushPromises()
+    const all = document.body.querySelector<HTMLInputElement>('[data-test="closure-all-campuses"] input')!
+    all.click()
+    await flushPromises()
+    expect(post.mock.calls.at(-1)![1]).toMatchObject({ campus_keys: ['yihua', 'minghua', 'renwu'] })
+    all.click()
+    await flushPromises()
+    expect(post.mock.calls.at(-1)![1]).toMatchObject({ campus_keys: ['minghua'] })
   })
 })
 

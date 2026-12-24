@@ -7,7 +7,7 @@ import { useRecordsFilters, type RecordsFilterProps } from '../admissions/useRec
 
 function setup(staff: AdmissionsStaff[]) {
   const props = reactive<RecordsFilterProps>({ campusKey: 'minghua', schoolYear: null, semester: null, month: '', visitRequestId: '' })
-  const updates = { month: vi.fn(), visitRequestId: vi.fn(), area: vi.fn(), withdrawCategory: vi.fn(), clearTerm: vi.fn() }
+  const updates = { month: vi.fn(), visitRequestId: vi.fn(), area: vi.fn(), withdrawCategory: vi.fn(), missing: vi.fn(), recent: vi.fn(), clearTerm: vi.fn() }
   return useRecordsFilters(props, updates, { narrow: ref(false), staff: ref(staff) })
 }
 

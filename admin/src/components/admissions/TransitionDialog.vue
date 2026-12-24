@@ -120,7 +120,8 @@ async function submit() {
   submitting.value = true
   try {
     const visit = await transition(target.card.id, transitionRequest(target.to, target.card.version, fields()))
-    ElMessage.success('已更新階段')
+    const name = target.card.child_name
+    ElMessage.success(target.to === 'withdrawn' ? `${name} 已標記${sideLabel(target.to, target.from)}` : `${name} 已移到「${STAGE_LABELS[target.to]}」`)
     open.value = false
     emit('done', visit)
   } catch (err) {

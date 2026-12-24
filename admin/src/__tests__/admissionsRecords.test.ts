@@ -11,6 +11,8 @@ import { admissionsViewer, button, cleanup, deferred, hasButton, mockDelete, moc
 import FunnelBoard from '../components/admissions/FunnelBoard.vue'
 import FunnelCard from '../components/admissions/FunnelCard.vue'
 import { canDragFrom, moveTargets, transitionCapability } from '../admissions/constants'
+import { currentTerm } from '../admissions/academic'
+import { BIRTHDAY_PLACEHOLDER } from '../utils/birthday'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -211,8 +213,8 @@ describe('篩選收合（比照第九輪案件列表）', () => {
     expect(toggle.text()).toBe('更多篩選')
     expect(toggle.attributes('aria-expanded')).toBe('false')
     const fieldLabels = (selector: string) => wrapper.findAll(`${selector} .filter-field > span:first-child`).map((label) => label.text())
-    expect(fieldLabels('#records-more-filters')).toEqual(['班別', '來源', '家長介紹', '未預繳原因', '退出原因', '負責人'])
-    expect(fieldLabels('.records-filters')).toEqual(['搜尋', '月份', '預繳', '追蹤', '班別', '來源', '家長介紹', '未預繳原因', '退出原因', '負責人'])
+    expect(fieldLabels('#records-more-filters')).toEqual(['班別', '來源', '家長介紹', '未預繳原因', '退出原因', '待處理', '負責人'])
+    expect(fieldLabels('.records-filters')).toEqual(['搜尋', '月份', '預繳', '追蹤', '班別', '來源', '家長介紹', '未預繳原因', '退出原因', '待處理', '負責人'])
     expect(wrapper.get('.records-filters').classes()).not.toContain('is-open')
     await toggle.trigger('click')
     expect(toggle.attributes('aria-expanded')).toBe('true')
@@ -325,6 +327,42 @@ describe('篩選、分頁與權限', () => {
     expect(wrapper.emitted('update:withdrawCategory')).toEqual([[''], ['']])
   })
 
+  it('待處理（網址 miss，2026-12-23）：送給後端、上面寫清楚看的是哪一批；「看全部」與標籤都往上清掉', async () => {
+    const get = mockGet({ '/admin/admissions/records': [visit()] })
+    const { wrapper } = await mountWith(RecordsTab, { props: props({ missing: 'enroll' }) })
+    expect(lastQuery(get).get('missing')).toBe('enroll')
+    const notice = wrapper.get('[data-test="records-missing"]')
+    expect(notice.text()).toContain('只看已經預繳、入學學期也開始滿兩週，還沒標記註冊的訪視。')
+    await button(notice, '看全部')!.trigger('click')
+    expect(wrapper.emitted('update:missing')).toEqual([['']])
+    expect(wrapper.findAll('.filter-chips li').map((chip) => chip.text())).toEqual(['學期開始了還沒註冊×，拿掉這個條件', '清除篩選'])
+    const select = wrapper.findAllComponents({ name: 'ElSelect' }).find((item) => item.props('ariaLabel') === '待處理')!
+    select.vm.$emit('update:modelValue', 'guide')
+    select.vm.$emit('update:modelValue', undefined)
+    expect(wrapper.emitted('update:missing')).toEqual([[''], ['guide'], ['']])
+    await wrapper.setProps({ missing: '' })
+    await flushPromises()
+    expect(lastQuery(get).has('missing')).toBe(false)
+    expect(wrapper.find('[data-test="records-missing"]').exists()).toBe(false)
+  })
+
+  it('近 30 天（網址 recent，2026-12-23）：招生進度的數字點過來，送給後端、上面寫清楚；「不限時間」與標籤都往上清掉', async () => {
+    const get = mockGet({ '/admin/admissions/records': [visit()] })
+    const { wrapper } = await mountWith(RecordsTab, { props: props({ recent: 'deposits' }) })
+    expect(lastQuery(get).get('recent')).toBe('deposits')
+    const notice = wrapper.get('[data-test="records-recent"]')
+    expect(notice.text()).toContain('只看近 30 天標記預繳的孩子，不管什麼時候來參觀；之後退出的也在內。')
+    expect(wrapper.findAll('.filter-chips li').map((chip) => chip.text())).toEqual(['近 30 天收到預繳×，拿掉這個條件', '清除篩選'])
+    await button(notice, '不限時間')!.trigger('click')
+    await wrapper.get('.filter-chip').trigger('click')
+    await button(wrapper, '清除篩選')!.trigger('click')
+    expect(wrapper.emitted('update:recent')).toEqual([[''], [''], ['']])
+    await wrapper.setProps({ recent: '' })
+    await flushPromises()
+    expect(lastQuery(get).has('recent')).toBe(false)
+    expect(wrapper.find('[data-test="records-recent"]').exists()).toBe(false)
+  })
+
   it('從預約明細連進來（vr）只看那一筆；「不限這筆預約」清掉', async () => {
     const get = mockGet({ '/admin/admissions/records': [visit()] })
     const { wrapper } = await mountWith(RecordsTab, { props: props({ schoolYear: null, visitRequestId: VR_ID }) })
@@ -376,7 +414,7 @@ describe('篩選、分頁與權限', () => {
     const { wrapper } = await mountWith(RecordsTab, { props: props(), user: reception() })
     // 退註冊、刪除都要 convert。
     expect(labelsOf(await moreItems(wrapper, 'v-e'))).toEqual(['編輯'])
-    expect(labelsOf(await moreItems(wrapper, 'v-d'))).toEqual(['編輯', '保留座位', '退預繳', '刪除'])
+    expect(labelsOf(await moreItems(wrapper, 'v-d'))).toEqual(['編輯', '保留座位', '退回上一步', '退預繳', '刪除'])
     expect(hasButton(wrapper, '標記註冊')).toBe(false)
   })
 
@@ -391,7 +429,7 @@ describe('篩選、分頁與權限', () => {
     cleanup()
     mockGet({ '/admin/admissions/records': rows })
     const admin = await mountWith(RecordsTab, { props: props() })
-    expect(labelsOf(await moreItems(admin.wrapper, 'v-e'))).toEqual(['編輯', '退註冊', '刪除'])
+    expect(labelsOf(await moreItems(admin.wrapper, 'v-e'))).toEqual(['編輯', '退回上一步', '退註冊', '刪除'])
   })
 
   it('已匿名化的列：有標籤、沒有編輯、標記與退出，點列不開表單；歷程與刪除照常', async () => {
@@ -538,6 +576,14 @@ describe('刪除', () => {
 })
 
 describe('手機（390）：卡片清單', () => {
+  it('印在 A4 直向上也是卡片：寬表在紙上放不下，下次聯絡、負責人、來源會被切掉', async () => {
+    // 列印時 (max-width: 720px) 成立、screen 不成立。招生統計的表放得下，才改成只看螢幕（PHONE_ON_SCREEN）。
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: !query.includes('screen'), media: query, addEventListener: () => {}, removeEventListener: () => {} }))
+    mockGet({ '/admin/admissions/records': [visit()] })
+    const { wrapper } = await mountWith(RecordsTab, { props: props() })
+    expect([wrapper.find('.records-table').exists(), wrapper.findAll('.record-card').length]).toEqual([false, 1])
+  })
+
   it('不出表格；卡片第一行姓名＋階段，接著班別・入學學期・參觀日期、下次聯絡與負責人；按鈕列有歷程、主要動作、更多', async () => {
     stubNarrow()
     mockGet({
@@ -576,7 +622,7 @@ describe('手機（390）：卡片清單', () => {
     expect(toggle.text()).toContain('篩選')
     expect(toggle.text()).not.toContain('更多篩選')
     const fieldLabels = (selector: string) => wrapper.findAll(`${selector} .filter-field > span:first-child`).map((label) => label.text())
-    expect(fieldLabels('#records-more-filters')).toEqual(['月份', '預繳', '追蹤', '班別', '來源', '家長介紹', '未預繳原因', '退出原因', '負責人'])
+    expect(fieldLabels('#records-more-filters')).toEqual(['月份', '預繳', '追蹤', '班別', '來源', '家長介紹', '未預繳原因', '退出原因', '待處理', '負責人'])
     expect(fieldLabels('.records-filters')[0]).toBe('搜尋')
     expect(wrapper.findAll('.filter-chip').map((chip) => chip.text())).toEqual(['月份：115.09×，拿掉這個條件'])
     await wrapper.get('.filter-chip').trigger('click')
@@ -853,7 +899,7 @@ describe('2026-10-06 後台 bug 稽核：招生入學（第 9–13 條）', () =
       expect(semester(wrapper).props('disabled')).toBe(true)
       expect(select(wrapper, '請選擇班別').props('disabled')).toBe(true)
       expect(bodyText()).toContain('要改入學學期請先取消註冊')
-      wrapper.findAllComponents({ name: 'ElDatePicker' }).find((picker) => picker.props('placeholder') === '選擇生日')!.vm.$emit('update:modelValue', '2022-03-02')
+      wrapper.findAllComponents({ name: 'ElDatePicker' }).find((picker) => picker.props('placeholder') === BIRTHDAY_PLACEHOLDER)!.vm.$emit('update:modelValue', '2022-03-02')
       await flushPromises()
       expect(select(wrapper, '請選擇班別').props('modelValue')).toBeNull()
     })
@@ -874,10 +920,24 @@ describe('2026-10-06 後台 bug 稽核：招生入學（第 9–13 條）', () =
     })
 
     it('一般訪視照常可改', async () => {
-      const wrapper = await openEdit(visit())
+      const term = currentTerm()
+      const wrapper = await openEdit(visit({ target_school_year: term.schoolYear, target_semester: term.semester }))
       expect(select(wrapper, '學年').props('disabled')).toBeFalsy()
       expect(semester(wrapper).props('disabled')).toBeFalsy()
       expect(bodyText()).toContain('預設當前學期，可改。')
+    })
+
+    it('家長預約時選了明年入學：寫出不同，不說是「預設當前學期」（2026-12-22）', async () => {
+      const term = currentTerm()
+      await openEdit(visit({ target_school_year: term.schoolYear + 1, target_semester: 1, has_visit_request: true }))
+      expect(bodyText()).toContain('和當前學期不同，家長預約時選的就不用改。')
+      expect(bodyText()).not.toContain('預設當前學期')
+    })
+
+    it('不是從預約來的：學期不同也不提家長預約', async () => {
+      const term = currentTerm()
+      await openEdit(visit({ target_school_year: term.schoolYear + 1, target_semester: 1 }))
+      expect(bodyText()).not.toContain('家長預約時選的')
     })
   })
 

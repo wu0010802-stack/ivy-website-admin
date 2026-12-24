@@ -206,6 +206,8 @@ class _Plan:
 class _Fetched:
     daily: dict[tuple[date, str], int] = field(default_factory=dict)
     keywords: dict[date, list[KeywordCount]] = field(default_factory=dict)
+    # 最近的月份 Google 還給不出搜尋字詞的說明；每日指標照存。
+    note: str | None = None
 
 
 @dataclass(frozen=True)
@@ -263,10 +265,13 @@ async def _fetch(
         try:
             fetched.keywords[month] = await fetch_keywords(client, auth, token, location, month)
         except GoogleApiError as exc:
-            if month not in plan.recent_months and exc.status == 400:
+            if exc.status != 400:
+                raise
+            if month in plan.recent_months:
+                # 上個月的字詞可能還沒算好（2026-12-24）：這個月不記成抓過，明天再要；不能連每日指標一起停更。
+                fetched.note = fetched.note or f"{month:%Y-%m} 的搜尋字詞還沒拿到：{exc}"
+            else:
                 fetched.keywords[month] = []
-                continue
-            raise
     return fetched
 
 
@@ -350,8 +355,12 @@ async def sync_business_profile(
             continue
         async with session_factory() as db:
             await _store(db, campus_key, fetched, now)
-            await sync_status.mark_success(db, key, now)
+            await sync_status.mark_success(db, key, now, note=fetched.note)
             await db.commit()
         days = len({day for day, _ in fetched.daily})
-        results.append(LocationSyncResult(campus_key, "synced", days=days, keyword_months=len(fetched.keywords)))
+        if fetched.note:
+            logger.warning("商家檔案同步（%s）：%s", campus_key, fetched.note)
+        results.append(LocationSyncResult(
+            campus_key, "synced", days=days, keyword_months=len(fetched.keywords), error=fetched.note
+        ))
     return results

@@ -139,6 +139,13 @@ async def original_access(db: AsyncSession, visit_request_id: uuid.UUID, *, secr
     return (raw_token, token.expires_at) if raw_token is not None else None
 
 
+async def current_access(db: AsyncSession, visit_request_id: uuid.UUID, *, secret: str) -> tuple[str, datetime] | None:
+    """目前有效連結的原始 token 與到期時間（重算不出來的舊連結回 None）。"""
+    token = await active_access_token(db, visit_request_id)
+    raw_token = _raw_of(token, secret) if token is not None else None
+    return (raw_token, token.expires_at) if raw_token is not None else None
+
+
 async def visit_request_for_token(db: AsyncSession, raw_token: str) -> VisitRequest | None:
     """修改連結 token 目前指向的案件（含場次）；token 不存在、已撤銷或已過期回 None。只讀不換發 session，
     給「這台裝置記住預約」的提示列用（2026-11-16）。"""
@@ -222,6 +229,17 @@ async def exchange_token(db: AsyncSession, raw_token: str) -> tuple[str, VisitRe
     沒有寫過 revoked_at——語意與實作不符會讓人以為外流的連結會自動失效。
     真正的撤銷路徑是 `revoke_access_for_visit_request`（終態時呼叫）與
     admin 的撤銷端點。"""
+    # 取鎖順序固定「案件 → 連結」（2026-12-24）：取消、重新產生連結都是先鎖案件、再撤銷連結；這裡原本先鎖
+    # 連結，下面新增 session 時外鍵又要案件列的 KEY SHARE，兩邊同時按就互等成死結、其中一邊回 500。
+    # 只拿外鍵本來就會拿的 KEY SHARE：多人同時兌換、寄信讀案件都不互擋，只等取消這類改案件的操作。
+    visit_request_id = await db.scalar(
+        select(ParentAccessToken.visit_request_id).where(ParentAccessToken.token_hash == _hash(raw_token))
+    )
+    if visit_request_id is None:
+        raise TokenInvalid()
+    await db.execute(
+        select(VisitRequest.id).where(VisitRequest.id == visit_request_id).with_for_update(read=True, key_share=True)
+    )
     # 鎖住 token 列：撤銷會先 UPDATE 同一列，兩者因此序列化。撤銷先提交
     # → 這裡等鎖後重讀到 revoked_at；這裡先提交 → 撤銷在 token 之後才更新
     # session，看得到這次新增的 session。否則並行交換可在撤銷後留下一個

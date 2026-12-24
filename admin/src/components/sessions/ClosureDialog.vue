@@ -51,6 +51,12 @@ function outOfRange(date: Date): boolean {
 
 const reasonText = computed(() => reason.value.trim())
 const multiCampus = computed(() => props.campusKeys.length > 1 && !props.fixed)
+// 颱風天五校一起停：一次勾全部，再按一次只留打開時的那一校。
+const startCampuses = () => (props.fixed ? [props.fixed.campus] : props.defaultCampus ? [props.defaultCampus] : props.campusKeys.slice(0, 1))
+const allCampuses = computed({
+  get: () => campuses.value.length === props.campusKeys.length,
+  set: all => { campuses.value = all ? [...props.campusKeys] : startCampuses() },
+})
 const emailEnabled = computed(() => preview.value?.parent_email_enabled !== false)
 const sendMail = computed(() => notify.value && emailEnabled.value)
 // 沒留 Email、但綁了 LINE 通知的家長數（2026-11-16）：正式站沒設寄信也能通知他們，勾選框不鎖。
@@ -111,7 +117,8 @@ function previewLine(row: VisitClosureCampusOut): string {
 /** 送出後一校的結果句。 */
 function resultLine(row: VisitClosureCampusOut): string {
   const parts = [row.closed_slots ? `關閉 ${row.closed_slots} 場` : row.already_closed ? '這天原本就是休假日' : '沒有開放中的場次']
-  if (row.notified) parts.push(`寄出 ${row.notified} 封停課通知`)
+  // notified 是這次通知到的家長數，用 LINE 通知的也算在裡面；沒有人用 LINE 時就是寄出的封數。
+  if (row.notified) parts.push(row.with_line ? `已通知 ${row.notified} 位家長（含 LINE）` : `寄出 ${row.notified} 封停課通知`)
   if (row.already_notified) parts.push(`${row.already_notified} 位之前已寄過`)
   const toCall = callCount(row)
   if (toCall) parts.push(`${toCall} 位要來電`)
@@ -122,6 +129,13 @@ function callCount(row: VisitClosureCampusOut): number {
     + (result.value?.parent_email_enabled && notify.value ? 0 : row.with_email)
     + (notify.value ? 0 : row.with_line ?? 0)
 }
+// 補寄通知的結果標題照實際通知到的寫：家長都沒留 Email、或之前都寄過時一封都不會寄，不能還寫「已寄出」。
+const sentText = computed(() => {
+  const rows = result.value?.campuses ?? []
+  const notified = rows.reduce((sum, row) => sum + row.notified, 0)
+  if (notified) return `已通知 ${notified} 位家長`
+  return rows.some(row => row.already_notified) ? '之前都通知過了' : ''
+})
 const toCallTotal = computed(() => (result.value?.campuses ?? []).reduce((sum, row) => sum + callCount(row), 0))
 
 const missing = computed(() => {
@@ -153,7 +167,7 @@ watch(open, value => {
   submitError.value = ''
   preview.value = null
   day.value = props.fixed?.date ?? taipeiToday()
-  campuses.value = props.fixed ? [props.fixed.campus] : props.defaultCampus ? [props.defaultCampus] : props.campusKeys.slice(0, 1)
+  campuses.value = startCampuses()
   // 從某一天補寄：原因帶那天的休假原因（沒填就寫「園方休假」）；新的停課預設颱風。
   reason.value = props.fixed ? props.fixed.reason?.trim().slice(0, 60) || '園方休假' : REASON_PRESETS[0]
   notify.value = true
@@ -164,7 +178,7 @@ watch(open, value => {
 <template>
   <el-dialog
     v-model="open"
-    class="closure-dialog"
+    class="closure-dialog dialog-fit"
     :title="title"
     width="min(560px, calc(100vw - 32px))"
     top="5vh"
@@ -172,6 +186,7 @@ watch(open, value => {
     :close-on-click-modal="false"
     :close-on-press-escape="!submitting"
     :show-close="!submitting"
+    destroy-on-close
   >
     <template v-if="!result">
       <p class="hint closure__lead">
@@ -183,6 +198,7 @@ watch(open, value => {
           <span class="field-help">{{ dayLabel }}</span>
         </el-form-item>
         <el-form-item v-if="multiCampus" label="校區" required>
+          <el-checkbox v-model="allCampuses" :indeterminate="campuses.length > 0 && !allCampuses" class="closure__all" data-test="closure-all-campuses">全部校區</el-checkbox>
           <el-checkbox-group v-model="campuses" class="closure__campuses" aria-label="停課的校區" data-test="closure-campuses">
             <el-checkbox v-for="key in campusKeys" :key="key" :value="key">{{ campusLabel(key) }}</el-checkbox>
           </el-checkbox-group>
@@ -214,7 +230,8 @@ watch(open, value => {
     </template>
 
     <section v-else class="closure__result" data-test="closure-result">
-      <el-alert type="success" :closable="false" show-icon :title="`${dayLabel}已${fixed ? '寄出停課通知' : '停課'}`" />
+      <el-alert v-if="fixed" :type="sentText ? 'success' : 'warning'" :closable="false" show-icon :title="`${dayLabel}${sentText || '這次沒有寄出通知'}`" />
+      <el-alert v-else type="success" :closable="false" show-icon :title="`${dayLabel}已停課`" />
       <ul>
         <li v-for="row in result.campuses" :key="row.campus_key"><strong>{{ campusLabel(row.campus_key) }}</strong>：{{ resultLine(row) }}</li>
       </ul>
@@ -242,6 +259,7 @@ watch(open, value => {
 <style scoped>
 .closure__lead { margin: 0 0 16px; }
 .closure__campuses { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.closure__all { flex-basis: 100%; margin-right: 0; }
 .closure__presets { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .closure__presets .el-button + .el-button { margin-left: 0; }
 .closure__notify { margin-bottom: 8px; }

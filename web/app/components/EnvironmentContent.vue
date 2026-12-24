@@ -17,11 +17,13 @@ import { pageMarkedLines, pagePhotoAlt, pagePhotoAttrs, pagePhotoStyle, pageTitl
 import { responsiveTourImage } from '~/utils/tour-image'
 import { mealBookLink } from '~/utils/meal-book'
 import { phraseChunks } from '~/utils/phrase'
+import { countWord } from '~/utils/campus-count'
 import { isLivePreview } from '~/utils/draft-preview'
 import type { EnvironmentWindows } from '~/utils/environment-windows'
 
 // admission：後台「全站設定」的入學資訊分頁開關（隱藏時 /admission 回 404，結尾「還可以看看這幾頁」不放入學資訊）
-const props = withDefaults(defineProps<{ campuses: Campus[]; page: EnvironmentPageContent; admission?: boolean }>(), { admission: true })
+// dayMoments：首頁「孩子的一天」目前有幾張（後台可增減），結尾那一格的說明用；沒傳就不寫數字
+const props = withDefaults(defineProps<{ campuses: Campus[]; page: EnvironmentPageContent; dayMoments?: number; admission?: boolean }>(), { dayMoments: 0, admission: true })
 
 // ---------- 短說明不從詞中間斷行（utils/phrase.ts） ----------
 // 句子切成小段、小段之間放 <wbr>，外層 .renv-phr 設 word-break: keep-all，換行只會落在小段之間。
@@ -159,11 +161,12 @@ const carePhoto = (item: (typeof careItems.value)[number]) => framedPhoto(item.i
 const spacePhoto = (space: (typeof spaces.value)[number]) => framedPhoto(space.image, space.photo, [STAGE_W, STAGE_AR], ['(100vw - 40px)', space.look.ar])
 // 結尾不放預約，改成往站內其他分頁走；提示字取自各頁的章節名
 const NEXT: { href: string; title: string; hint: string; color: Block }[] = [
-  { href: '/#life', title: '孩子的一天', hint: '六個日常片刻', color: 'sage' },
+  { href: '/#life', title: '孩子的一天', hint: '日常片刻', color: 'sage' },
   { href: '/curriculum', title: '特色教學', hint: '四個年段與課程方向', color: 'mist' },
   { href: '/admission', title: '入學資訊', hint: '入學流程、分班對照', color: 'pink' }
 ]
 const nextPages = computed(() => NEXT.filter((item) => props.admission || item.href !== '/admission'))
+const nextHint = (item: (typeof NEXT)[number]) => (item.href === '/#life' && props.dayMoments > 0 ? `${countWord(props.dayMoments)}個${item.hint}` : item.hint)
 
 const meal = mealBookLink()
 
@@ -532,7 +535,7 @@ watch([() => props.page, () => props.campuses], () => windows?.refresh(), { deep
         <h2 id="next-title" class="renv-next-title">還可以看看這幾頁</h2>
         <ul class="renv-next-list">
           <li v-for="item in nextPages" :key="item.href">
-            <NuxtLink class="renv-next-link" :class="`c-${item.color}`" :to="item.href"><b>{{ item.title }}</b><span>{{ item.hint }}</span><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow-right" /></svg></NuxtLink>
+            <NuxtLink class="renv-next-link" :class="`c-${item.color}`" :to="item.href"><b>{{ item.title }}</b><span>{{ nextHint(item) }}</span><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow-right" /></svg></NuxtLink>
           </li>
         </ul>
       </div>

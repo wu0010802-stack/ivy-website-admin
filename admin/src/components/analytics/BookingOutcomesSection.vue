@@ -150,7 +150,7 @@ const rateBar = (rate: AdmissionsRate) => barWidth(rate.value ?? 0, 100)
 // 這裡拆成兩欄；比率沒有分母寫空白（畫面的「—」不進檔案）；最後一列合計。整張表不受查看校區影響，
 // 檔名只寫期間（畫面上這批資料的，不是剛換的選擇）。
 const COMPARE_CSV_HEADER = [
-  '校區', '預約方式', '預約案件', '已到場', '未到場', '到場率', '已取消', '取消率', '待標記到場（現在）', '到期待追蹤（現在）',
+  '校區', '預約方式', '預約案件', '已到場', '未到場', '到場率', '已取消', '取消率', '待標記到場（現在）', '參觀前到期待追蹤（現在）',
 ]
 function exportCompare() {
   const rows = compareTotal.value ? [...compareRows.value, compareTotal.value] : compareRows.value
@@ -193,7 +193,7 @@ function exportCompare() {
               <th scope="col" class="compare__num">已取消</th>
               <th scope="col" class="compare__num">取消率</th>
               <th scope="col" class="compare__num compare__now-head">待標記到場<span class="compare__now-tag">現在</span></th>
-              <th scope="col" class="compare__num compare__now-head">到期待追蹤<span class="compare__now-tag">現在</span></th>
+              <th scope="col" class="compare__num compare__now-head">參觀前到期<wbr>待追蹤<span class="compare__now-tag">現在</span></th>
             </tr>
           </thead>
           <tbody>
@@ -260,14 +260,21 @@ function exportCompare() {
         <AnalyticsMeta :period="loadedLabel" :unit="UNIT" :as-of="data.as_of" />
         <AnalyticsExplainer>
           <p>數字是預約案件數，同一個孩子預約兩校算兩筆；比率括號內是分子／分母，分母不到 20 時標「樣本較少」。</p>
+          <p>「參觀前到期待追蹤」是還沒來參觀、約好要聯絡的時間到了的案件；參觀過、還沒預繳的家長不在這裡，看「未預繳與退出原因」。</p>
           <p>「現在」兩欄是此刻待處理的件數，不受期間影響。整張表不受「查看校區」影響，取消原因看選定校區的預約結果。</p>
         </AnalyticsExplainer>
       </div>
     </section>
 
+    <!-- 各校預約讀好才畫；先留一樣高的位置，不然會把下面的預約結果、預約流程整塊往下推（2026-12-23）。 -->
+    <section v-else-if="showCompare && loading" class="panel compare compare--loading" aria-label="正在讀取各校預約">
+      <div class="panel__head"><h2>各校預約</h2></div>
+      <el-skeleton animated :rows="8" />
+    </section>
+
     <section class="panel outcomes" :class="{ 'is-updating': updating }" :aria-busy="loading" aria-labelledby="outcomes-title">
       <div class="panel__head">
-        <h2 id="outcomes-title">預約結果{{ row ? `・${campusLabel(row.campus_key)}校` : '' }}</h2>
+        <h2 id="outcomes-title">預約結果{{ row ? `・${campusLabel(row.campus_key)}校` : '' }}<span v-if="data" class="panel__sub">這段期間送出的預約，現在的結果</span></h2>
         <span class="hint" role="status">{{ updating ? '更新中…' : '' }}</span>
       </div>
       <div class="panel__body outcomes__body">
@@ -308,6 +315,7 @@ function exportCompare() {
                   <span v-else class="num">{{ row.open_now[kind] }} 件</span>
                 </li>
               </ul>
+              <p class="hint">參觀過、還沒預繳的家長該聯絡誰，看<router-link :to="{ path: '/admissions-stats', query: { campus: row.campus_key, sub: 'nodeposit' } }">未預繳與退出原因</router-link>。</p>
               <p v-if="!canOpenCases" class="hint">你的帳號只能看統計數字，看不到是哪幾筆案件。</p>
             </div>
           </template>
@@ -330,6 +338,19 @@ function exportCompare() {
 
 .compare {
   grid-column: 1 / -1;
+}
+
+/* 五校的表讀好大約這麼高。 */
+.compare--loading {
+  min-height: 544px;
+}
+
+.compare--loading .el-skeleton {
+  padding: 8px 24px 24px;
+}
+
+.outcomes {
+  min-height: 520px;
 }
 
 .compare.is-updating,

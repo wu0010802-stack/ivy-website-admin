@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { listAdmissionsStaff, updateFollowUp } from '../../api/admissions'
 import { ApiError } from '../../api/client'
 import { apiErrorCode, apiErrorMessage, isVersionConflict } from '../../api/errors'
@@ -8,6 +8,7 @@ import type { AdmissionsStaff, FollowUpUpdate, RecruitmentVisit } from '../../ap
 import { ANONYMIZED_CONFLICT_TEXT } from '../../admissions/constants'
 import { followUpText, isOpenStage, resolveNextFollowUp, type NextFollowUpChoice } from '../../admissions/followUp'
 import { notifyError, notifyWarning } from '../../composables/notify'
+import { useUnsavedChanges } from '../../composables/useUnsavedChanges'
 import NextFollowUpPicker from './NextFollowUpPicker.vue'
 
 // 只改下次聯絡或追蹤負責人，不記聯絡（docs/specs/2026-10-04-admissions-follow-up-design.md 6.4）。
@@ -60,6 +61,29 @@ watch(open, (value) => {
   void loadStaff()
 })
 
+// 選好了還沒儲存：X、Esc、取消與返回鍵都先問（同記錄聯絡，2026-12-24）。
+const dirty = computed(() => open.value && (nextChoice.value !== '' || ownerChanged.value))
+useUnsavedChanges(dirty, computed(() => open.value && pending.value))
+async function beforeClose(done: () => void) {
+  if (pending.value) return
+  if (!dirty.value) return done()
+  try {
+    await ElMessageBox.confirm('下次聯絡或負責人的修改還沒儲存，要放棄嗎？', '放棄填寫？', {
+      confirmButtonText: '放棄填寫',
+      cancelButtonText: '繼續填寫',
+      confirmButtonClass: 'el-button--danger',
+      type: 'warning',
+      autofocus: false,
+    })
+  } catch {
+    return
+  }
+  done()
+}
+function requestClose() {
+  void beforeClose(() => { open.value = false })
+}
+
 async function submit() {
   const target = props.target
   if (!target || !canSubmit.value) return
@@ -69,11 +93,11 @@ async function submit() {
   pending.value = true
   try {
     const visit = await updateFollowUp(target.id, body)
-    if (followUpChanged.value) {
-      ElMessage.success(visit.follow_up_at ? `已排下次聯絡 ${followUpText(visit.follow_up_at)}` : '已改成不用再追')
-    } else {
-      ElMessage.success('已換追蹤負責人')
-    }
+    if (followUpChanged.value && visit.follow_up_at) ElMessage.success(`已排下次聯絡 ${followUpText(visit.follow_up_at)}`)
+    else if (followUpChanged.value && target.follow_up_at) ElMessage.success('已改成不用再追')
+    else if (ownerChanged.value) ElMessage.success('已換追蹤負責人')
+    // 本來就沒排、選「不排」：什麼都沒變，家長還在「該聯絡的」名單上，不能說「已改成不用再追」。
+    else ElMessage.info('沒有排下次聯絡')
     open.value = false
     emit('saved', visit)
   } catch (err) {
@@ -104,6 +128,7 @@ async function submit() {
     :close-on-click-modal="false"
     :close-on-press-escape="!pending"
     :show-close="!pending"
+    :before-close="beforeClose"
   >
     <p class="follow-up__child">幼生：{{ target?.child_name }}</p>
     <el-form label-position="top" :disabled="pending" @submit.prevent>
@@ -127,7 +152,7 @@ async function submit() {
       </el-form-item>
     </el-form>
     <template #footer>
-      <el-button :disabled="pending" @click="open = false">取消</el-button>
+      <el-button :disabled="pending" @click="requestClose">取消</el-button>
       <el-button type="primary" :loading="pending" :disabled="!canSubmit" @click="submit">儲存</el-button>
     </template>
   </el-dialog>

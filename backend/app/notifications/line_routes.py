@@ -21,6 +21,7 @@ import httpx
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, field_validator
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.deps import get_current_user, get_db_session
@@ -286,10 +287,16 @@ async def _handle_group_events(request: Request, db: AsyncSession, events: list[
         if event.get("type") not in _SEEN_EVENTS:
             continue
         if group is None:
-            group = LineGroup(
-                target_id=target_id, source_type=source_type, first_seen_at=now, last_seen_at=now
+            # 剛進群組時 join 與第一則訊息（常常就是驗證碼）幾乎同時送到：兩個請求都查不到、都要
+            # 新增，直接 INSERT 後到的會撞主鍵回 500，那則驗證碼就沒處理（2026-12-24）。
+            await db.execute(
+                pg_insert(LineGroup)
+                .values(target_id=target_id, source_type=source_type, first_seen_at=now, last_seen_at=now)
+                .on_conflict_do_nothing()
             )
-            db.add(group)
+            group = (
+                await db.execute(select(LineGroup).where(LineGroup.target_id == target_id))
+            ).scalar_one()
         elif _is_rejoin(event, group):
             await _reset_rejoined_group(db, group, now)
         group.last_seen_at = now

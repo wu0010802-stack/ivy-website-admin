@@ -51,7 +51,8 @@ describe('樣式與掛載', () => {
     expect(plugin).toContain("nuxtApp.hook('page:finish'")
     expect(plugin).toContain("nuxtApp.hook('vue:error'")
     expect(plugin).toContain('CURRICULUM_ENTER_TIMEOUT')
-    expect(plugin).toContain("addEventListener('popstate'")
+    // 上一頁／下一頁靠「網址已經是目的地」判斷；自己掛 popstate 監聽一定晚於 vue-router（2026-12-24）
+    expect(plugin).not.toContain("addEventListener('popstate'")
   })
   it('頁首與頁尾的一般 <a> 連到 /curriculum 時改走路由（否則整頁載入不會有過場），其他連結不攔', () => {
     expect(plugin).toContain("document.addEventListener('click'")

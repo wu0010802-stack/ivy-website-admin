@@ -1,17 +1,22 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { computed, h, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox, type InputInstance } from 'element-plus'
 import { notifyWarning } from '../../composables/notify'
 import { createRecord, getRecord, updateRecord } from '../../api/admissions'
 import { ApiError } from '../../api/client'
 import { apiErrorCode, apiErrorMessage, isVersionConflict } from '../../api/errors'
 import type { AdmissionsOptions, RecruitmentVisit, RecruitmentVisitCreate, RecruitmentVisitUpdate } from '../../api/types'
-import { currentTerm, gradeForBirthday, outsideRocRange, rocDate, rocMonth, schoolYearOptions, taipeiToday } from '../../admissions/academic'
+import { afterToday, currentTerm, gradeForBirthday, outsideRocRange, rocDate, rocMonth, schoolYearOptions, taipeiToday, termLabel } from '../../admissions/academic'
 import {
   ANONYMIZED_CONFLICT_TEXT, GRADES, NO_DEPOSIT_REASONS, SEMESTER_LABELS, WITHDRAW_REASON_CATEGORIES, stageMeta, type Grade, type WithdrawReasonCategory,
 } from '../../admissions/constants'
 import { joinTourGuides, splitTourGuides, TOUR_GUIDE_MAX_LENGTH, TOUR_GUIDE_SEPARATOR } from '../../admissions/tourGuides'
 import { sourceCategoryOptions } from '../../admissions/sourceCategories'
+import type { Semester } from '../../admissions/useAdmissionsFilters'
+import { focusField } from '../../composables/focusField'
+import { useUnsavedChanges } from '../../composables/useUnsavedChanges'
+import { BIRTHDAY_PLACEHOLDER, birthdayStart, visitBirthdayDisabled } from '../../utils/birthday'
+import DateInput from '../DateInput.vue'
 
 // 訪視表單（園務 RecruitmentRecordDialog，分區同園務：基本資料、聯絡與來源、預繳狀態、備註）。
 // 官網第一版不放來源分類、帶參觀老師、娃娃車、地址分析同意（本檔調整第 10 條）；2026-10-05 照園方紙本
@@ -28,11 +33,12 @@ const props = withDefaults(defineProps<{
   options?: AdmissionsOptions | null
   lead?: string
   cancelText?: string
-}>(), { record: null, options: null, lead: '', cancelText: '取消' })
+  /** 打開這張表單的頁面目前只看哪個入學學期；沒給就是不分。 */
+  scope?: { schoolYear: number | null; semester: Semester | null } | null
+}>(), { record: null, options: null, lead: '', cancelText: '取消', scope: null })
 const open = defineModel<boolean>({ required: true })
-const emit = defineEmits<{ saved: [visit: RecruitmentVisit]; stale: [] }>()
+const emit = defineEmits<{ saved: [visit: RecruitmentVisit]; stale: []; 'view-term': [term: { schoolYear: number; semester: Semester | null }] }>()
 
-type Semester = 1 | 2
 // 年級與未預繳原因用列舉型別：後端 schema 若是 Literal，產生的 TS 型別就是字面值聯集。
 type NoDepositReason = (typeof NO_DEPOSIT_REASONS)[number]
 type SourceCategory = NonNullable<RecruitmentVisit['source_category']>
@@ -144,7 +150,7 @@ watch(form, () => { if (!submitting.value) idempotencyKey = newKey() }, { deep: 
 
 // 新增時游標直接停在幼生姓名（多半邊講電話邊填）；編輯時不搶焦點。
 function focusChild() {
-  if (props.mode === 'add') void nextTick(() => childInput.value?.focus())
+  if (props.mode === 'add') void nextTick(() => focusField(childInput.value))
 }
 
 const hasDeposit = computed(() => Boolean(current.value?.has_deposit))
@@ -167,6 +173,13 @@ const termLock = computed<'enrolled' | 'seat' | null>(() => {
 })
 const gradeLocked = computed(() => termLock.value === 'enrolled' && !current.value?.provisional_grade)
 const TERM_LOCK_HELP = { enrolled: '已註冊，要改入學學期請先取消註冊。', seat: '已保留座位，要改學期請用保留座位調整。' } as const
+// 家長預約時選了明年入學，帶進來就是明年：這時還寫「預設當前學期」，會被當成帶錯而改回今年。
+const termHelp = computed(() => {
+  if (termLock.value) return TERM_LOCK_HELP[termLock.value]
+  const now = currentTerm()
+  const differs = form.target_school_year !== now.schoolYear || form.target_semester !== now.semester
+  return differs && current.value?.has_visit_request ? '和當前學期不同，家長預約時選的就不用改。' : '預設當前學期，可改。'
+})
 
 // 生日 × 入學學年自動判定適讀班級：只在班級空著、或上次是自動帶入時覆寫（園務 :405-422）。
 // 班級鎖住時不動它（送出會被後端擋下）。
@@ -192,6 +205,7 @@ function onGradeChange() {
 }
 
 const visitDateHint = computed(() => (form.visit_date ? `民國：${rocDate(form.visit_date)}（月份：${rocMonth(form.visit_date)}）` : ''))
+const birthdayHint = computed(() => (form.birthday ? `民國：${rocDate(form.birthday)}` : ''))
 
 const missing = computed(() => [
   form.child_name.trim() ? '' : '幼生姓名',
@@ -272,6 +286,38 @@ function changes(record: RecruitmentVisit): Record<string, unknown> {
   return Object.fromEntries(Object.entries(after).filter(([key, value]) => (before[key] ?? null) !== (value ?? null)))
 }
 
+// 這一頁多半只看一個入學學期（頁首的條件），存到別的學期的不會出現在清單裡：提示寫出姓名與學期，
+// 並帶一個連結過去，才不會以為沒存到又建一次（2026-12-22）。
+const savedText = (action: '新增' | '更新', record: RecruitmentVisit) =>
+  `已${action} ${record.child_name}（入學 ${termLabel(record.target_school_year, record.target_semester)}）`
+// 換到別的分頁時這個元件就卸載了，連結按了不會有反應：跟著收掉。
+let linkToast: { close: () => void } | null = null
+onBeforeUnmount(() => linkToast?.close())
+
+function announceSaved(action: '新增' | '更新', record: RecruitmentVisit) {
+  const { target_school_year: schoolYear, target_semester: semester } = record
+  const text = savedText(action, record)
+  const scope = props.scope
+  const listed = !scope || ((scope.schoolYear === null || scope.schoolYear === schoolYear) && (scope.semester === null || scope.semester === semester))
+  if (listed || !schoolYear) {
+    ElMessage.success(text)
+    return
+  }
+  const term = { schoolYear, semester: scope.semester === null ? null : semester as Semester }
+  const toast = linkToast = ElMessage.success({
+    message: h('span', [`${text}　`, h('a', {
+      class: 'record-dialog-go',
+      href: '#',
+      onClick: (event: Event) => {
+        event.preventDefault()
+        toast.close()
+        emit('view-term', term)
+      },
+    }, `改看 ${termLabel(term.schoolYear, term.semester)}`)]),
+    duration: 6000,
+  })
+}
+
 async function save(next = false) {
   if (blockers.value.length || submitting.value) return
   submitting.value = true
@@ -288,12 +334,12 @@ async function save(next = false) {
       emit('saved', created)
       if (next) {
         // 儲存並新增下一筆：不關窗，換空白表單，沿用上一筆的入學學年學期（園務 FunnelAddVisit）。
-        ElMessage.success('已儲存，可繼續新增下一筆')
+        ElMessage.success(`${savedText('新增', created)}，可以繼續新增下一筆`)
         reset(blank({ year: form.target_school_year, semester: form.target_semester }))
         focusChild()
       } else {
-        ElMessage.success('新增成功')
         open.value = false
+        announceSaved('新增', created)
       }
       return
     }
@@ -307,7 +353,8 @@ async function save(next = false) {
     // 只送改過的欄位：後端以 model_fields_set 區分「沒送」與「清空」。
     const body = { ...changed, expected_version: record.version } as RecruitmentVisitUpdate
     const updated = await updateRecord(record.id, body)
-    ElMessage.success('更新成功')
+    if ('target_school_year' in changed || 'target_semester' in changed) announceSaved('更新', updated)
+    else ElMessage.success('更新成功')
     open.value = false
     emit('saved', updated)
   } catch (err) {
@@ -339,6 +386,8 @@ async function save(next = false) {
 }
 
 const dirty = computed(() => open.value && JSON.stringify(form) !== initial.value)
+// 返回鍵、登入逾時也先問或留在原頁（同 ManualVisitDialog，2026-12-24）。
+useUnsavedChanges(dirty, computed(() => open.value && submitting.value))
 
 // 邊講電話邊填，誤按 Esc、右上角 X 或「取消」不能讓整筆消失；送出中不能關（同 ManualVisitDialog）。
 async function beforeClose(done: () => void) {
@@ -366,11 +415,7 @@ function requestClose() {
 }
 
 function disableVisitDate(date: Date): boolean {
-  return outsideRocRange(date)
-}
-
-function disableFuture(date: Date): boolean {
-  return date.getTime() > Date.now()
+  return outsideRocRange(date) || afterToday(date)
 }
 
 function suggest(list: readonly string[] | undefined) {
@@ -384,7 +429,7 @@ function suggest(list: readonly string[] | undefined) {
 <template>
   <el-dialog
     v-model="open"
-    class="record-dialog"
+    class="record-dialog dialog-fit"
     width="min(680px, calc(100vw - 32px))"
     top="5vh"
     append-to-body
@@ -392,6 +437,7 @@ function suggest(list: readonly string[] | undefined) {
     :close-on-press-escape="!submitting"
     :show-close="!submitting"
     :before-close="beforeClose"
+    destroy-on-close
     @opened="focusChild"
   >
     <!-- 標題接上 el-dialog 的 titleId：對話框的 aria-labelledby 指向它，才有無障礙名稱。 -->
@@ -422,7 +468,8 @@ function suggest(list: readonly string[] | undefined) {
         <!-- 適讀班級由生日 × 入學學年算出：入學學期排在生日旁，依據和結果在一起。 -->
         <div class="record-dialog__row">
           <el-form-item label="生日" :required="mode === 'add'">
-            <el-date-picker :model-value="form.birthday" type="date" value-format="YYYY-MM-DD" placeholder="選擇生日" :disabled-date="disableFuture" aria-label="生日" style="width: 100%" @update:model-value="setBirthday" />
+            <DateInput :model-value="form.birthday" :placeholder="BIRTHDAY_PLACEHOLDER" :disabled-date="visitBirthdayDisabled" :default-value="birthdayStart()" aria-label="生日" @update:model-value="setBirthday" />
+            <span v-if="birthdayHint" class="field-help num">{{ birthdayHint }}</span>
           </el-form-item>
           <el-form-item label="入學學期" required>
             <div class="record-dialog__term">
@@ -434,7 +481,7 @@ function suggest(list: readonly string[] | undefined) {
                 <el-radio-button :value="2">{{ SEMESTER_LABELS[2] }}</el-radio-button>
               </el-radio-group>
             </div>
-            <span class="field-help">{{ termLock ? TERM_LOCK_HELP[termLock] : '預設當前學期，可改。' }}</span>
+            <span class="field-help">{{ termHelp }}</span>
           </el-form-item>
         </div>
         <div class="record-dialog__row">
@@ -451,7 +498,7 @@ function suggest(list: readonly string[] | undefined) {
         </div>
         <div class="record-dialog__row">
           <el-form-item label="參觀日期" required>
-            <el-date-picker v-model="form.visit_date" type="date" value-format="YYYY-MM-DD" placeholder="選擇參觀日期（年月日）" :disabled-date="disableVisitDate" aria-label="參觀日期" style="width: 100%" />
+            <DateInput v-model="form.visit_date" placeholder="選擇參觀日期（年月日）" :disabled-date="disableVisitDate" aria-label="參觀日期" />
             <span v-if="visitDateHint" class="field-help num">{{ visitDateHint }}</span>
           </el-form-item>
           <el-form-item label="帶參觀老師">
@@ -481,7 +528,7 @@ function suggest(list: readonly string[] | undefined) {
             <el-input v-model="form.contact_name" maxlength="50" placeholder="家長或主要照顧者" aria-label="聯絡人姓名" />
           </el-form-item>
           <el-form-item label="電話">
-            <el-input v-model="form.phone" maxlength="100" inputmode="tel" placeholder="例：0912-345-678" aria-label="電話" />
+            <el-input v-model="form.phone" maxlength="100" inputmode="tel" placeholder="例：0912345678" aria-label="電話" />
           </el-form-item>
         </div>
         <el-form-item label="地址">
@@ -690,28 +737,5 @@ function suggest(list: readonly string[] | undefined) {
   .record-dialog__missing {
     font-size: var(--text-base);
   }
-}
-</style>
-
-<style>
-/* 對話框本體掛在 body 下，scoped 碰不到：內容區自己捲動，按鈕固定在下緣（同 manual-dialog）。 */
-.record-dialog.el-dialog {
-  display: flex;
-  flex-direction: column;
-  max-height: calc(100svh - 10vh);
-  margin-bottom: 5vh;
-}
-
-.record-dialog .el-dialog__body {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.record-dialog .el-dialog__footer {
-  flex: none;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
 }
 </style>

@@ -8,6 +8,7 @@ import { RATING_LABELS, VITAL_LABELS, formatVital } from '../api/traffic'
 import { useRequestSequence } from '../composables/useRequestSequence'
 import AnalyticsExplainer from './analytics/AnalyticsExplainer.vue'
 import AnalyticsMeta from './analytics/AnalyticsMeta.vue'
+import LoadFailure from './analytics/LoadFailure.vue'
 
 // Chrome 真實使用者（2026-11-12，CrUX）：Google 從 Chrome 使用者蒐集的官網速度，放在自己量到的「網頁速度」旁邊對照。
 // 不隨整頁的期間變（28 天滾動、每週更新一格）；切到「瀏覽與速度」（active）才讀，後端另外把結果快取 12 小時。
@@ -74,13 +75,15 @@ const rows = computed(() =>
 const newestEnd = computed(() => latest.value.map(({ week }) => week?.last_date).filter((day): day is string => !!day).sort().at(-1) ?? '')
 const trends = computed(() => devices.value.map((device) => ({ device, weeks: cruxTrend(device) })).filter(({ weeks }) => weeks.length))
 const slash = (day: string) => day.replaceAll('-', '/')
+// 網域 2026/11/11 才從舊網站換過來：最後一天在這之前的 28 天，都混有舊網站的資料。
+const NEW_SITE_ONLY_FROM = '2026-12-08'
+const latestMixed = computed(() => newestEnd.value !== '' && newestEnd.value < NEW_SITE_ONLY_FROM)
+const trendMixed = computed(() => !latestMixed.value && trends.value.some(({ weeks }) => weeks.some((week) => week.last_date < NEW_SITE_ONLY_FROM)))
 </script>
 
 <template>
-  <section class="crux" aria-label="Chrome 真實使用者" :aria-busy="loading">
-    <el-alert v-if="failed" type="error" :closable="false" show-icon :title="failed" class="crux__alert">
-      <el-button @click="load">重新載入</el-button>
-    </el-alert>
+  <div class="crux" :aria-busy="loading">
+    <LoadFailure v-if="failed" :message="failed" class="crux__alert" @retry="load" />
     <div v-else-if="loading && !data" class="panel">
       <el-skeleton animated :rows="3" class="panel__body" aria-label="正在讀取 Chrome 真實使用者數據" />
     </div>
@@ -129,15 +132,15 @@ const slash = (day: string) => day.replaceAll('-', '/')
           <p v-for="item in withoutData" :key="item.form" class="hint" :data-test="`crux-missing-${item.form}`">{{ item.text }}</p>
 
           <AnalyticsMeta :period="newestEnd ? `到 ${slash(newestEnd)} 為止的 28 天` : '最近 28 天'" unit="Chrome 使用者的體驗（不是人數）" :as-of="data.as_of" :coverage="data.origin ?? ''" />
-          <p class="hint">網域 2026/11/11 才從舊網站換過來，前幾週的數字混有舊網站的資料。</p>
+          <p v-if="latestMixed" class="hint">網域 2026/11/11 才從舊網站換過來，前幾週的數字混有舊網站的資料。</p>
 
-          <details v-if="trends.length" class="crux__trend" data-test="crux-trend">
-            <summary>近 25 週走勢</summary>
+          <AnalyticsExplainer v-if="trends.length" summary="近 25 週走勢" class="crux__trend" data-test="crux-trend">
+            <p v-if="trendMixed" class="hint">網域 2026/11/11 才從舊網站換過來，{{ slash(NEW_SITE_ONLY_FROM) }} 以前的混有舊網站的資料。</p>
             <div v-for="trend in trends" :key="trend.device.form_factor" class="crux__scroll" role="region" tabindex="0" :aria-label="`${CRUX_DEVICE_LABELS[trend.device.form_factor]}近 25 週（可左右捲動）`">
               <table class="crux__table crux__table--trend">
                 <caption>{{ CRUX_DEVICE_LABELS[trend.device.form_factor] }}</caption>
                 <thead>
-                  <tr><th scope="col">到這天為止的 28 天</th><th v-for="metric in CRUX_METRICS" :key="metric.key" scope="col" class="num">{{ VITAL_LABELS[metric.vital].name }}</th></tr>
+                  <tr><th scope="col" class="crux__until">到這天為止的 28 天</th><th v-for="metric in CRUX_METRICS" :key="metric.key" scope="col" class="num">{{ VITAL_LABELS[metric.vital].name }}</th></tr>
                 </thead>
                 <tbody>
                   <tr v-for="week in trend.weeks" :key="week.last_date">
@@ -147,7 +150,7 @@ const slash = (day: string) => day.replaceAll('-', '/')
                 </tbody>
               </table>
             </div>
-          </details>
+          </AnalyticsExplainer>
 
           <AnalyticsExplainer>
             <p>數字是 Google 從使用 Chrome 的訪客蒐集到的真實體驗，不是官網自己量的；每 4 位訪客中有 3 位的體驗不比這個數字差。</p>
@@ -156,7 +159,7 @@ const slash = (day: string) => day.replaceAll('-', '/')
         </template>
       </div>
     </section>
-  </section>
+  </div>
 </template>
 
 <style scoped>
@@ -217,8 +220,10 @@ const slash = (day: string) => day.replaceAll('-', '/')
   font-weight: 500;
 }
 
+/* 「良好：0.1 以下，越小越穩」要換行時在標點後面，不留一個「穩」字。 */
 .crux__table tbody th {
   font-weight: 400;
+  word-break: keep-all;
 }
 
 .crux__table .num {
@@ -257,16 +262,6 @@ const slash = (day: string) => day.replaceAll('-', '/')
   white-space: nowrap;
 }
 
-.crux__trend {
-  font-size: var(--text-sm);
-}
-
-.crux__trend summary {
-  min-height: 28px;
-  color: var(--admin-accent-strong);
-  cursor: pointer;
-}
-
 .crux__scroll {
   overflow-x: auto;
   margin-top: 8px;
@@ -288,6 +283,10 @@ const slash = (day: string) => day.replaceAll('-', '/')
   padding: 6px 10px;
 }
 
+.crux__until {
+  white-space: nowrap;
+}
+
 @media (max-width: 720px) {
   .crux__table th,
   .crux__table td {
@@ -299,8 +298,5 @@ const slash = (day: string) => day.replaceAll('-', '/')
     padding-left: 0;
   }
 
-  .crux__trend summary {
-    min-height: 44px;
-  }
 }
 </style>

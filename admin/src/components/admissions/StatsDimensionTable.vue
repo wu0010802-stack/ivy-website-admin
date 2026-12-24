@@ -1,9 +1,9 @@
 <script setup lang="ts" generic="Row extends Record<string, unknown>">
 import { computed, ref, useId } from 'vue'
-import { NO_VALUE, barWidth, formatRange, formatRate, rateCsvCell, toRange, type StatsColumn } from '../../admissions/statsFormat'
+import { NO_VALUE, SMALL_SAMPLE, barWidth, formatRange, formatRate, rateCsvCell, toRange, type StatsColumn } from '../../admissions/statsFormat'
 import AnalyticsExplainer from '../analytics/AnalyticsExplainer.vue'
 import { notifyError } from '../../composables/notify'
-import { useNarrowScreen } from '../../composables/useNarrowScreen'
+import { PHONE_ON_SCREEN, useNarrowScreen } from '../../composables/useNarrowScreen'
 import { buildCsv, downloadCsv, rocMonthCsv, type CsvCell } from '../../utils/csv'
 
 // 統計的共用表格：標題＋表格，bar 欄在數字旁畫 CSS 長條（規格 10：不新增圖表套件，
@@ -46,8 +46,11 @@ const props = withDefaults(
     compact?: boolean
     /** 區間條上的參考線：這張表全體的比率（百分比）。 */
     average?: number | null
+    /** 比率的分母是哪一欄（例如 visit）：不到 10 筆的比率字色淡一階，按比率排序時排在後面（2026-12-23）。
+     *  不然 3 位裡 3 位預繳的那一列永遠是第一名。 */
+    sampleKey?: string
   }>(),
-  { numbered: false, caption: '', captionCollapsed: false, exportFilename: '', actionLabel: '', nameAction: '', collapsedRows: 0, sortable: false, pinLast: '', compact: false, average: null },
+  { numbered: false, caption: '', captionCollapsed: false, exportFilename: '', actionLabel: '', nameAction: '', collapsedRows: 0, sortable: false, pinLast: '', compact: false, average: null, sampleKey: '' },
 )
 
 const emit = defineEmits<{ action: [row: Row]; 'name-action': [row: Row] }>()
@@ -72,6 +75,8 @@ const sortHint = (column: StatsColumn) => {
   const dir = sort.value?.key === column.key ? sort.value.dir : null
   return `${column.label}，${dir === 'desc' ? '目前由大到小，按一下改成由小到大' : dir === 'asc' ? '目前由小到大，按一下取消排序' : '按一下由大到小排序'}`
 }
+const isSmall = (row: Row) => Boolean(props.sampleKey) && toNumber(row[props.sampleKey]) < SMALL_SAMPLE
+const byRate = computed(() => props.columns.find((column) => column.key === sort.value?.key)?.kind === 'rate')
 const isPinned = (row: Row) => Boolean(props.pinLast) && nameColumn.value !== undefined && row[nameColumn.value.key] === props.pinLast
 const sortedRows = computed<readonly Row[]>(() => {
   const state = sort.value
@@ -81,6 +86,8 @@ const sortedRows = computed<readonly Row[]>(() => {
   return [...props.rows].sort((a, b) => {
     const pinned = Number(isPinned(a)) - Number(isPinned(b))
     if (pinned || !state) return pinned
+    const small = byRate.value ? Number(isSmall(a)) - Number(isSmall(b)) : 0
+    if (small) return small
     const [x, y] = [valueOf(a), valueOf(b)]
     if (x === null || y === null) return Number(x === null) - Number(y === null)
     return (x - y) * sign
@@ -103,12 +110,12 @@ function interval(row: Row, column: StatsColumn) {
   }
 }
 
-// split 欄：「20人 / 80.0%」拆成上面 80.0%、下面 20人；不是這個寫法（「—」）就整格照寫。
-function splitCell(row: Row, column: StatsColumn): { main: string; sub: string } | null {
+// split 欄：「20人 / 80.0%」拆成上面 80.0%、下面 20人；不是這個寫法（「—」）就整格照寫。不到 10 人的淡一階。
+function splitCell(row: Row, column: StatsColumn): { main: string; sub: string; small: boolean } | null {
   const value = row[column.key]
   if (typeof value !== 'string') return null
   const [sub, main, ...rest] = value.split(' / ')
-  return sub && main && !rest.length ? { main, sub } : null
+  return sub && main && !rest.length ? { main, sub, small: Number.parseInt(sub, 10) < SMALL_SAMPLE } : null
 }
 
 // 每個 bar 欄的最大值：長條以它為 100%；欄位指定 barMax 時（數值本身就是比例的欄）改用它。
@@ -116,6 +123,15 @@ const maxima = computed(() => {
   const result: Record<string, number> = {}
   for (const column of props.columns) {
     if (column.kind === 'bar') result[column.key] = column.barMax ?? Math.max(0, ...props.rows.map((row) => toNumber(row[column.key])))
+  }
+  return result
+})
+
+// 長條後面的數字留一樣寬：位數不同時（100、82、5）長條的起點才會對齊，長短才比得起（2026-12-23）。
+const barDigits = computed(() => {
+  const result: Record<string, string> = {}
+  for (const column of props.columns) {
+    if (column.kind === 'bar') result[column.key] = `${Math.max(1, ...props.rows.map((row) => display(row, column).length))}ch`
   }
   return result
 })
@@ -142,7 +158,7 @@ const rowAria = (label: string, row: Row, index: number) => {
 const actionAria = (row: Row, index: number) => rowAria(props.actionLabel, row, index)
 const nameActionAria = (row: Row, index: number) => rowAria(props.nameAction, row, index)
 // 名稱連結只放在 sticky 名稱欄（橫捲時一直看得到）；沒有 sticky 欄的表手機上照舊用按鈕欄。
-const narrow = useNarrowScreen()
+const narrow = useNarrowScreen(PHONE_ON_SCREEN)
 const stickyName = computed(() => Boolean(nameColumn.value?.sticky))
 const nameButtons = computed(() => Boolean(props.nameAction) && stickyName.value)
 const nameLinks = computed(() => Boolean(props.actionLabel) && narrow.value && stickyName.value && !nameButtons.value)
@@ -193,7 +209,7 @@ function exportCsv() {
 </script>
 
 <template>
-  <section class="stats-block" :class="{ 'stats-block--compact': compact }" :aria-labelledby="headingId">
+  <section class="stats-block" :class="{ 'stats-block--compact': compact, 'has-interval': hasInterval }" :aria-labelledby="headingId">
     <div class="stats-block__head">
       <h3 :id="headingId" class="stats-block__title">{{ title }}</h3>
       <el-button
@@ -218,10 +234,11 @@ function exportCsv() {
         <span><i class="stats-legend__dot" aria-hidden="true" />實際比率</span>
         <span><i class="stats-legend__range" aria-hidden="true" />可能範圍</span>
         <span v-if="average !== null"><i class="stats-legend__avg" aria-hidden="true" />全體平均 <span class="num">{{ formatRate(average) }}</span></span>
+        <span v-if="rows.some(isSmall)" data-test="stats-small-sample">不到 {{ SMALL_SAMPLE }} 位的比率字色較淡，依預繳率排序時排在後面</span>
       </p>
       <AnalyticsExplainer class="stats-block__how" summary="怎麼看可能範圍" data-test="stats-explainer">
         <p>可能範圍：依筆數估計真實預繳率大概落在哪裡。筆數少時範圍寬，而且會往這張表的全體平均靠，所以 3 筆裡 3 筆不代表比較好。</p>
-        <p>兩列的色條大部分重疊，就還分不出誰高誰低。</p>
+        <p>兩列的色條大部分重疊，就還分不出誰高誰低。人數少的列，代表實際比率的點可能落在色條外面：色條已經往全體平均靠了，點還沒有。</p>
       </AnalyticsExplainer>
     </template>
     <p v-if="!rows.length" class="stats-block__empty">{{ emptyText }}</p>
@@ -269,7 +286,7 @@ function exportCsv() {
                 <span class="stats-bar" aria-hidden="true">
                   <span class="stats-bar__fill" :style="{ width: barWidth(toNumber(row[column.key]), maxima[column.key] ?? 0) }" />
                 </span>
-                <span class="num">{{ display(row, column) }}</span>
+                <span class="num stats-bar__value" :style="{ minWidth: barDigits[column.key] }">{{ display(row, column) }}</span>
               </td>
               <td v-else-if="column.kind === 'range' && column.rangeOf" class="stats-table__number stats-table__interval">
                 <span class="stats-interval" aria-hidden="true">
@@ -277,13 +294,13 @@ function exportCsv() {
                   <span v-if="average !== null" class="stats-interval__avg" :style="{ left: percentStyle(average) }" />
                   <span v-if="interval(row, column).dot" class="stats-interval__dot" :style="{ left: interval(row, column).dot! }" />
                 </span>
-                <span class="num stats-interval__text">{{ display(row, column) }}</span>
+                <span class="num stats-interval__text" :class="{ 'is-small-sample': isSmall(row) }">{{ display(row, column) }}</span>
               </td>
               <td v-else-if="column.kind === 'split' && splitCell(row, column)" class="stats-table__number stats-table__split">
-                <span class="num">{{ splitCell(row, column)!.main }}</span>
+                <span class="num" :class="{ 'is-small-sample': splitCell(row, column)!.small }">{{ splitCell(row, column)!.main }}</span>
                 <small class="num">{{ splitCell(row, column)!.sub }}</small>
               </td>
-              <td v-else :class="{ 'stats-table__number': isNumeric(column), num: isNumeric(column) }">{{ display(row, column) }}</td>
+              <td v-else :class="{ 'stats-table__number': isNumeric(column), num: isNumeric(column), 'is-small-sample': column.kind === 'rate' && isSmall(row) }">{{ display(row, column) }}</td>
             </template>
             <td v-if="actionColumn" class="stats-table__action">
               <el-button size="small" text type="primary" :aria-label="actionAria(row, index)" @click="emit('action', row)">{{ actionLabel }}</el-button>
@@ -449,8 +466,22 @@ function exportCsv() {
   background: var(--el-color-primary);
 }
 
+.stats-bar__value {
+  display: inline-block;
+  text-align: right;
+}
+
 .stats-block--compact {
   max-width: 760px;
+}
+
+/* 有區間條的表要 815px 左右：原本一律限 760，最後的「可能範圍」被切掉，右邊卻空著（2026-12-23）。 */
+.stats-block--compact.has-interval {
+  max-width: 840px;
+}
+
+.stats-table .is-small-sample {
+  color: var(--ink-3);
 }
 
 .stats-table__row--muted > * {

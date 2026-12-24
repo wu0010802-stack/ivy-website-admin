@@ -8,8 +8,7 @@ export type StatusLevel = SystemStatusItem['level']
 export type StatusSection = 'services' | 'background' | 'datasets' | 'notifications'
 type Detail = Record<string, unknown>
 
-export const LEVEL_LABELS: Record<StatusLevel, string> = { ok: '正常', attention: '要注意', info: '資訊', off: '關閉' }
-export const LEVEL_TAG_TYPES: Record<StatusLevel, 'success' | 'danger' | 'info'> = { ok: 'success', attention: 'danger', info: 'info', off: 'info' }
+export interface StatusTagText { text: string; type: 'success' | 'danger' | 'warning' | 'info' }
 
 export const ITEM_LABELS: Record<string, string> = {
   smtp: '寄信',
@@ -100,11 +99,23 @@ export function itemLabel(item: SystemStatusItem, section: StatusSection): strin
   return (section === 'datasets' ? DATASET_LABELS[item.key] : ITEM_LABELS[item.key]) ?? item.key
 }
 
+// 後端 geo/sync.py 的 _error_text：自己的中文訊息照寫，httpx 與其他例外只留類別名稱。
+// 類別名稱園方看不懂（2026-12-22）：連線問題換成白話，其他的說清楚要找誰、把代碼留給技術人員。
+const UNREACHABLE = /(Connect|Read|Write|Pool)(Timeout|Error)$|(RemoteProtocol|Proxy)Error$/
+function syncReason(error: unknown): string {
+  const raw = text(error)
+  if (UNREACHABLE.test(raw)) return '連不上資料來源的網站，或對方太久沒有回應'
+  const http = raw.match(/HTTP (\d{3})$/)
+  if (http) return `資料來源網站回應錯誤（${http[1]}）`
+  const code = raw.match(/^下載或匯入失敗：(\w+)$/)
+  return code ? `資料處理時出錯，請技術人員查看（${code[1]}）` : raw
+}
+
 function describeDataset(item: SystemStatusItem, d: Detail): string {
   // 正式站自動下載連不到門牌來源（計畫裁定 P4）：過期或失敗都請人手動匯入。
   if (item.key === 'doorplates' && item.level === 'attention') return '門牌超過 35 天沒換版，或自動下載失敗：請到電腦上用匯入指令更新門牌（每月一次）'
-  if (!d.imported) return d.error ? `還沒匯入成功：${text(d.error)}` : '尚未匯入'
-  if (d.error) return `最近一次同步失敗：${text(d.error)}`
+  if (!d.imported) return d.error ? `還沒匯入成功：${syncReason(d.error)}` : '尚未匯入'
+  if (d.error) return `最近一次同步失敗：${syncReason(d.error)}`
   // auto_sync_off：這一列的更新不由自動同步負責（後端只在已匯入的非門牌列帶 true），過期只是資訊。
   if (d.stale) return `超過 ${count(d.stale_days)} 天沒有更新${d.auto_sync_off ? '（自動同步沒開，資料不會自己更新）' : ''}`
   const version = text(d.label) ? `版本 ${text(d.label)}・` : ''
@@ -266,6 +277,35 @@ export function describeItem(item: SystemStatusItem, section: StatusSection): st
     default:
       return ''
   }
+}
+
+/** 寄送失敗、排程發布失敗：後端不列入「要注意」（總覽另外有一行），但在這一頁一樣是要去處理的事。 */
+export function needsAction(item: SystemStatusItem, section: StatusSection): boolean {
+  return item.level === 'attention' || (section === 'notifications' && count((item.detail as Detail | null)?.count) > 0)
+}
+
+/** 標籤寫這一列實際的狀態（2026-12-22）：原本 info 一律寫「資訊」，一頁十幾個，連有通知沒送出去也是，看不出哪一列要動手。
+ *  沒有狀態可寫的（素材存在哪裡）回 null，不放標籤。 */
+export function statusTag(item: SystemStatusItem, section: StatusSection): StatusTagText | null {
+  const d = (item.detail ?? {}) as Detail
+  if (item.level === 'ok') return { text: '正常', type: 'success' }
+  if (item.level === 'attention') return { text: '要注意', type: 'danger' }
+  if (item.level === 'off') return { text: '關閉', type: 'info' }
+  if (section === 'notifications') return needsAction(item, section) ? { text: '待處理', type: 'warning' } : { text: '重試中', type: 'info' }
+  if (section === 'datasets') return { text: d.imported ? '沒有更新' : '尚未匯入', type: 'info' }
+  if (d.sink) return { text: '測試用', type: 'info' }
+  if (d.configured === false) return { text: '未設定', type: 'info' }
+  // 個資自動清理是 info 時就是開著（關著是 off）。
+  return d.enabled || item.key === 'retention_auto_run' ? { text: '開啟', type: 'info' } : null
+}
+
+/** 標籤已經寫了「關閉」「未設定」，說明就從後面接著寫；整句只有那幾個字時回空字串，不放說明。 */
+export function describeAfterTag(item: SystemStatusItem, section: StatusSection): string {
+  const body = describeItem(item, section)
+  const tag = statusTag(item, section)?.text
+  if (!tag || !body.startsWith(tag)) return body
+  const rest = body.slice(tag.length)
+  return !rest || /^[：，]/.test(rest) ? rest.slice(1) : body
 }
 
 export function itemLink(item: SystemStatusItem, section: StatusSection): { to: string; label: string } | null {

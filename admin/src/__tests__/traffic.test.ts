@@ -1,23 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
-import SiteTrafficPanel from '../components/SiteTrafficPanel.vue'
+import SpeedPanel from '../components/analytics/SpeedPanel.vue'
 import { api } from '../api/client'
-import { MIN_VITAL_SAMPLES, formatVital, trafficPageLabel, vitalRating, vitalTable, type TrafficSummary, type TrafficVital } from '../api/traffic'
+import { MIN_VITAL_SAMPLES, formatVital, trafficPageLabel, vitalRating, vitalTable, type TrafficSummary } from '../api/traffic'
+import { trafficSummary, vital } from './analyticsFixtures'
 
 const wrappers: VueWrapper[] = []
 afterEach(() => { wrappers.forEach(wrapper => wrapper.unmount()); wrappers.length = 0; vi.restoreAllMocks() })
 
-const vital = (metric: TrafficVital['metric'], device: TrafficVital['device'], p75: number, samples: number, rating: TrafficVital['rating'] = 'good'): TrafficVital =>
-  ({ metric, device, p75, samples, rating })
-
-const traffic = (days = 28): TrafficSummary => ({
-  as_of: '2026-10-03T06:05:00Z',
-  days, since: '2026-09-02', until: '2026-09-29', total_views: 120,
-  daily: [{ day: '2026-09-29', views: 7 }],
-  pages: [{ page: 'home', campus_key: null, views: 80 }, { page: 'campus', campus_key: 'yihua', views: 40 }],
-  devices: { mobile: 90, desktop: 30 },
+const traffic = (over: Partial<TrafficSummary> = {}) => trafficSummary({
+  since: '2026-11-26', until: '2026-12-23',
   vitals: [vital('CLS', 'mobile', 0.02, 50), vital('LCP', 'mobile', 3200, 50, 'needs_improvement'), vital('LCP', 'desktop', 5100, 3, 'poor')],
+  ...over,
 })
 
 describe('官網瀏覽與速度', () => {
@@ -52,59 +47,30 @@ describe('官網瀏覽與速度', () => {
   })
 })
 
-describe('瀏覽統計面板', () => {
-  async function mountPanel() {
-    const get = vi.spyOn(api, 'get').mockResolvedValue(traffic() as never)
-    const wrapper = mount(SiteTrafficPanel, { global: { plugins: [ElementPlus] } })
+// 2026-12-23：瀏覽次數併進「總覽」（每日數字）與「看了什麼」（各頁），這個面板只剩網頁速度，在「網站狀況」。
+describe('網頁速度面板', () => {
+  async function mountPanel(data: TrafficSummary = traffic()) {
+    const get = vi.spyOn(api, 'get').mockResolvedValue(data as never)
+    const wrapper = mount(SpeedPanel, { global: { plugins: [ElementPlus] } })
     wrappers.push(wrapper)
     await flushPromises()
     return { wrapper, get }
   }
 
-  it('期間由頁首共用的那一組決定，面板自己不放選單；說明寫清楚算了哪些頁面', async () => {
+  it('期間由頁首共用的那一組決定，面板自己不放選單；寫期間、單位與更新時間', async () => {
     const { wrapper, get } = await mountPanel()
     expect(get).toHaveBeenCalledWith('/admin/analytics/traffic?days=28')
-    // 第一個標題就是資料本身，後面跟著這批資料的實際日期。
-    expect(wrapper.find('h2').text()).toBe('瀏覽次數09/02–09/29')
+    expect(wrapper.get('h2').text()).toContain('網頁速度')
     expect(wrapper.findComponent({ name: 'ElSelect' }).exists()).toBe(false)
-    const text = wrapper.text()
-    // 2026-09-30 起內頁也回報瀏覽：說明要寫進去，並提醒跨過這天的期間不能直接比。
-    expect(text).toContain('首頁、五校介紹頁、預約參觀頁')
-    expect(text).toContain('2026/09/30 起也計入關於我們、特色教學、常春藤環境、入學資訊與最新消息')
-    expect(text).toContain('不能直接比較')
-    expect(text).not.toContain('還沒有計入')
-    expect(text).not.toContain('只計算公開頁面')
-  })
-
-  // 2026-11-12 QA L33：瀏覽量少時 Math.round(3 / 7) 是 0，畫面變成「這段期間 3、平均每天 0 次」自相矛盾。
-  describe('平均每天', () => {
-    const days = (count: number) => Array.from({ length: count }, (_, i) => ({ day: `2026-09-${String(i + 1).padStart(2, '0')}`, views: 0 }))
-    async function averageHint(total: number, count: number) {
-      vi.spyOn(api, 'get').mockResolvedValue({ ...traffic(), total_views: total, daily: days(count) } as never)
-      const wrapper = mount(SiteTrafficPanel, { global: { plugins: [ElementPlus] } })
-      wrappers.push(wrapper)
-      await flushPromises()
-      return wrapper.get('.traffic__stats .stat__hint').text()
-    }
-
-    it('有瀏覽卻平均不到 1 次：寫「不到 1 次」，不寫 0', async () => {
-      expect(await averageHint(3, 7)).toBe('平均每天不到 1 次')
-      expect(await averageHint(1, 28)).toBe('平均每天不到 1 次')
-      // 0.57 過去四捨五入成 1，也是不到 1。
-      expect(await averageHint(4, 7)).toBe('平均每天不到 1 次')
-    })
-
-    it('1 次以上維持整數；真的沒有瀏覽才寫 0', async () => {
-      expect(await averageHint(7, 7)).toBe('平均每天 1 次')
-      expect(await averageHint(120, 28)).toBe('平均每天 4 次')
-      expect(await averageHint(292, 28)).toBe('平均每天 10 次')
-      expect(await averageHint(0, 7)).toBe('平均每天 0 次')
-    })
+    const meta = wrapper.get('.analytics-meta').text()
+    expect(meta).toContain('期間 2026/11/26–2026/12/23')
+    expect(meta).toContain('單位：每一次開啟網頁量到的速度')
+    expect(meta).toContain('更新 12/23 12:05')
   })
 
   it('速度表用白話，不出現百分位與縮寫；次數太少標「樣本太少」', async () => {
     const { wrapper } = await mountPanel()
-    const table = wrapper.find('.traffic__vitals')
+    const table = wrapper.get('.speed__table')
     const text = table.text()
     for (const jargon of ['p75', '百分位', 'LCP', 'INP', 'CLS']) expect(wrapper.text()).not.toContain(jargon)
     expect(table.findAll('tbody tr')).toHaveLength(2)
@@ -113,7 +79,25 @@ describe('瀏覽統計面板', () => {
     expect(text).toContain('樣本太少')
     expect(text).not.toContain('不佳')
     expect(text).toContain('量測 3 次')
-    expect(table.find('tbody th').attributes('title')).toBe('LCP')
+    expect(table.get('tbody th').attributes('title')).toBe('LCP')
+  })
+
+  it('沒有速度資料時收成一列、只寫一句，不畫空表', async () => {
+    const { wrapper } = await mountPanel(traffic({ vitals: [] }))
+    expect(wrapper.get('.speed').classes()).toContain('is-empty')
+    expect(wrapper.text()).toContain('這段期間還沒有速度資料。')
+    expect(wrapper.find('.speed__table').exists()).toBe(false)
+  })
+
+  it('沒切到「網站狀況」不讀；切過來才讀', async () => {
+    const get = vi.spyOn(api, 'get').mockResolvedValue(traffic() as never)
+    const wrapper = mount(SpeedPanel, { props: { active: false }, global: { plugins: [ElementPlus] } })
+    wrappers.push(wrapper)
+    await flushPromises()
+    expect(get).not.toHaveBeenCalled()
+    await wrapper.setProps({ active: true })
+    await flushPromises()
+    expect(get).toHaveBeenCalledTimes(1)
   })
 
   it('換期間時保留舊數字、整塊淡一點，並告訴頁首正在更新', async () => {
@@ -124,37 +108,24 @@ describe('瀏覽統計面板', () => {
     await flushPromises()
     expect(get).toHaveBeenLastCalledWith('/admin/analytics/traffic?days=7')
     expect(wrapper.find('.el-skeleton').exists()).toBe(false)
-    expect(wrapper.find('.traffic__grid').classes()).toContain('is-updating')
+    expect(wrapper.get('.speed').classes()).toContain('is-updating')
     expect(wrapper.emitted('updating')!.at(-1)).toEqual([true])
-    resolve({ ...traffic(7), since: '2026-09-23' })
+    resolve(traffic({ days: 7, since: '2026-12-17' }))
     await flushPromises()
-    expect(wrapper.find('h2').text()).toBe('瀏覽次數09/23–09/29')
-    expect(wrapper.find('.traffic__grid').classes()).not.toContain('is-updating')
+    expect(wrapper.get('.analytics-meta').text()).toContain('期間 2026/12/17–2026/12/23')
+    expect(wrapper.get('.speed').classes()).not.toContain('is-updating')
     expect(wrapper.emitted('updating')!.at(-1)).toEqual([false])
   })
-})
 
-describe('每日瀏覽趨勢', () => {
-  async function mountWith(daily: TrafficSummary['daily']) {
-    vi.spyOn(api, 'get').mockResolvedValue({ ...traffic(), daily } as never)
-    const wrapper = mount(SiteTrafficPanel, { global: { plugins: [ElementPlus] } })
-    wrappers.push(wrapper)
+  it('換期間讀不到：上一段的數字留著，寫明下面還是哪一段，可以重新載入', async () => {
+    const { wrapper, get } = await mountPanel()
+    get.mockRejectedValueOnce(new Error('down'))
+    await wrapper.setProps({ days: 7 })
     await flushPromises()
-    return wrapper
-  }
-
-  it('每天一根直條；期間包含 09/30 時標出內頁開始計入', async () => {
-    const wrapper = await mountWith([
-      { day: '2026-09-29', views: 3 }, { day: '2026-09-30', views: 5 }, { day: '2026-10-01', views: 1 },
-    ])
-    expect(wrapper.findAll('.daily-bars__col')).toHaveLength(3)
-    expect(wrapper.text()).toContain('09/30 起：')
-    expect(wrapper.text()).toContain('單位：瀏覽次數')
-    expect(wrapper.text()).toContain('10/03 14:05')
-  })
-
-  it('期間不含 09/30 時不畫標記', async () => {
-    const wrapper = await mountWith([{ day: '2026-10-02', views: 3 }, { day: '2026-10-03', views: 4 }])
-    expect(wrapper.text()).not.toContain('09/30 起：')
+    expect(wrapper.get('[data-test="load-failure"]').text()).toContain('讀不到網頁速度。下面還是 2026/11/26–2026/12/23 的數字。')
+    expect(wrapper.find('.speed__table').exists()).toBe(true)
+    await wrapper.get('[data-test="load-failure"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="load-failure"]').exists()).toBe(false)
   })
 })

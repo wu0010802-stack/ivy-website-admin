@@ -73,7 +73,10 @@ onMounted(editor.load)
 <template>
   <ContentEditor :editor="editor">
     <template #lead>
-      預約按鈕與隱私說明的文字。各校採用哪種預約方式（表單、LINE、電話）在
+      預約按鈕與隱私說明的文字。
+    </template>
+    <template #lead-more>
+      各校採用哪種預約方式（表單、LINE、電話）在
       <router-link to="/booking">各校預約方式</router-link> 設定。
     </template>
 

@@ -91,7 +91,7 @@ function submit() {
 </script>
 
 <template>
-  <el-dialog :model-value="modelValue" :title="`編輯資料　${student.child_name}`" width="560px" class="roster-dialog" @update:model-value="emit('update:modelValue', $event)">
+  <el-dialog :model-value="modelValue" :title="`編輯資料　${student.child_name}`" width="560px" top="5vh" class="roster-dialog dialog-fit" destroy-on-close @update:model-value="emit('update:modelValue', $event)">
     <div class="roster-form">
       <div class="roster-form__row">
         <label>幼生姓名<input v-model="form.child_name" maxlength="50" /></label>

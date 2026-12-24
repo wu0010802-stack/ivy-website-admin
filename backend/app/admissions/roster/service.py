@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
 from datetime import date, datetime, timezone
 
 from sqlalchemy import func, select, text
@@ -313,6 +314,13 @@ def clean_names(raw: list[str]) -> list[str]:
     return names
 
 
+def check_planned_entry(planned: date | None, deposited: date | None) -> None:
+    """預定入園日不能早於預繳日期。新增與編輯共用（2026-12-24）：原本只有編輯會擋，補登時忘了改預繳日期（預設今天）
+    也收，之後反而改不動。"""
+    if planned is not None and deposited is not None and planned < deposited:
+        raise RosterError(422, "ROSTER_TARGET_TERM_INVALID", "預定入園日不能早於預繳日期，請檢查這兩個日期")
+
+
 async def create_students(
     db: AsyncSession, campus_key: str, data: StudentsCreate, user_id: uuid.UUID
 ) -> tuple[list[RosterStudent], list[str]]:
@@ -335,6 +343,7 @@ async def create_students(
             raise RosterError(422, "ROSTER_TARGET_TERM_INVALID", "入學學期只能是這學年的上學期、下學期，或下學年的上學期")
         school_year = target_year
         deposit_date = pending.deposit_date
+        check_planned_entry(planned, deposit_date)
     room = None
     if data.class_id is not None:
         room = (await lock_classes(db, {data.class_id})).get(data.class_id)
@@ -420,20 +429,27 @@ async def update_student(db: AsyncSession, student: RosterStudent, data: Student
     for name in ("planned_entry_date", "deposit_date", "target_school_year", "target_semester"):
         if name in fields and not pending:
             raise refuse("只有預繳未入園的幼生能改預繳日期、預定入園日與入學學期")
-    if values.get("planned_entry_date") is not None:
-        values["target_school_year"], values["target_semester"] = calc.term_for_date(values["planned_entry_date"])
-        fields |= {"target_school_year", "target_semester"}
+    if fields & {"planned_entry_date", "deposit_date", "target_school_year", "target_semester"}:
+        # 用合併後的值比：只改預繳日期、或只改入學學期時，也要和已經存著的預定入園日對得上。
+        planned_day = values.get("planned_entry_date", student.planned_entry_date)
+        check_planned_entry(planned_day, values.get("deposit_date", student.deposit_date))
+        term = calc.term_for_date(planned_day) if planned_day is not None else None
+        if term is not None and "planned_entry_date" in fields:
+            values["target_school_year"], values["target_semester"] = term
+            fields |= {"target_school_year", "target_semester"}
+        elif term is not None and term != (
+            values.get("target_school_year", student.target_school_year),
+            values.get("target_semester", student.target_semester),
+        ) and fields & {"target_school_year", "target_semester"}:
+            raise RosterError(422, "ROSTER_TARGET_TERM_INVALID", "已填預定入園日，入學學期由日期決定；要改學期請先改或清掉預定入園日")
     new_year = values.get("target_school_year")
     if pending and new_year is not None:
         new_semester = values.get("target_semester", student.target_semester)
-        planned_day = values.get("planned_entry_date")
-        deposited = values.get("deposit_date", student.deposit_date)
         if (
             not student.school_year - 1 <= new_year <= student.school_year + 1
             or (new_year == student.school_year + 1 and new_semester != 1)
-            or (planned_day is not None and deposited is not None and planned_day < deposited)
         ):
-            raise RosterError(422, "ROSTER_TARGET_TERM_INVALID", "入學學期或預定入園日不合理：只能是這學年的上、下學期，或下學年的上學期，而且不能早於預繳日期")
+            raise RosterError(422, "ROSTER_TARGET_TERM_INVALID", "入學學期或預定入園日不合理：只能是這學年的上、下學期，或下學年的上學期")
     if new_year is not None and new_year != student.school_year:
         if room is not None and room.school_year != new_year:
             raise _year_mismatch()
@@ -744,6 +760,79 @@ def _gap_for(students: list[RosterStudent], school_year: int, as_of: date) -> ca
     return calc.compute_gap((facts_of(s, None) for s in counted), school_year=school_year, as_of=as_of)
 
 
+async def _gap_blocks(
+    db: AsyncSession, campus_key: str, school_year: int, rooms: list[RosterClass], gap: calc.Gap
+) -> tuple[GapBlockOut, GapBlockOut]:
+    """缺額統計的兩個區塊：這學期預估（對各班目標）、下學年預估（對年級計畫名額）。"""
+    class_targets: dict[str, int | None] = {g: None for g in calc.GRADE_ORDER}
+    for room in rooms:
+        if room.target_seats is not None:
+            class_targets[room.grade] = (class_targets[room.grade] or 0) + room.target_seats
+    intake = {
+        row.grade: row.target_seats
+        for row in await db.scalars(
+            select(GradeIntakeTarget).where(
+                GradeIntakeTarget.campus_key == campus_key,
+                GradeIntakeTarget.school_year == school_year + 1,
+                GradeIntakeTarget.semester == 1,
+            )
+        )
+    }
+    current_rows = {
+        "enrolled": _with_total(gap.enrolled),
+        "pending_s1": _with_total(gap.pending_s1),
+        "pending_s2": _with_total(gap.pending_s2),
+        "estimate": _with_total(gap.estimate),
+    }
+    next_rows = {
+        "promoted": _with_total(gap.promoted),
+        "leaving": _with_total(gap.leaving),
+        "repeating": _with_total(gap.repeating),
+        "pending_next": _with_total(gap.pending_next),
+        "estimate_next": _with_total(gap.estimate_next),
+    }
+    return (
+        _block(current_rows, class_targets, "estimate", await _tier_row(db, campus_key, school_year, 2)),
+        _block(
+            next_rows,
+            {g: intake.get(g) for g in calc.GRADE_ORDER},
+            "estimate_next",
+            await _tier_row(db, campus_key, school_year + 1, 1),
+        ),
+    )
+
+
+@dataclass(frozen=True)
+class GapOutlook:
+    """招生進度要的缺額：這學年下學期、下一個 8 月，與預估多算的人數。"""
+
+    current: GapBlockOut
+    next: GapBlockOut
+    # 看板已經退預繳（或刪除、退回已訪視）、編班表還掛著預繳的幼生：同編班表那一列的提醒，預估會多算這幾位。
+    stale_deposits: int
+
+
+async def gap_outlook(db: AsyncSession, campus_key: str, school_year: int, as_of: date) -> GapOutlook | None:
+    """招生進度的「離目標還差幾位」（2026-12-23）：和編班與缺額頁同一支算法，只是不帶名單。
+    這一學年還沒有在籍幼生的回 None：看板標記預繳會自動在編班表多一位待編班的幼生，沒在用編班表的學校
+    只看得到那幾位，拿來對目標會差很多。"""
+    rooms, students = await _load_for_year(db, campus_key, school_year)
+    if not any(s.school_year == school_year and s.status == "enrolled" for s in students):
+        return None
+    current, following = await _gap_blocks(db, campus_key, school_year, rooms, _gap_for(students, school_year, as_of))
+    notices = await sync.board_notices(db, students)
+    # 只算真的在預估裡的（同 calc 的條件）：入學更後面的學期、或沒有年級（未滿 2 歲）的不影響離目標還差幾位，
+    # 在這一學年的編班表上也找不到人可以處理。
+    counted = {(school_year, 1), (school_year, 2), (school_year + 1, 1)}
+    stale = sum(
+        1 for s in students
+        if notices.get(s.id) == "deposit_removed"
+        and (s.target_school_year, s.target_semester) in counted
+        and s.grade is not None
+    )
+    return GapOutlook(current=current, next=following, stale_deposits=stale)
+
+
 async def build_roster(db: AsyncSession, campus_key: str, school_year: int, as_of: date | None) -> RosterOut:
     today = today_local()
     as_of = as_of or as_of_window(school_year)[1]
@@ -781,7 +870,6 @@ async def build_roster(db: AsyncSession, campus_key: str, school_year: int, as_o
 
     class_outs: list[ClassWithStudentsOut] = []
     grade_totals = {g: {"count": 0, "returning": 0, "new": 0, "pending": 0} for g in calc.GRADE_ORDER}
-    class_targets: dict[str, int | None] = {g: None for g in calc.GRADE_ORDER}
     for room in rooms:
         members = in_class[room.id]
         class_outs.append(
@@ -792,37 +880,13 @@ async def build_roster(db: AsyncSession, campus_key: str, school_year: int, as_o
                 gap=None if room.target_seats is None else len(members) - room.target_seats,
             )
         )
-        if room.target_seats is not None:
-            class_targets[room.grade] = (class_targets[room.grade] or 0) + room.target_seats
         totals = grade_totals[room.grade]
         for member in members:
             totals["count"] += 1
             totals["pending"] += member.status == "pending"
             totals["new" if calc.is_new(facts_of(member, room.grade), school_year) else "returning"] += 1
 
-    intake = {
-        row.grade: row.target_seats
-        for row in await db.scalars(
-            select(GradeIntakeTarget).where(
-                GradeIntakeTarget.campus_key == campus_key,
-                GradeIntakeTarget.school_year == school_year + 1,
-                GradeIntakeTarget.semester == 1,
-            )
-        )
-    }
-    current_rows = {
-        "enrolled": _with_total(gap.enrolled),
-        "pending_s1": _with_total(gap.pending_s1),
-        "pending_s2": _with_total(gap.pending_s2),
-        "estimate": _with_total(gap.estimate),
-    }
-    next_rows = {
-        "promoted": _with_total(gap.promoted),
-        "leaving": _with_total(gap.leaving),
-        "repeating": _with_total(gap.repeating),
-        "pending_next": _with_total(gap.pending_next),
-        "estimate_next": _with_total(gap.estimate_next),
-    }
+    current, following = await _gap_blocks(db, campus_key, school_year, rooms, gap)
     snapshots = await db.scalars(
         select(RosterSnapshot)
         .where(RosterSnapshot.campus_key == campus_key, RosterSnapshot.school_year == school_year)
@@ -838,13 +902,8 @@ async def build_roster(db: AsyncSession, campus_key: str, school_year: int, as_o
         next_year=[out(s) for s in next_year],
         gone=[out(s) for s in gone],
         grade_totals={g: GradeTotalOut(**v) for g, v in grade_totals.items()},
-        current=_block(current_rows, class_targets, "estimate", await _tier_row(db, campus_key, school_year, 2)),
-        next=_block(
-            next_rows,
-            {g: intake.get(g) for g in calc.GRADE_ORDER},
-            "estimate_next",
-            await _tier_row(db, campus_key, school_year + 1, 1),
-        ),
+        current=current,
+        next=following,
         underage_enrolled=gap.underage_enrolled,
         underage_pending=gap.underage_pending,
         missing_birthday=gap.missing_birthday,

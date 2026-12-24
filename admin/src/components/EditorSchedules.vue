@@ -21,6 +21,17 @@ const isPublished = computed(() => props.editor.isPublished.value)
 const isDirty = computed(() => props.editor.isDirty.value)
 const neverPublished = computed(() => props.editor.neverPublished.value)
 const scheduled = computed(() => (props.editor.schedules?.value ?? []).filter((j) => j.status === 'scheduled'))
+// 讀不到排程要講出來，不然看起來像沒有排程（2026-12-24）。
+const failed = computed(() => props.editor.schedulesFailed?.value === true)
+const retrying = ref(false)
+async function retry() {
+  retrying.value = true
+  try {
+    await props.editor.loadSchedules?.()
+  } finally {
+    retrying.value = false
+  }
+}
 // 最近一次到期的排程（清單依排程時間新到舊）；沒有發布（檢查不過）或略過
 // （官網已是較新版本）時寫出原因。之後又成功排程發布、官網換過版本，或有人
 // 按了「知道了」（後端 resolved，和總覽的待辦同一個定義）就不再提。
@@ -92,7 +103,11 @@ async function cancelSchedule(job: PublishJob) {
 </script>
 
 <template>
-  <div v-if="scheduled.length || lastUnpublished" class="editor__schedules">
+  <div v-if="scheduled.length || lastUnpublished || failed" class="editor__schedules">
+    <p v-if="failed" class="is-failed" role="status">
+      {{ scheduled.length ? '讀不到最新的排程，下面是上一次讀到的。' : '讀不到這份內容的排程，不確定有沒有排定自動發布。' }}
+      <el-button text size="small" :loading="retrying" @click="retry">重新讀取</el-button>
+    </p>
     <p v-for="job in scheduled" :key="job.id" class="editor__schedule">
       <span>已排定 <strong class="num">{{ formatDateTime(job.publish_at) }}</strong> 自動發布{{ scheduleTarget(job) }}</span>
       <el-button

@@ -108,7 +108,7 @@ const count = (value: number, show: boolean) => (show ? formatCount(value) : NO_
 
     <p v-if="!campaigns.length" class="hint ads-note">{{ syncedAt ? '這個廣告帳號還沒有投放過的活動。' : '第一次更新完成後，活動會列在這裡。' }}</p>
     <template v-else>
-      <div class="ads-scroll">
+      <div class="ads-scroll" role="region" tabindex="0" aria-label="Meta 活動（可左右捲動）">
         <table class="ads-table">
           <thead>
             <tr>

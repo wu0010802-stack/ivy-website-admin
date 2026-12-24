@@ -28,7 +28,8 @@
 .abh h1{font-size:clamp(2.5rem,1rem + 5vw,5.25rem);line-height:1.16;letter-spacing:.02em}
 .abh h2{font-size:clamp(2rem,1.1rem + 3vw,4rem);line-height:1.24;letter-spacing:.01em}
 .abh-wrap{width:min(100% - 2 * var(--abh-gutter),1280px);margin-inline:auto}
-.abh section[id]{scroll-margin-top:96px}
+/* 章節落點只靠 html 的 scroll-padding-top（同環境頁），不再疊 scroll-margin-top：
+   原本兩個相加，停在上一章的尾巴（2026-12-24）。 */
 .abh-text{font-size:var(--fs-lg);line-height:2;color:var(--muted)}
 /* 引言一句一塊（標點跟著前一句）：換行落在標點後面，不把一個詞拆在兩行。只用在字大、句子短的引言；
    一般段落每一句都比一行長，這樣排反而會留下一兩個字的短行，所以不用。 */
@@ -172,15 +173,23 @@
 .abh-voice-grid{display:grid;gap:clamp(40px,5vw,72px) clamp(20px,2.6vw,36px)}
 .abh-video{position:relative;aspect-ratio:16/9;border-radius:clamp(14px,1.6vw,20px);overflow:hidden;background:var(--ivy-forest)}
 .abh-video iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
-.abh-play{display:block;height:100%}
+.abh-play{position:relative;display:block;height:100%;border-radius:inherit}
 .abh-play img{width:100%;height:100%;object-fit:cover}
 .abh-play-mark{position:absolute;left:clamp(12px,1.4vw,18px);bottom:clamp(12px,1.4vw,18px);display:grid;place-items:center;width:52px;aspect-ratio:1;border-radius:50%;background:var(--yellow);color:var(--ivy-forest)}
 .abh-play-mark .icon{width:42%;height:42%}
-.abh-play:focus-visible{outline-offset:-6px}
+/* 焦點框壓在照片上：單一顏色會和畫面太接近（量到 1.6–2.0:1），米白線夾在兩道深綠中間，深淺照片都看得到（2026-12-24）。
+   框畫在圖片裡面，外框 overflow:hidden 才不會裁掉。 */
+.abh-play:focus-visible{outline:3px solid var(--paper);outline-offset:-7px}
+.abh-play:focus-visible::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 10px var(--ivy-forest);pointer-events:none}
 .abh-voice figcaption{display:grid;gap:8px;margin-top:clamp(14px,1.6vw,20px)}
-/* 「開頭的引號往左掛出去半個字，字才跟底下那行對齊 */
-.abh-voice q{display:block;quotes:"「" "」";text-indent:-.5em;font:700 clamp(1.125rem,1.05rem + .35vw,1.3125rem)/1.65 var(--font);color:var(--ivy-forest)}
+/* 「開頭的引號往左掛出去半個字，字才跟底下那行對齊。
+   引號放在第一句與最後一句的偽元素裡，不用 q 自己的：引號在句子的 inline-block 外面時，一句剛好塞滿欄寬（平板），
+   引號就自己掉一行（2026-12-24）。 */
+.abh-voice q{display:block;quotes:none;font:700 clamp(1.125rem,1.05rem + .35vw,1.3125rem)/1.65 var(--font);color:var(--ivy-forest)}
 .abh-voice small{font-size:var(--fs-sm);color:var(--muted)}
+.abh-voice q .abh-ph:first-child{text-indent:-.5em}
+.abh-voice q .abh-ph:first-child::before{content:"「"}
+.abh-voice q .abh-ph:last-child::after{content:"」"}
 .is-lead .abh-voice q{font-size:clamp(1.375rem,1rem + 1.9vw,2.5rem);line-height:1.5}
 
 /* ---------- 結尾：其他頁面 ---------- */
@@ -283,6 +292,9 @@
   .abh-fine{grid-template-columns:minmax(0,7fr) minmax(0,5fr);column-gap:var(--abh-gap)}
   .abh-hope-grid{grid-template-columns:minmax(0,7fr) minmax(0,5fr);align-items:start;column-gap:var(--abh-gap)}
   .abh-hope h2{margin-top:-.12em}
+  /* 大標字級上限綁欄寬（八個字約 8.1em），不然 1487 以上與 901–1217 會把「第一所」拆開；沒有 cqi 的舊機照原字級。 */
+  .abh-hope-text{container-type:inline-size}
+  .abh .abh-hope-text h2{font-size:min(clamp(2rem,1.1rem + 3vw,4rem),12cqi)}
 }
 @media (min-width:1001px){
   /* 左欄撐到和右邊一樣高，章頭照常捲走，只有年份里程表停在視窗中間一路跟著（有 JS 才出現；年份條收起來）。

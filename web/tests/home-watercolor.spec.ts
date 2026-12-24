@@ -69,6 +69,16 @@ describe('水彩滲接的位置', () => {
     const end = seepOffsets(1, own, screen)
     expect(end.y + end.band * 0.7).toBeLessThanOrEqual(own - screen)
   })
+  it('progress 1 時兩張帶子最底也離開畫面、clip-path 裁滿一個視窗：#campuses 剛好停在這裡，不能留一條撕紙邊（2026-12-24）', () => {
+    for (const [own, screen] of [[4983, 900], [5200, 844], [4000, 568]] as const) {
+      const { band, y, by } = seepOffsets(1, own, screen)
+      expect(y + band + Math.max(0, by)).toBeLessThanOrEqual(own - screen + 0.05)
+      const el = document.createElement('section')
+      Object.defineProperty(el, 'offsetHeight', { value: own })
+      createSeepEdge('blob:a', 'blob:b')(el, 1, screen)
+      expect(Number.parseFloat(/inset\(0(?:px)? 0(?:px)? ([\d.]+)px/.exec(el.style.getPropertyValue('clip-path'))![1]!)).toBeCloseTo(screen, 0)
+    }
+  })
   it('捲越多濕邊越往上；帶高依視窗高度、夾在 200–340px', () => {
     const ys = [0, 0.25, 0.5, 0.75, 1].map((p) => seepOffsets(p, 4000, 844).y)
     expect(ys).toEqual([...ys].sort((a, b) => b - a))

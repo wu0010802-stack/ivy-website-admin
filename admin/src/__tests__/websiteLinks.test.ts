@@ -94,6 +94,10 @@ describe('內容編輯頁的官網連結', () => {
   it('首頁內容與五校介紹（/、/#campuses）在獨立子網域時連到官網', () => {
     expect(editorFor('home_hero', PUBLIC).publicUrl.value).toBe(`${PUBLIC}/`)
     expect(editorFor('campus_profile', PUBLIC, 'yihua').publicUrl.value).toBe(`${PUBLIC}/#campuses`)
+    // 首頁有好幾屏高，直接開到改的那一段，不用自己找（2026-12-22）。
+    expect(editorFor('home_about', PUBLIC).publicUrl.value).toBe(`${PUBLIC}/#about`)
+    expect(editorFor('day_experience', PUBLIC).publicUrl.value).toBe(`${PUBLIC}/#life`)
+    expect(editorFor('home_campus_board', PUBLIC).publicUrl.value).toBe(`${PUBLIC}/#campuses`)
   })
 
   it('草稿預覽留在後台主機：/preview 要帶後台的登入狀態', () => {

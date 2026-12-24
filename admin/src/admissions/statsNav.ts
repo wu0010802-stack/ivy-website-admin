@@ -3,6 +3,7 @@ import type { StatsSub } from './useAdmissionsFilters'
 // 招生統計的導覽（2026-11-20）：十二個子分頁原本平鋪成一排，1440 寬只看得到十個半、手機只看得到五個，
 // 而且頁首的校區與入學學年學期對哪一頁有效看不出來。改成上層四類、下層才是該類的分頁；
 // 「資料匯入」是上傳工具、不是統計，移出分頁列。網址的 sub 不變（舊連結、書籤照用）。
+// 2026-12-23：最前面加「招生進度」（打開的第一頁）；原本的「總覽」改叫「每月統計」，內容與 sub=overview 不變。
 export type StatsGroupKey = 'funnel' | 'booking' | 'market' | 'cross'
 
 export interface StatsGroup {
@@ -12,7 +13,7 @@ export interface StatsGroup {
 }
 
 export const STATS_GROUPS: readonly StatsGroup[] = [
-  { key: 'funnel', label: '招生轉換', subs: ['overview', 'class', 'source', 'staff', 'nodeposit'] },
+  { key: 'funnel', label: '招生轉換', subs: ['progress', 'overview', 'class', 'source', 'staff', 'nodeposit'] },
   { key: 'booking', label: '參觀預約', subs: ['booking', 'journey'] },
   { key: 'market', label: '區域與市場', subs: ['area', 'potential'] },
   { key: 'cross', label: '五校與廣告', subs: ['compare', 'ads'] },
@@ -20,7 +21,8 @@ export const STATS_GROUPS: readonly StatsGroup[] = [
 
 // 「參觀預約」這一類底下的第一頁原本也叫「參觀預約」，和分類同名，改叫「預約成效」。
 export const STATS_SUB_LABELS: Record<StatsSub, string> = {
-  overview: '總覽',
+  progress: '招生進度',
+  overview: '每月統計',
   class: '班別分析',
   source: '來源分析',
   staff: '接待分析',
@@ -46,9 +48,10 @@ export interface StatsConditions {
   term: boolean
 }
 
-// 頁首條件只出現在用得到的分頁：五校比較與廣告成效是五校一起看（不分校區）；參觀預約、預約全程、
+// 頁首條件只出現在用得到的分頁：招生進度把各入學學期排在同一張表，不用選；五校比較與廣告成效是五校一起看（不分校區）；參觀預約、預約全程、
 // 招生潛力、資料匯入不分入學學年學期（各自有期間，或看所有學年）；廣告成效依月份，在分頁裡選。
 const CONDITIONS: Record<StatsSub, StatsConditions> = {
+  progress: { campus: true, term: false },
   overview: { campus: true, term: true },
   class: { campus: true, term: true },
   source: { campus: true, term: true },

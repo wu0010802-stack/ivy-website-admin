@@ -20,7 +20,8 @@ const props = defineProps<{
   // 參觀預約、預約全程、招生潛力不分入學學年學期。值保留，切回用得到的分頁還在。
   hideCampus?: boolean
   hideTerm?: boolean
-  // 放在招生統計黏住的導覽列裡：欄名不佔一行（下拉本身有 aria-label），整列只有一個控制項的高度。
+  // 和分頁同一列（招生統計黏住的導覽列、招生入學的寬畫面）：欄名不佔一行（下拉本身有 aria-label），
+  // 整列只有一個控制項的高度。學年自己寫「入學 115 學年」，沒有欄名也不會看成參觀的年份。
   compact?: boolean
 }>()
 const emit = defineEmits<{
@@ -36,23 +37,35 @@ const showTerm = computed(() => !props.hideTerm)
 const hasFields = computed(() => (showCampus.value && multiCampus.value) || showTerm.value)
 // 學年選項取新增／編輯表單（+3…−1）與原本頁首（+1…−2）的聯集：入學學年填到後年、大後年的訪視也選得到。
 const yearOptions = computed(() => schoolYearOptions(props.defaultYear, [3, 2, 1, 0, -1, -2]))
+// 「不限」是選單裡的第一個選項（2026-12-23）：原本要按那顆 14px 的 ✕ 才清得掉，沒有字說清掉之後看到什麼。
+const ANY = 'all'
+const ALL_YEARS = '所有入學學年'
+const allTerms = computed(() => (props.schoolYear === null ? '不分學期' : '整學年'))
+function pickYear(value: unknown) {
+  emit('update:schoolYear', typeof value === 'number' ? value : null)
+}
+function pickSemester(value: unknown) {
+  emit('update:semester', value === 1 || value === 2 ? value : null)
+}
 
 // 手機：三個篩選收成一顆摘要鈕，點開才出現（390px 疊起來會占掉半個首屏）。
 const narrow = useNarrowScreen()
 const filtersOpen = ref(false)
+// 只有校區一個條件時（招生進度、預約成效…）直接放選單，不用先按「更改條件」再選一次（2026-12-23）。
+const single = computed(() => !showTerm.value)
 const filterSummary = computed(() => {
   const parts: string[] = []
   if (multiCampus.value && showCampus.value) parts.push(campusLabel(props.campus))
   if (!showTerm.value) return parts.join('・')
-  if (props.hideSemester) parts.push(props.schoolYear === null ? '不限學年' : `${props.schoolYear} 學年`)
-  else parts.push(props.schoolYear === null ? '不限學年' : `${props.schoolYear} 學年`, props.semester ? SEMESTER_LABELS[props.semester] : '整學年')
+  parts.push(props.schoolYear === null ? ALL_YEARS : `入學 ${props.schoolYear} 學年`)
+  if (!props.hideSemester && (props.semester || props.schoolYear !== null)) parts.push(props.semester ? SEMESTER_LABELS[props.semester] : allTerms.value)
   return parts.join('・')
 })
 </script>
 
 <template>
   <button
-    v-if="narrow && hasFields"
+    v-if="narrow && hasFields && !single"
     type="button"
     class="admissions__summary"
     :aria-expanded="filtersOpen"
@@ -63,10 +76,10 @@ const filterSummary = computed(() => {
     <span class="admissions__summary-action">{{ filtersOpen ? '收起' : '更改條件' }}</span>
   </button>
   <div
-    v-if="hasFields && (!narrow || filtersOpen)"
+    v-if="hasFields && (!narrow || filtersOpen || single)"
     id="admissions-filters"
     class="toolbar admissions__filters"
-    :class="{ 'admissions__filters--compact': compact }"
+    :class="{ 'admissions__filters--compact': compact, 'admissions__filters--single': narrow && single }"
   >
     <div v-if="showCampus" class="filter-field">
       <span v-if="multiCampus" :class="{ 'visually-hidden': compact }">校區</span>
@@ -75,24 +88,23 @@ const filterSummary = computed(() => {
     <div v-if="showTerm" class="filter-field">
       <span :class="{ 'visually-hidden': compact }">入學學年</span>
       <el-select
-        :model-value="schoolYear ?? undefined"
-        clearable
-        placeholder="不限學年"
+        :model-value="schoolYear ?? ANY"
         aria-label="入學學年"
-        @update:model-value="emit('update:schoolYear', $event ?? null)"
+        class="admissions__year"
+        @update:model-value="pickYear"
       >
-        <el-option v-for="year in yearOptions" :key="year" :label="`${year} 學年`" :value="year" />
+        <el-option :value="ANY" :label="ALL_YEARS" />
+        <el-option v-for="year in yearOptions" :key="year" :label="compact ? `入學 ${year} 學年` : `${year} 學年`" :value="year" />
       </el-select>
     </div>
     <div v-if="showTerm && !hideSemester" class="filter-field">
       <span :class="{ 'visually-hidden': compact }">入學學期</span>
       <el-select
-        :model-value="semester ?? undefined"
-        clearable
-        placeholder="整學年"
+        :model-value="semester ?? ANY"
         aria-label="入學學期"
-        @update:model-value="emit('update:semester', $event ?? null)"
+        @update:model-value="pickSemester"
       >
+        <el-option :value="ANY" :label="allTerms" />
         <el-option :value="1" :label="SEMESTER_LABELS[1]" />
         <el-option :value="2" :label="SEMESTER_LABELS[2]" />
       </el-select>
@@ -115,6 +127,20 @@ const filterSummary = computed(() => {
 
 .admissions__filters--compact .el-select {
   width: 124px;
+}
+
+.admissions__filters--compact .admissions__year {
+  width: 148px;
+}
+
+/* 手機只有校區一個條件：選單佔滿這一格，44px 高。 */
+.admissions__filters--single .filter-field,
+.admissions__filters--single .el-select {
+  width: 100%;
+}
+
+.admissions__filters--single :deep(.el-select__wrapper) {
+  min-height: 44px;
 }
 
 .admissions__summary {

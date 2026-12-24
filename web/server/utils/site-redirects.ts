@@ -125,10 +125,10 @@ export function isCanonicalHost(host: string | undefined, siteOrigin: string): b
   return (host ?? '').trim().toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '') === canonicalHost
 }
 
-/** 主網域轉址不碰的路徑：API（含 LINE webhook、health）、CI 用來核對版本的 /release.json。 */
+/** 主網域轉址不碰的路徑：API（含 LINE webhook、health）、CI 用來核對版本的 /release.json、Nuxt 畫錯誤頁的內部請求。 */
 function hostRedirectExempt(pathname: string): boolean {
   const path = pathname.toLowerCase()
-  return path === '/release.json' || path === '/api' || path.startsWith('/api/')
+  return path === '/release.json' || path === '/__nuxt_error' || path === '/api' || path.startsWith('/api/')
 }
 
 export interface SiteRedirectInput {

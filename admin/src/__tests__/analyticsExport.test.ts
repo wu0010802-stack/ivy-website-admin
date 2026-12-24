@@ -13,18 +13,19 @@ import BookingOutcomesSection from '../components/analytics/BookingOutcomesSecti
 import ClassDistributionPanel from '../components/analytics/ClassDistributionPanel.vue'
 import BookingAttributionPanel from '../components/analytics/BookingAttributionPanel.vue'
 import EventTrendPanel from '../components/analytics/EventTrendPanel.vue'
-import SiteTrafficPanel from '../components/SiteTrafficPanel.vue'
+import OverviewPanel from '../components/analytics/OverviewPanel.vue'
+import SpeedPanel from '../components/analytics/SpeedPanel.vue'
 import { api } from '../api/client'
 import { funnelSourceLabel } from '../api/analyticsLabels'
 import {
   CAMPUS_KEYS,
   type AnalyticsFunnelOut, type BookingAttributionOut, type BookingOutcomesOut, type CampusOutcomeOut, type ClassDistributionOut, type EventTrendOut, type OutcomeCountsOut,
 } from '../api/types'
-import type { TrafficSummary } from '../api/traffic'
 import { taipeiToday } from '../admissions/academic'
 import { notifyError } from '../composables/notify'
 import { useAuthStore } from '../stores/auth'
 import { CSV_BOM, downloadCsv } from '../utils/csv'
+import { DAILY, analyticsReply, engagementSummary, trafficSummary, vital, type AnalyticsReplies } from './analyticsFixtures'
 import { testUser } from './fixtures'
 
 vi.mock('../utils/csv', async (importOriginal) => ({ ...(await importOriginal<typeof import('../utils/csv')>()), downloadCsv: vi.fn() }))
@@ -219,7 +220,7 @@ describe('參觀預約統計匯出：各校預約（2026-11-20 起原「五校�
     const { filename, lines } = lastDownload()
     expect(filename).toBe(`招生統計-參觀預約-各校預約-開站至今-${today}.csv`)
     expect(lines).toEqual([
-      `${CSV_BOM}校區,預約方式,預約案件,已到場,未到場,到場率,已取消,取消率,待標記到場（現在）,到期待追蹤（現在）`,
+      `${CSV_BOM}校區,預約方式,預約案件,已到場,未到場,到場率,已取消,取消率,待標記到場（現在）,參觀前到期待追蹤（現在）`,
       '義華,自選場次,8,2,1,66.7%,2,25.0%,2,3',
       '明華,電話洽詢,0,0,0,,0,,2,3',
       '崇德（已停用）,LINE 官方帳號,8,2,1,66.7%,2,25.0%,2,3',
@@ -357,6 +358,24 @@ describe('參觀預約統計：網站來源', () => {
     expect(lastDownload().lines[3]).toBe('按「修改或取消」的沒留 Email 家長,1')
   })
 
+  // 2026-12-23：讀不到時留著上一次的數字，但換了校區就不能留——會被看成這一校的到場與預繳。
+  it('讀不到：換期間或分法時留著並寫明是哪一種，換校區時不留上一校的數字', async () => {
+    const get = vi.spyOn(api, 'get').mockResolvedValue(attribution() as never)
+    const wrapper = mount(BookingAttributionPanel, { props: { campusKey: 'yihua', range: null, periodLabel: '開站至今' }, global: { plugins: [ElementPlus] } })
+    wrappers.push(wrapper)
+    await flushPromises()
+    get.mockRejectedValue(new Error('down'))
+    wrapper.findComponent({ name: 'ElRadioGroup' }).vm.$emit('update:modelValue', 'first')
+    await flushPromises()
+    expect(wrapper.get('[data-test="load-failure"]').text()).toContain('讀不到網站來源。下面還是「預約前最後來源」開站至今的數字。')
+    expect(wrapper.findAll('table').length).toBeGreaterThan(0)
+    await wrapper.setProps({ campusKey: 'minghua' })
+    await flushPromises()
+    expect(wrapper.get('[data-test="load-failure"]').text()).toBe('讀不到網站來源。重新載入')
+    expect(wrapper.findAll('table')).toHaveLength(0)
+    expect(wrapper.text()).not.toContain('義華校')
+  })
+
   it('不指定校區時看授權校區合計：不帶 campus_key、檔名寫授權校區合計', async () => {
     const get = vi.spyOn(api, 'get').mockResolvedValue(attribution() as never)
     const wrapper = mount(BookingAttributionPanel, { props: { campusKey: null, range: null, periodLabel: '開站至今' }, global: { plugins: [ElementPlus] } })
@@ -431,65 +450,59 @@ describe('參觀預約統計匯出：每日變化', () => {
   })
 })
 
-// ---- 官網瀏覽與速度（SiteTrafficPanel）----
+// ---- 總覽的每日數字與網頁速度（2026-12-23 起原「官網瀏覽與速度」拆成這兩處；各頁的匯出在 engagement.test.ts）----
 
-const vital = (metric: 'LCP' | 'INP' | 'CLS', device: 'mobile' | 'desktop', p75: number, samples: number, rating: 'good' | 'needs_improvement' | 'poor' = 'good') =>
-  ({ metric, device, p75, samples, rating })
-const traffic = (over: Partial<TrafficSummary> = {}): TrafficSummary => ({
-  as_of: '2026-10-03T06:05:00Z',
-  days: 28, since: '2026-09-02', until: '2026-09-29', total_views: 120,
-  daily: [{ day: '2026-09-28', views: 4 }, { day: '2026-09-29', views: 7 }],
-  pages: [{ page: 'home', campus_key: null, views: 80 }],
-  devices: { mobile: 90, desktop: 30 },
-  vitals: [vital('CLS', 'mobile', 0.02, 50), vital('LCP', 'mobile', 3200, 50, 'needs_improvement'), vital('LCP', 'desktop', 5100, 3, 'poor')],
-  ...over,
-})
-
-async function mountTraffic(data: TrafficSummary) {
-  vi.spyOn(api, 'get').mockResolvedValue(data as never)
-  const wrapper = mount(SiteTrafficPanel, { global: { plugins: [ElementPlus] } })
+async function mountOverview(replies: AnalyticsReplies = {}) {
+  vi.spyOn(api, 'get').mockImplementation(analyticsReply(replies))
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:pathMatch(.*)*', component: defineComponent({ template: '<div />' }) }] })
+  await router.push('/analytics')
+  const wrapper = mount(OverviewPanel, { global: { plugins: [createPinia(), router, ElementPlus] } })
   wrappers.push(wrapper)
   await flushPromises()
   return wrapper
 }
 
-describe('成效統計匯出：官網瀏覽與速度', () => {
-  it('每日瀏覽：日期、次數，全站合計所以檔名寫「官網全站」', async () => {
-    const wrapper = await mountTraffic(traffic())
+async function mountSpeed(vitals = [vital('CLS', 'mobile', 0.02, 50), vital('LCP', 'mobile', 3200, 50, 'needs_improvement'), vital('LCP', 'desktop', 5100, 3, 'poor')]) {
+  vi.spyOn(api, 'get').mockResolvedValue(trafficSummary({ vitals }) as never)
+  const wrapper = mount(SpeedPanel, { global: { plugins: [ElementPlus] } })
+  wrappers.push(wrapper)
+  await flushPromises()
+  return wrapper
+}
+
+describe('成效統計匯出：總覽的每日數字與網頁速度', () => {
+  it('每日造訪：造訪、線上預約、瀏覽次數三欄，新的在上；全站合計所以檔名寫「官網全站」', async () => {
+    const wrapper = await mountOverview()
     await click(wrapper, 'daily-bars-csv')
     const { filename, lines } = lastDownload()
-    expect(filename).toBe(`成效統計-每日瀏覽-官網全站-2026-09-02–2026-09-29-${today}.csv`)
-    expect(lines).toEqual([`${CSV_BOM}日期,瀏覽次數`, '2026/09/29,7', '2026/09/28,4', ''])
+    expect(filename).toBe(`成效統計-每日造訪-官網全站-2026-11-26–2026-12-23-${today}.csv`)
+    expect(lines).toHaveLength(DAILY.length + 2)
+    expect(lines.slice(0, 3)).toEqual([`${CSV_BOM}日期,造訪次數,線上預約,瀏覽次數`, '2026/12/23,9,1,27', '2026/12/22,13,0,39'])
+    // 檔案每一列和畫面上「每日數字」的每一列一一對應。
+    expect(wrapper.findAll('.daily-bars__table tbody tr')).toHaveLength(DAILY.length)
   })
 
-  it('各頁瀏覽：頁面（畫面上的白話名稱）與瀏覽次數，順序同畫面；全站合計所以檔名寫「官網全站」', async () => {
-    const pages: TrafficSummary['pages'] = [
-      { page: 'home', campus_key: null, views: 80 },
-      { page: 'campus', campus_key: 'yihua', views: 25 },
-      { page: 'visit', campus_key: 'yihua', views: 9 },
-      { page: 'visit', campus_key: null, views: 3 },
-    ]
-    const wrapper = await mountTraffic(traffic({ pages }))
-    await click(wrapper, 'analytics-csv-pages')
-    const { filename, lines } = lastDownload()
-    expect(filename).toBe(`成效統計-各頁瀏覽-官網全站-2026-09-02–2026-09-29-${today}.csv`)
-    expect(lines).toEqual([`${CSV_BOM}頁面,瀏覽次數`, '首頁,80', '義華校介紹頁,25', '義華校預約頁,9', '預約參觀（選校）,3', ''])
-    // 檔案每一列和畫面上排行榜的每一列一一對應。
-    expect(wrapper.findAll('.traffic__row').map((row) => row.get('.traffic__label').text())).toEqual(lines.slice(1, -1).map((line) => line.split(',')[0]))
+  it('沒有預約權限、瀏覽次數讀不到：那兩欄不出現，不寫成 0', async () => {
+    const wrapper = await mountOverview({
+      engagement: (days) => engagementSummary({ days, campuses: engagementSummary().campuses.map((row) => ({ ...row, bookings: null })), daily: DAILY.map((item) => ({ ...item, bookings: null })) }),
+      traffic: () => new Error('down'),
+    })
+    await click(wrapper, 'daily-bars-csv')
+    expect(lastDownload().lines.slice(0, 2)).toEqual([`${CSV_BOM}日期,造訪次數`, '2026/12/23,9'])
   })
 
-  it('各頁瀏覽匯出失敗用 notifyError 提示，不讓錯誤飛出去', async () => {
-    const wrapper = await mountTraffic(traffic())
+  it('匯出失敗用 notifyError 提示，不讓錯誤飛出去', async () => {
+    const wrapper = await mountSpeed()
     vi.mocked(downloadCsv).mockImplementationOnce(() => { throw new Error('blocked') })
-    await click(wrapper, 'analytics-csv-pages')
+    await click(wrapper, 'analytics-csv-vitals')
     expect(notifyError).toHaveBeenCalledWith('匯出失敗，請再試一次。')
   })
 
   it('網頁速度：欄名同畫面，每格寫畫面上的數值、評等與量測次數；沒有資料的格子空白', async () => {
-    const wrapper = await mountTraffic(traffic())
+    const wrapper = await mountSpeed()
     await click(wrapper, 'analytics-csv-vitals')
     const { filename, lines } = lastDownload()
-    expect(filename).toBe(`成效統計-網頁速度-官網全站-2026-09-02–2026-09-29-${today}.csv`)
+    expect(filename).toBe(`成效統計-網頁速度-官網全站-2026-11-26–2026-12-23-${today}.csv`)
     expect(lines).toEqual([
       `${CSV_BOM}項目,手機,電腦`,
       '主畫面出現,3.2 秒 需要改善 量測 50 次,5.1 秒 樣本太少 量測 3 次',
@@ -498,10 +511,7 @@ describe('成效統計匯出：官網瀏覽與速度', () => {
     ])
   })
 
-  it('沒有各頁、速度與每日資料時不顯示匯出鈕', async () => {
-    const wrapper = await mountTraffic(traffic({ daily: [], vitals: [], pages: [] }))
-    expect(wrapper.find('[data-test="daily-bars-csv"]').exists()).toBe(false)
-    expect(wrapper.find('[data-test="analytics-csv-vitals"]').exists()).toBe(false)
-    expect(wrapper.find('[data-test="analytics-csv-pages"]').exists()).toBe(false)
+  it('沒有速度資料時不顯示匯出鈕', async () => {
+    expect((await mountSpeed([])).find('[data-test="analytics-csv-vitals"]').exists()).toBe(false)
   })
 })

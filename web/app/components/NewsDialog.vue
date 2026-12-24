@@ -187,7 +187,7 @@ const imageStyle = (item: NewsArticle) => (item.imageMedia?.position ? { objectP
               <figure :style="{ viewTransitionName: mediaName(feed.lead) }">
                 <ResponsivePicture v-bind="imageFor(feed.lead, leadSizes)" :style="imageStyle(feed.lead)" :alt="feed.lead.alt" loading="lazy" />
               </figure>
-              <p class="hn-meta"><b>{{ feed.lead.campus }}</b><span>{{ feed.lead.category }}</span><span v-if="tagged(feed.lead, articlesSample)" class="hn-sample-tag">示意</span><time :datetime="feed.lead.date">{{ monthDay(feed.lead.date) }}</time></p>
+              <p class="hn-meta"><b>{{ feed.lead.campus }}</b><span v-if="feed.lead.category">{{ feed.lead.category }}</span><span v-if="tagged(feed.lead, articlesSample)" class="hn-sample-tag">示意</span><time :datetime="feed.lead.date">{{ monthDay(feed.lead.date) }}</time></p>
               <h3><NuxtLink :to="newsPath(feed.lead.id)"><span v-for="(part, k) in titleClauses(feed.lead.title)" :key="k" class="hn-clause">{{ part }}</span></NuxtLink></h3>
               <p class="hn-desc">{{ tidyNewsText(feed.lead.description) }}</p>
             </article>
@@ -199,7 +199,7 @@ const imageStyle = (item: NewsArticle) => (item.imageMedia?.position ? { objectP
                       <ResponsivePicture v-bind="imageFor(item, '124px')" :style="imageStyle(item)" :alt="item.alt" loading="lazy" />
                     </figure>
                     <div>
-                      <p class="hn-meta"><b>{{ item.campus }}</b><span>{{ item.category }}</span><span v-if="tagged(item, articlesSample)" class="hn-sample-tag">示意</span><time :datetime="item.date">{{ monthDay(item.date) }}</time></p>
+                      <p class="hn-meta"><b>{{ item.campus }}</b><span v-if="item.category">{{ item.category }}</span><span v-if="tagged(item, articlesSample)" class="hn-sample-tag">示意</span><time :datetime="item.date">{{ monthDay(item.date) }}</time></p>
                       <h3><NuxtLink :to="newsPath(item.id)"><span v-for="(part, k) in titleClauses(item.title)" :key="k" class="hn-clause">{{ part }}</span></NuxtLink></h3>
                     </div>
                   </article>
@@ -214,7 +214,7 @@ const imageStyle = (item: NewsArticle) => (item.imageMedia?.position ? { objectP
                         <ResponsivePicture v-bind="imageFor(item, '124px')" :style="imageStyle(item)" :alt="item.alt" loading="lazy" />
                       </figure>
                       <div>
-                        <p class="hn-meta"><b>{{ item.campus }}</b><span>{{ item.category }}</span><span v-if="tagged(item, articlesSample)" class="hn-sample-tag">示意</span><time :datetime="item.date">{{ monthDay(item.date) }}</time></p>
+                        <p class="hn-meta"><b>{{ item.campus }}</b><span v-if="item.category">{{ item.category }}</span><span v-if="tagged(item, articlesSample)" class="hn-sample-tag">示意</span><time :datetime="item.date">{{ monthDay(item.date) }}</time></p>
                         <h3><NuxtLink :to="newsPath(item.id)"><span v-for="(part, k) in titleClauses(item.title)" :key="k" class="hn-clause">{{ part }}</span></NuxtLink></h3>
                       </div>
                     </article>
@@ -396,6 +396,9 @@ html:active-view-transition-type(news-filter)::view-transition-new(root) { anima
 ::view-transition-old(.hn-media), ::view-transition-new(.hn-media) { width: 100%; height: 100%; object-fit: cover; }
 ::view-transition-new(.hn-media):only-child { animation: hn-media-in .5s cubic-bezier(.23, 1, .32, 1) both; }
 ::view-transition-old(.hn-media):only-child { animation: hn-media-out .28s ease-out both; }
+/* 進入特色教學的水彩暈開（styles.css「進入特色教學」）：有名字的消息會被拆成獨立圖層先淡掉，沒蓋到的地方剩一片空底。
+   暈開期間拿掉名字，留在整頁那張舊畫面裡（2026-12-24）。照片的名字寫在行內 style，要 !important。 */
+.curriculum-enter .hn-feed, .curriculum-enter .hn-feed * { view-transition-name: none !important; }
 @keyframes hn-fade-out { to { opacity: 0; } }
 @keyframes hn-fade-in { from { opacity: 0; } }
 @keyframes hn-media-in { from { opacity: 0; scale: .94; } }

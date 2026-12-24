@@ -7,6 +7,7 @@ import ContentInterestPanel from '../components/ContentInterestPanel.vue'
 import { api } from '../api/client'
 import * as csvExport from '../components/analytics/csvExport'
 import type { InterestView } from '../components/analytics/filters'
+import type { TrafficSummary } from '../api/traffic'
 import { CLASS_LABELS, FORM_STEP_LABELS, MIN_ENGAGEMENT_SAMPLES, SECTION_LABELS, SOURCE_LABELS, actionLabel, conversionLabel, formatDelta, formatDuration, formatShare, hourGrid, pathLabel, sectionGroups, type EngagementSummary } from '../api/engagement'
 
 const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8')
@@ -21,8 +22,8 @@ const summary = (): EngagementSummary => ({
     { returning: true, sessions: 20, campus_sessions: 9, contact_sessions: 4, visit_sessions: 10 },
     { returning: null, sessions: 20, campus_sessions: 0, contact_sessions: 0, visit_sessions: 0 },
   ],
-  previous: { visits: 150, sessions: 80, booked_sessions: 4, booked_rate: 0.05, median_session_ms: 70_000, pages_per_session: 1.88 },
-  daily: [{ day: '2026-11-10', visits: 20, sessions: 9 }, { day: '2026-11-11', visits: 30, sessions: 12 }],
+  previous: { visits: 150, sessions: 80, booked_sessions: 4, booked_rate: 0.05, median_session_ms: 70_000, pages_per_session: 1.88, bookings: 5 },
+  daily: [{ day: '2026-11-10', visits: 20, sessions: 9, bookings: 1 }, { day: '2026-11-11', visits: 30, sessions: 12, bookings: 0 }],
   stories: [
     { kind: 'news', id: 'garden', title: '小小園丁，把好奇心種進生活裡。', visits: 18 },
     { kind: 'event', id: 'visit', title: '秋季校園開放日', visits: 25 },
@@ -102,6 +103,13 @@ const summary = (): EngagementSummary => ({
   ],
 })
 
+// 各頁被打開幾次（網頁一打開就記）；首頁打開 200 次，其中 120 次在離開時有回報停留。
+const traffic = (): TrafficSummary => ({
+  days: 28, since: '2026-10-15', until: '2026-11-11', as_of: '2026-11-11T06:05:00Z', device: null, total_views: 270,
+  daily: [], devices: { mobile: 200, desktop: 70 }, vitals: [],
+  pages: [{ page: 'home', campus_key: null, views: 200 }, { page: 'visit', campus_key: 'yihua', views: 45 }, { page: 'curriculum', campus_key: null, views: 25 }],
+})
+
 describe('內容興趣的名稱與格式', () => {
   it('來源代碼都有中文，和後端一致', () => {
     const models = read('../../../backend/app/operations/models.py')
@@ -163,8 +171,13 @@ describe('內容興趣的名稱與格式', () => {
 
 describe('內容興趣面板', () => {
   // 2026-11-12 起一份資料分三類顯示（看了什麼／怎麼來、怎麼逛／走到預約），期間與裝置由頁首傳進來。
-  async function mountPanel(data: EngagementSummary = summary(), view: InterestView = 'content') {
-    const get = vi.spyOn(api, 'get').mockResolvedValue(data as never)
+  // 「看了什麼」的各頁另外讀瀏覽次數（/traffic），其他都是同一支 /engagement。
+  const isTraffic = (path: string) => path.startsWith('/admin/analytics/traffic')
+  async function mountPanel(data: EngagementSummary = summary(), view: InterestView = 'content', views: TrafficSummary | null = { ...traffic(), device: data.device }) {
+    const get = vi.spyOn(api, 'get').mockImplementation(((path: string) => {
+      if (!isTraffic(path)) return Promise.resolve(data)
+      return views ? Promise.resolve(views) : Promise.reject(new Error('down'))
+    }) as never)
     const wrapper = mount(ContentInterestPanel, { props: { view }, global: { plugins: [ElementPlus] } })
     wrappers.push(wrapper)
     await flushPromises()
@@ -183,14 +196,15 @@ describe('內容興趣面板', () => {
   const titles = (wrapper: VueWrapper) => wrapper.findAll('.panel__head h2').map((title) => title.element.firstChild!.textContent)
 
   it('三類各放哪幾張表', async () => {
-    expect(titles((await mountPanel(summary(), 'content')).wrapper)).toEqual(['造訪概況', '各頁停留', '各區塊有多少人看到', '點開了什麼', '單篇消息', '首頁點開的消息', '家長查的是哪個班別'])
+    expect(titles((await mountPanel(summary(), 'content')).wrapper)).toEqual(['各頁有多少人看、看多久', '各區塊有多少人看到', '點開了什麼', '單篇消息', '首頁點開的消息', '家長查的是哪個班別'])
     expect(titles((await mountPanel(summary(), 'journey')).wrapper)).toEqual(['從哪裡來', '哪一則貼文或廣告帶來的', '同一瀏覽器的跨次造訪', '從哪一頁進來、哪一頁離開', '最常見的瀏覽順序', '同一瀏覽器的回訪', '什麼時候有人看'])
     expect(titles((await mountPanel(summary(), 'convert')).wrapper)).toEqual(['預約表單卡在哪一步', '各校的興趣與預約', '各校預約去向', '看過哪些內容的造訪比較會預約', '帶著記住的校區回來'])
   })
 
-  it('讀近 28 天，列出各頁停留、區塊、互動與消息', async () => {
+  it('讀近 28 天，列出各頁、區塊、互動與消息；換到其他兩類不讀瀏覽次數', async () => {
     const { wrapper, get } = await mountPanel()
-    expect(get).toHaveBeenCalledWith('/admin/analytics/engagement?days=28')
+    expect(get.mock.calls.map(([path]) => path)).toEqual(['/admin/analytics/engagement?days=28', '/admin/analytics/traffic?days=28'])
+    expect((await mountPanel(summary(), 'journey')).get.mock.calls.map(([path]) => path).slice(2)).toEqual(['/admin/analytics/engagement?days=28'])
     expect(wrapper.findComponent({ name: 'ElSelect' }).exists()).toBe(false)
     const pages = wrapper.find('[data-test="interest-pages"]').text()
     expect(pages).toContain('首頁')
@@ -225,8 +239,74 @@ describe('內容興趣面板', () => {
     // 來源表的造訪旁邊寫占比。
     expect(sources).toContain('40（40%）')
     expect(context).toContain('不是人數')
-    // 「看了什麼」的造訪概況已經寫了，不重複一行。
-    expect((await mountPanel()).wrapper.find('[data-test="interest-context"]').exists()).toBe(false)
+  })
+
+  // 2026-12-23：同一頁原本在「瀏覽與速度」寫打開幾次、在「看了什麼」寫離開時回報幾次，兩個數字不一樣、不知道信哪一個。
+  it('各頁合成一張表：次數用網頁打開幾次，沒有回報停留的頁也列；和上一期比仍用有回報的瀏覽', async () => {
+    const { wrapper } = await mountPanel()
+    const rows = wrapper.findAll('[data-test="interest-pages"] tbody tr').map((row) => row.findAll('th, td.num').map((cell) => cell.text()))
+    expect(rows).toEqual([
+      ['首頁', '200', '+50%', '1 分 5 秒', '25%', '48%'],
+      ['義華校預約頁', '45', '上一期沒有', '2 分 10 秒', '10%', '100%'],
+      ['特色教學', '25', '', '—', '—', '—'],
+    ])
+    expect(wrapper.get('[data-test="interest-lede"]').text().replace(/\s+/g, '')).toBe('每次造訪大約看2.4頁、停留1分35秒，80%用手機看；最多人打開的是首頁（200次），其次是義華校預約頁（45次）。')
+    const save = vi.spyOn(csvExport, 'saveAnalyticsCsv').mockImplementation(() => {})
+    await wrapper.get('[data-test="interest-csv-pages"]').trigger('click')
+    expect(save.mock.calls[0]![1]).toEqual(['頁面', '瀏覽次數', '和上一期比', '停留（中位數）', '10 秒內離開', '捲動深度（中位數）'])
+    expect(save.mock.calls[0]![2][0]).toEqual(['首頁', 200, '+50%', '1 分 5 秒', '25%', '48%'])
+  })
+
+  it('瀏覽次數讀不到：先列離開時有回報的次數、寫清楚比較少，可以只重讀那一份', async () => {
+    const { wrapper, get } = await mountPanel(summary(), 'content', null)
+    expect(wrapper.findAll('[data-test="interest-pages"] tbody tr').map((row) => row.findAll('th, td.num').slice(0, 2).map((cell) => cell.text()))).toEqual([['首頁', '120'], ['義華校預約頁', '30']])
+    const fallback = wrapper.get('[data-test="interest-pages-fallback"]')
+    expect(fallback.text()).toContain('先列離開時有回報的次數（比較少）')
+    const save = vi.spyOn(csvExport, 'saveAnalyticsCsv').mockImplementation(() => {})
+    await wrapper.get('[data-test="interest-csv-pages"]').trigger('click')
+    expect(save.mock.calls[0]![1][1]).toBe('瀏覽次數（離開時有回報的）')
+    get.mockClear()
+    get.mockResolvedValue(traffic() as never)
+    await fallback.get('button').trigger('click')
+    await flushPromises()
+    expect(get.mock.calls.map(([path]) => path)).toEqual(['/admin/analytics/traffic?days=28'])
+    expect(wrapper.find('[data-test="interest-pages-fallback"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="interest-pages"] tbody td.num').text()).toBe('200')
+  })
+
+  it('第一次打開「看了什麼」：瀏覽次數還沒到之前是骨架，不先寫「還沒有紀錄」', async () => {
+    let finish!: (value: unknown) => void
+    vi.spyOn(api, 'get').mockImplementation(((path: string) => (isTraffic(path) ? new Promise((resolve) => { finish = resolve }) : Promise.resolve(summary()))) as never)
+    const wrapper = mount(ContentInterestPanel, { props: { view: 'journey' }, global: { plugins: [ElementPlus] } })
+    wrappers.push(wrapper)
+    await flushPromises()
+    expect(wrapper.find('[data-test="interest-sources"]').exists()).toBe(true)
+    await wrapper.setProps({ view: 'content' })
+    await flushPromises()
+    expect(wrapper.find('.el-skeleton').exists()).toBe(true)
+    expect(wrapper.get('.interest').attributes('aria-busy')).toBe('true')
+    expect(wrapper.text()).not.toContain('還沒有紀錄')
+    finish(traffic())
+    await flushPromises()
+    expect(wrapper.find('.el-skeleton').exists()).toBe(false)
+    expect(wrapper.findAll('[data-test="interest-pages"] tbody tr')).toHaveLength(3)
+    expect(wrapper.get('.interest').attributes('aria-busy')).toBe('false')
+  })
+
+  // 換期間時兩支 API 先後回來：7 天的瀏覽次數不能先配上 28 天的停留。
+  it('各頁：兩支 API 對到同一段期間才一起換', async () => {
+    const { wrapper, get } = await mountPanel()
+    let finish!: (value: unknown) => void
+    get.mockImplementation(((path: string) => (isTraffic(path)
+      ? Promise.resolve({ ...traffic(), days: 7, pages: [{ page: 'home', campus_key: null, views: 50 }] })
+      : new Promise((resolve) => { finish = resolve }))) as never)
+    await wrapper.setProps({ days: 7 })
+    await flushPromises()
+    const first = () => wrapper.findAll('[data-test="interest-pages"] tbody tr')[0]!.findAll('td.num').map((cell) => cell.text())
+    expect(first()[0]).toBe('200')
+    finish({ ...summary(), days: 7, pages: [{ ...summary().pages[0]!, visits: 30, previous_visits: 30, median_active_ms: 20_000 }] })
+    await flushPromises()
+    expect(first().slice(0, 3)).toEqual(['50', '持平', '20 秒'])
   })
 
   it('2026-11-26：內容與預約先列比例最高的前 10 項，要看全部再展開；換單位收回前 10 項', async () => {
@@ -281,7 +361,7 @@ describe('內容興趣面板', () => {
 
   it('2026-11-20：「走到預約」開頭一句話寫有多少造訪進到預約頁、送出預約', async () => {
     const { wrapper } = await mountPanel(summary(), 'convert')
-    expect(wrapper.get('[data-test="interest-lede"]').text().replace(/\s+/g, '')).toBe(`100次造訪裡，40次進到預約頁（40%），${summary().totals.booked_sessions}次送出預約。`)
+    expect(wrapper.get('[data-test="interest-lede"]').text().replace(/\s+/g, '')).toBe(`100次造訪裡，40次進到預約頁（40%），${summary().totals.booked_sessions}次送出預約（8%）。`)
     const empty = (await mountPanel(emptySummary(), 'convert')).wrapper
     expect(empty.get('[data-test="interest-lede"]').text()).toBe('這段期間還沒有造訪紀錄。')
   })
@@ -344,9 +424,10 @@ describe('內容興趣面板', () => {
   })
 
   it('還沒有紀錄時只寫一句，不顯示一排 0（起算日寫在口徑說明，不寫過時的上線日）', async () => {
-    const { wrapper } = await mountPanel(emptySummary())
-    expect(wrapper.find('[data-test="interest-empty"]').text()).toBe('這段期間還沒有紀錄。')
-    expect(wrapper.find('.stat').exists()).toBe(false)
+    const { wrapper } = await mountPanel(emptySummary(), 'content', { ...traffic(), total_views: 0, pages: [] })
+    expect(wrapper.get('[data-test="interest-lede"]').text()).toBe('這段期間還沒有造訪紀錄。')
+    expect(wrapper.get('[aria-labelledby="interest-pages-title"]').classes()).toContain('is-empty')
+    expect(wrapper.find('[data-test="interest-pages"]').exists()).toBe(false)
     for (const name of ['classes', 'stories']) expect(wrapper.find(`[data-test="interest-${name}"]`).exists()).toBe(false)
     const journey = (await mountPanel(emptySummary(), 'journey')).wrapper
     for (const name of ['entries', 'paths', 'hours', 'campaigns']) expect(journey.find(`[data-test="interest-${name}"]`).exists()).toBe(false)
@@ -355,32 +436,31 @@ describe('內容興趣面板', () => {
     for (const name of ['form', 'campuses', 'conversion', 'conversion-few']) expect(convert.find(`[data-test="interest-${name}"]`).exists()).toBe(false)
   })
 
-  it('第二輪：和上一期比、每日造訪、只看手機或電腦', async () => {
+  it('第二輪：和上一期比、只看手機或電腦', async () => {
     const { wrapper, get } = await mountPanel()
-    const overview = wrapper.find('#interest-overview-title').element.closest('section')!.textContent!
-    expect(overview).toContain('上一期 80 次（+25%）')
-    expect(overview).toContain('手機造訪占 80%')
-    expect(overview).toContain('每日造訪')
     const pages = wrapper.find('[data-test="interest-pages"]').text()
     expect(pages).toContain('和上一期比')
     expect(pages).toContain('+50%')
     expect(pages).toContain('上一期沒有')
     expect(wrapper.find('[data-test="interest-news"]').text()).toContain('−50%')
-    get.mockResolvedValueOnce({ ...summary(), device: 'mobile' } as never)
+    get.mockClear()
+    get.mockImplementation(((path: string) => Promise.resolve(isTraffic(path) ? { ...traffic(), device: 'mobile' } : { ...summary(), device: 'mobile' })) as never)
     await wrapper.setProps({ device: 'mobile' })
     await flushPromises()
-    expect(get).toHaveBeenLastCalledWith('/admin/analytics/engagement?days=28&device=mobile')
+    // 瀏覽次數也照裝置讀（後端 2026-12-23 起支援），同一張表不會一欄只算手機、一欄算全部。
+    expect(get.mock.calls.map(([path]) => path)).toEqual(['/admin/analytics/engagement?days=28&device=mobile', '/admin/analytics/traffic?days=28&device=mobile'])
     expect(wrapper.text()).toContain('只看手機')
+    // 已經只看手機了，開頭那一句不再寫「80% 用手機看」。
+    expect(wrapper.get('[data-test="interest-lede"]').text()).not.toContain('用手機看')
     await wrapper.setProps({ days: 7 })
     await flushPromises()
-    expect(get).toHaveBeenLastCalledWith('/admin/analytics/engagement?days=7&device=mobile')
+    expect(get).toHaveBeenLastCalledWith('/admin/analytics/traffic?days=7&device=mobile')
   })
 
   it('上一期完全沒有紀錄時不放「和上一期比」那一欄', async () => {
     const data = summary()
-    data.previous = { visits: 0, sessions: 0, booked_sessions: 0, booked_rate: null, median_session_ms: 0, pages_per_session: null }
+    data.previous = { visits: 0, sessions: 0, booked_sessions: 0, booked_rate: null, median_session_ms: 0, pages_per_session: null, bookings: 0 }
     const { wrapper } = await mountPanel(data)
-    expect(wrapper.find('#interest-overview-title').element.closest('section')!.textContent).toContain('上一期沒有紀錄')
     expect(wrapper.find('[data-test="interest-pages"]').text()).not.toContain('上一期')
     expect(wrapper.find('[data-test="interest-news"]').text()).not.toContain('上一期')
   })
@@ -388,16 +468,29 @@ describe('內容興趣面板', () => {
   it('換期間時保留舊數字、整塊淡一點，並告訴頁首正在更新', async () => {
     const { wrapper, get } = await mountPanel()
     let resolve!: (value: unknown) => void
-    get.mockImplementationOnce(() => new Promise(r => { resolve = r }) as never)
+    get.mockImplementation(((path: string) => (isTraffic(path) ? Promise.resolve({ ...traffic(), days: 90 }) : new Promise(r => { resolve = r }))) as never)
     await wrapper.setProps({ days: 90 })
     await flushPromises()
     expect(wrapper.find('.el-skeleton').exists()).toBe(false)
     expect(wrapper.find('.interest__view').classes()).toContain('is-updating')
     expect(wrapper.emitted('updating')!.at(-1)).toEqual([true])
-    resolve(summary())
+    resolve({ ...summary(), days: 90 })
     await flushPromises()
     expect(wrapper.find('.interest__view').classes()).not.toContain('is-updating')
     expect(wrapper.emitted('updating')!.at(-1)).toEqual([false])
+  })
+
+  it('換期間讀不到：上一段的數字留著，寫明下面還是哪一段，可以重新載入', async () => {
+    const { wrapper, get } = await mountPanel()
+    get.mockRejectedValue(new Error('down'))
+    await wrapper.setProps({ days: 7 })
+    await flushPromises()
+    expect(wrapper.get('[data-test="load-failure"]').text()).toContain('讀不到官網造訪的統計。下面還是 2026/10/15–2026/11/11 的數字。')
+    expect(wrapper.find('[data-test="interest-pages"]').exists()).toBe(true)
+    get.mockImplementation(((path: string) => Promise.resolve({ ...(isTraffic(path) ? traffic() : summary()), days: 7 })) as never)
+    await wrapper.get('[data-test="load-failure"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="load-failure"]').exists()).toBe(false)
   })
 
   // 2026-12-16：不標「流失最多」。各步只看同一次造訪有沒有做過、不看先後，沒有線上表單的校區一定停在「選好校區」。
@@ -608,7 +701,7 @@ describe('內容興趣面板', () => {
     const save = vi.spyOn(csvExport, 'saveAnalyticsCsv').mockImplementation(() => {})
     const { wrapper } = await mountPanel(summary(), 'journey')
     const table = wrapper.get('[data-test="interest-cohorts"]')
-    expect(table.findAll('thead th').map((th) => th.text())).toEqual(['做了什麼', '首次觀測當天', '跨日回訪'])
+    expect(table.findAll('thead th').map((th) => th.text())).toEqual(['做了什麼', '首次觀測當天占這種造訪', '跨日回訪占這種造訪'])
     expect(table.findAll('tbody tr').map((row) => row.findAll('th, td').map((cell) => cell.text()))).toEqual([
       ['造訪次數', '60', '20'],
       ['查看校區', '25（42%）', '9（45%）'],
@@ -627,15 +720,15 @@ describe('內容興趣面板', () => {
     const records = wrapper.get('[data-test="interest-pages-records"]')
     expect(records.classes()).toContain('mobile-records')
     const cards = records.findAll('li')
-    expect(cards).toHaveLength(2)
+    expect(cards).toHaveLength(3)
     expect(cards[0]!.get('strong').text()).toBe('首頁')
-    expect(cards[0]!.get('.interest__record-head').text()).toContain('120 次瀏覽（+50%）')
+    expect(cards[0]!.get('.interest__record-head').text()).toContain('200 次瀏覽（+50%）')
     expect(cards[0]!.findAll('dl > div').map((item) => item.text())).toEqual(['停留1 分 5 秒', '10 秒內離開25%', '捲動深度48%'])
     // 上一期沒有紀錄時不寫「和上一期比」。
     const data = summary()
-    data.previous = { visits: 0, sessions: 0, booked_sessions: 0, booked_rate: null, median_session_ms: 0, pages_per_session: null }
+    data.previous = { visits: 0, sessions: 0, booked_sessions: 0, booked_rate: null, median_session_ms: 0, pages_per_session: null, bookings: 0 }
     const plain = (await mountPanel(data)).wrapper.get('[data-test="interest-pages-records"] li .interest__record-head').text()
-    expect(plain).toContain('120 次瀏覽')
+    expect(plain).toContain('200 次瀏覽')
     expect(plain).not.toContain('（')
   })
 
@@ -644,10 +737,11 @@ describe('內容興趣面板', () => {
     data.totals = { ...data.totals, sessions: 12345, visits: 23456 }
     data.pages[0] = { ...data.pages[0]!, visits: 1289 }
     data.sources[0] = { ...data.sources[0]!, sessions: 4321 }
-    const content = (await mountPanel(data)).wrapper
-    expect(content.get('.stat__value').text()).toBe('12,345')
-    expect(content.get('.stat__hint').text()).toContain('共看了 23,456 頁')
-    expect(content.get('[data-test="interest-pages"] tbody td').text()).toBe('1,289')
+    const content = (await mountPanel(data, 'content', { ...traffic(), pages: [{ page: 'home', campus_key: null, views: 1471 }] })).wrapper
+    expect(content.get('[data-test="interest-pages"] tbody td.num').text()).toBe('1,471')
+    expect(content.get('[data-test="interest-lede"]').text()).toContain('1,471')
+    // 有回報停留的次數寫在說明裡。
+    expect(content.get('[aria-labelledby="interest-pages-title"] .explainer').text()).toContain('23,456 次有回報')
     const journey = (await mountPanel(data, 'journey')).wrapper
     expect(journey.get('[data-test="interest-lede"]').text()).toContain('12,345')
     expect(journey.get('[data-test="interest-sources"] .count-note__count').text()).toBe('4,321')
@@ -679,14 +773,17 @@ describe('內容興趣面板', () => {
   })
 
   it('讀取失敗可以重新載入', async () => {
-    const get = vi.spyOn(api, 'get').mockRejectedValueOnce(new Error('boom')).mockResolvedValue(summary() as never)
+    let down = true
+    const get = vi.spyOn(api, 'get').mockImplementation(((path: string) => (isTraffic(path) ? Promise.resolve(traffic()) : down ? Promise.reject(new Error('boom')) : Promise.resolve(summary()))) as never)
     const wrapper = mount(ContentInterestPanel, { props: { view: 'content' }, global: { plugins: [ElementPlus] } })
     wrappers.push(wrapper)
     await flushPromises()
-    expect(wrapper.text()).toContain('無法讀取內容興趣統計')
-    await wrapper.find('.el-alert button').trigger('click')
+    // 還沒有任何數字：只寫讀不到，不寫「下面還是…」。
+    expect(wrapper.get('[data-test="load-failure"]').text()).toBe('讀不到官網造訪的統計。重新載入')
+    down = false
+    await wrapper.get('[data-test="load-failure"] button').trigger('click')
     await flushPromises()
-    expect(get).toHaveBeenCalledTimes(2)
+    expect(get.mock.calls.filter(([path]) => !isTraffic(path))).toHaveLength(2)
     expect(wrapper.find('[data-test="interest-pages"]').exists()).toBe(true)
   })
 })

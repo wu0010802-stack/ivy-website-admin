@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import re
 import uuid
 from datetime import date, datetime, time, timedelta, timezone
@@ -10,11 +12,14 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import event, select, update
 from sqlalchemy.exc import IntegrityError
 
 from app.admissions import academic, booking_link, constants, records
 from app.admissions.models import RecruitmentEventLog, RecruitmentVisit
+from app.auth import permissions
+from app.auth.models import Role
+from app.booking.export_labels import EXPORT_HEADERS
 from app.booking.models import VisitRequest
 from app.common.timezones import today_local
 from app.operations.models import AuditLogEntry
@@ -26,7 +31,8 @@ from tests.admissions_helpers import (  # noqa: F401
     started_booking,
 )
 from app.main import create_app
-from tests.conftest import _logged_in_client, _test_settings, legacy_request
+from tests.conftest import _logged_in_client, _test_settings, book_slot, create_slot, legacy_request, open_manage
+from tests.slot_helpers import move_slot_to_day
 
 pytestmark = pytest.mark.usefixtures("booking_consent")
 
@@ -374,3 +380,120 @@ async def test_admissions_disabled_skips_visit_and_hides_endpoints(admin_client,
     rebuilt = await admin_client.post(f"{ADMISSIONS}/from-visit-request/{booking['id']}")
     assert rebuilt.status_code == 200, rebuilt.text
     assert len(await _visits_for(db_session, booking["id"])) == 1
+
+
+# ---------------------------------------------------------------- 填過招生資料沒有（2026-12-22）
+
+
+async def _arrived_today(db_session, admin_client, count: int) -> list[str]:
+    """今天同一場、已到場的案件（還沒有招生訪視）。API 不收已開始的場次，先建明天的再改成今天。"""
+    slot_id = await create_slot(admin_client, days_ahead=1, start_time="23:00:00", end_time="23:30:00", capacity=20)
+    await move_slot_to_day(db_session, slot_id, today_local())
+    return [
+        await legacy_request(db_session, status="completed", slot_id=slot_id, parent_name=f"家長{index}")
+        for index in range(count)
+    ]
+
+
+async def _build_visit(client, request_id: str) -> None:
+    built = await client.post(f"{ADMISSIONS}/from-visit-request/{request_id}")
+    assert built.status_code == 200, built.text
+
+
+async def _filled(client, request_ids: list[str]) -> dict[str, list]:
+    """列表、明細、總覽三處的 admissions_filled，照 request_ids 的順序。"""
+    listed = {row["id"]: row["admissions_filled"] for row in (await client.get(f"{API}/admin/visit-requests")).json()}
+    today = (await client.get(f"{API}/admin/dashboard")).json()["today_visit_list"]
+    board = {row["id"]: row["admissions_filled"] for row in today}
+    detail = {
+        request_id: (await client.get(f"{API}/admin/visit-requests/{request_id}")).json()["admissions_filled"]
+        for request_id in request_ids
+    }
+    return {name: [rows[i] for i in request_ids] for name, rows in (("list", listed), ("detail", detail), ("today", board))}
+
+
+@pytest.mark.asyncio
+async def test_cases_tell_whether_the_admissions_data_is_filled(admin_client, db_session):
+    """null＝沒有招生訪視、false＝有但帶參觀老師與來源分類都空、true＝填了其中一欄。"""
+    ids = await _arrived_today(db_session, admin_client, 4)
+    for request_id in ids[1:]:
+        await _build_visit(admin_client, request_id)
+    for request_id, values in ((ids[2], {"tour_guide_name": "王老師"}), (ids[3], {"source_category": "self_report"})):
+        await db_session.execute(
+            update(RecruitmentVisit).where(RecruitmentVisit.visit_request_id == uuid.UUID(request_id)).values(**values)
+        )
+    await db_session.commit()
+
+    expected = [None, False, True, True]
+    assert await _filled(admin_client, ids) == {"list": expected, "detail": expected, "today": expected}
+
+
+@pytest.mark.asyncio
+async def test_admissions_filled_is_hidden_without_admissions_access(
+    admin_client, reception_yihua_client, db_session, monkeypatch
+):
+    """沒有 admissions.read、或招生功能沒開：一律 null，不能從預約案件推得出招生資料。"""
+    ids = await _arrived_today(db_session, admin_client, 1)
+    await _build_visit(admin_client, ids[0])
+    seen = {"list": [False], "detail": [False], "today": [False]}
+    hidden = {"list": [None], "detail": [None], "today": [None]}
+    assert await _filled(reception_yihua_client, ids) == seen
+
+    # 目前看得到案件的角色都有 admissions.read；模擬日後把接待拿掉。
+    monkeypatch.setitem(permissions._CAPABILITY_ROLES, "admissions.read", {Role.SUPER_ADMIN})
+    assert await _filled(reception_yihua_client, ids) == hidden
+    assert await _filled(admin_client, ids) == seen
+
+    disabled = create_app(_test_settings().model_copy(update={"admissions_enabled": False}))
+    client = await _logged_in_client(disabled, "admin@ivy.example", "super-admin-password-123")
+    try:
+        assert await _filled(client, ids) == hidden
+    finally:
+        await client.aclose()
+        await disabled.state.engine.dispose()
+        await disabled.state.rate_limit_engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_admissions_filled_is_read_in_one_query(app, admin_client, db_session):
+    """列表與總覽一次查完：案件變多，查詢次數不變。"""
+    statements: list[str] = []
+
+    def _count(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    async def measure(path: str) -> int:
+        statements.clear()
+        event.listen(app.state.engine.sync_engine, "before_cursor_execute", _count)
+        try:
+            response = await admin_client.get(f"{API}{path}")
+        finally:
+            event.remove(app.state.engine.sync_engine, "before_cursor_execute", _count)
+        assert response.status_code == 200, response.text
+        return len(statements)
+
+    paths = ("/admin/visit-requests", "/admin/dashboard")
+    for request_id in await _arrived_today(db_session, admin_client, 1):
+        await _build_visit(admin_client, request_id)
+    before = [await measure(path) for path in paths]
+    slot_id = await db_session.scalar(select(VisitRequest.slot_id).limit(1))
+    for index in range(4):
+        await _build_visit(
+            admin_client,
+            await legacy_request(db_session, status="completed", slot_id=slot_id, parent_name=f"再來{index}"),
+        )
+    assert [await measure(path) for path in paths] == before
+
+
+@pytest.mark.asyncio
+async def test_admissions_filled_stays_out_of_the_export_and_the_parent_page(admin_client, public_client):
+    booked = await book_slot(admin_client, public_client)
+    exported = await admin_client.get(f"{API}/admin/visit-requests/export")
+    assert exported.status_code == 200
+    header = next(csv.reader(io.StringIO(exported.content.decode("utf-8-sig"))))
+    assert header == list(EXPORT_HEADERS)
+
+    await open_manage(public_client, booked["manage_path"])
+    me = await public_client.get(f"{API}/public/visit-manage/me")
+    assert me.status_code == 200, me.text
+    assert "admissions_filled" not in me.json()

@@ -12,6 +12,7 @@ import { usePhraseInsert } from '../../composables/useContactPhrases'
 import { notifyError, notifyWarning } from '../../composables/notify'
 import { useNarrowScreen } from '../../composables/useNarrowScreen'
 import { useRequestSequence } from '../../composables/useRequestSequence'
+import { useUnsavedChanges } from '../../composables/useUnsavedChanges'
 import ContactPhraseChips from '../ContactPhraseChips.vue'
 import NextFollowUpPicker from './NextFollowUpPicker.vue'
 
@@ -72,6 +73,8 @@ const missing = computed(() => {
   return items
 })
 const dirty = computed(() => reached.value !== null || note.value.trim().length > 0 || nextChoice.value !== '')
+// 返回鍵、登入逾時也先問或留在原頁（同 ManualVisitDialog，2026-12-24）。
+useUnsavedChanges(computed(() => open.value && dirty.value), computed(() => open.value && pending.value))
 
 // 上一次聯絡：開啟後才背景讀取，失敗或沒有紀錄就不顯示，不擋對話框也不跳錯誤。
 const lastLog = ref<ContactLog | null>(null)
@@ -142,6 +145,11 @@ async function beforeClose(done: () => void) {
   }
 }
 
+// 取消鈕和 X、Esc 走同一個詢問（2026-12-24）。
+function requestClose() {
+  void beforeClose(() => { open.value = false })
+}
+
 async function submit() {
   const target = props.target
   const next = nextValue.value
@@ -186,13 +194,15 @@ async function submit() {
 <template>
   <el-dialog
     v-model="open"
-    class="contact-log-dialog"
+    class="contact-log-dialog dialog-fit"
     title="記錄聯絡"
+    top="5vh"
     width="min(580px, calc(100vw - 32px))"
     :fullscreen="narrow"
     append-to-body
     :close-on-click-modal="false"
     :before-close="beforeClose"
+    destroy-on-close
   >
     <div class="contact-log__who">
       <span class="contact-log__child">幼生：{{ target?.child_name }}<template v-if="target?.grade">（{{ target.grade }}）</template></span>
@@ -261,7 +271,7 @@ async function submit() {
       <div class="contact-log__footer">
         <p class="contact-log__missing" aria-live="polite">{{ missing.length ? `還不能記下：還沒${missing.join('、')}` : '' }}</p>
         <div class="contact-log__buttons">
-          <el-button :disabled="pending" @click="open = false">取消</el-button>
+          <el-button :disabled="pending" @click="requestClose">取消</el-button>
           <el-button type="primary" :loading="pending" :disabled="!canSubmit" @click="submit">記下來</el-button>
         </div>
       </div>
@@ -341,7 +351,8 @@ async function submit() {
   column-gap: 16px;
 }
 
-.contact-log__when {
+/* Element Plus 的日期欄自己有寬度，選擇器要比它具體才有作用。 */
+.contact-log__when.el-date-editor {
   width: 200px;
 }
 
@@ -354,7 +365,7 @@ async function submit() {
 }
 
 @media (max-width: 720px) {
-  .contact-log__when {
+  .contact-log__when.el-date-editor {
     width: 100%;
   }
 

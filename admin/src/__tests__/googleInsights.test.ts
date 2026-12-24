@@ -174,8 +174,8 @@ describe('Google 搜尋面板', () => {
 
   it('連後台 API 都讀不到時顯示錯誤與重新載入', async () => {
     const { wrapper } = await mountPanel(new ApiError(500, null))
-    expect(wrapper.find('.el-alert').text()).toContain('無法讀取 Google 搜尋資料')
-    expect(wrapper.find('.el-alert button').exists()).toBe(true)
+    expect(wrapper.get('[data-test="load-failure"]').text()).toContain('無法讀取 Google 搜尋資料')
+    expect(wrapper.find('[data-test="load-failure"] button').exists()).toBe(true)
   })
 
   it('換期間重新讀；不在這一類時不向後端要，切過來才讀，期間沒變不重讀', async () => {
@@ -310,6 +310,19 @@ describe('Chrome 真實使用者面板', () => {
     expect(wrapper.text()).toContain('到 2026/11/08 為止的 28 天')
     expect(wrapper.text()).toContain('網域 2026/11/11 才從舊網站換過來')
     expect(wrapper.text()).toContain('https://www.ivykidschool.com')
+  })
+
+  // 28 天都在換網域之後（最後一天 12/08 起），上面的數字就只有新網站；走勢裡較早的幾週仍要說明。
+  it('最近 28 天已經都是新網站：上面不再提醒，走勢有較早的幾週才在走勢裡寫', async () => {
+    const later = (device: ReturnType<typeof okDevice>, days: number) => JSON.parse(JSON.stringify(device), (key, value) =>
+      key.endsWith('_date') && typeof value === 'string' ? new Date(Date.parse(value) + days * 86_400_000).toISOString().slice(0, 10) : value)
+    const note = '混有舊網站的資料'
+    const mixed = (await mountPanel(crux([later(okDevice('phone', 2200), 31)]))).wrapper
+    expect(mixed.text()).toContain('到 2026/12/09 為止的 28 天')
+    expect(mixed.get('[data-test="crux-trend"]').text()).toContain(note)
+    expect(mixed.text().split(note)).toHaveLength(2)
+    const clean = (await mountPanel(crux([later(okDevice('phone', 2200), 60)]))).wrapper
+    expect(clean.text()).not.toContain(note)
   })
 
   it('近 25 週走勢收在可展開的區塊，每個裝置一張表、由新到舊', async () => {

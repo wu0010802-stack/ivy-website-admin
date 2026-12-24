@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, select
 
 from app.booking import access_service, history, slot_service
-from app.booking.exceptions import InvalidTransition, SlotClosed, SlotFull, SlotNotFound
+from app.booking.exceptions import DuplicateBooking, InvalidTransition, SlotClosed, SlotFull, SlotNotFound
 from app.booking.export_labels import status_label
 from app.booking.history import PARENT, SYSTEM, Actor
 from app.booking.models import VisitContactNote, VisitRequest, VisitRequestEvent, VisitRequestStatus, VisitSlot
@@ -25,7 +25,7 @@ from app.common.timezones import today_local
 from app.operations import analytics_service
 from app.operations.models import AnalyticsEventType
 
-__all__ = ["PARENT", "SYSTEM", "Actor", "InvalidTransition", "SlotClosed", "SlotFull", "SlotNotFound"]
+__all__ = ["PARENT", "SYSTEM", "Actor", "DuplicateBooking", "InvalidTransition", "SlotClosed", "SlotFull", "SlotNotFound"]
 
 
 def record_event(
@@ -253,6 +253,13 @@ async def reschedule(
     if slot_service.has_started(new_slot):
         raise slot_service.SlotNotBookable(slot_service.SLOT_STARTED_MESSAGE)
 
+    # 家長自己改期和送單同一條規則（2026-12-24）：同一支手機同一場次只能有一筆，否則一家占兩個名額。
+    # 排在額滿之前，理由同送單。園方改期不擋（後台只提示）。
+    if _by_parent(actor) and await slot_service.phone_already_booked(
+        db, new_slot.id, visit_request.phone, exclude_id=visit_request.id
+    ):
+        raise DuplicateBooking()
+
     booked = await slot_service.count_booked(db, new_slot.id)
     if booked >= new_slot.capacity:
         raise SlotFull()
@@ -268,12 +275,11 @@ async def reschedule(
         after={"status": visit_request.status, "slot": history.slot_brief(new_slot)},
         reason=reason,
     )
-    enqueue_outbox(
-        db,
-        visit_request.id,
-        "visit_request_rescheduled",
-        {"campus_key": visit_request.campus_key, "receipt_id": str(visit_request.id)},
-    )
+    payload: dict = {"campus_key": visit_request.campus_key, "receipt_id": str(visit_request.id)}
+    if actor is not None:
+        # 一筆案件可以改期好幾次，誰改的只能跟著這一則通知記（站內通知「家長改期／園方改期」，2026-12-22）。
+        payload["by_parent"] = _by_parent(actor)
+    enqueue_outbox(db, visit_request.id, "visit_request_rescheduled", payload)
     await enqueue_parent_email(db, visit_request, PARENT_VISIT_CHANGED, by_parent=_by_parent(actor))
     await db.flush()
     return visit_request
@@ -468,6 +474,14 @@ async def update_details_by_parent(
     )
     if (edits_today or 0) >= access_service.PARENT_EDITS_PER_DAY:
         raise ParentEditLimitReached()
+    if "phone" in changed and visit_request.slot_id is not None:
+        # 改成同一場次另一筆預約的手機，等於一家占兩個名額（2026-12-24，規則同送單）。先鎖場次再查：同時用那支
+        # 手機送單的人也鎖這一列。取鎖順序「案件 → 場次」同改期。
+        await slot_service.get_slot_for_update(db, visit_request.slot_id)
+        if await slot_service.phone_already_booked(
+            db, visit_request.slot_id, changes["phone"], exclude_id=visit_request.id
+        ):
+            raise DuplicateBooking()
     old_email = visit_request.email
     phone_carried_link = await _phone_carried_link(db, visit_request, changed)
     for field in changed:
@@ -548,8 +562,13 @@ async def update_details_by_staff(
     # slot_id 也要在鎖內重讀（2026-10-13 審查）：下面依場次決定要不要補發連結、效期算多久。路由讀到案件
     # 後、取得鎖之前，園方可能剛把預約改到別的場次；用舊場次算，新連結效期會偏短，原場次已開始時
     # 甚至只撤銷、不補發。
+    # FOR NO KEY UPDATE（key_share，2026-12-24）：下面會接著鎖招生訪視；標記預繳（funnel.transition）則是先鎖訪視、
+    # 再寫廣告回傳工作，那筆新增的外鍵檢查要案件列的 KEY SHARE。這裡用 FOR UPDATE 就會兩邊互等成死結。
+    # 這種鎖仍和其他改案件的操作互斥，只是不擋別張表新增指向這筆案件的列。
     await db.refresh(
-        visit_request, attribute_names=["status", "slot_id", "anonymized_at", *EDITABLE_BY_STAFF], with_for_update=True
+        visit_request,
+        attribute_names=["status", "slot_id", "anonymized_at", *EDITABLE_BY_STAFF],
+        with_for_update={"key_share": True},
     )
     if visit_request.anonymized_at is not None:
         raise DetailsAnonymized()

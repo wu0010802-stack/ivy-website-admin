@@ -168,4 +168,28 @@ describe('環境頁捲動模組執行時', () => {
     instance = createEnvironmentWindows(root)
     expect(scrollBy).not.toHaveBeenCalled()
   })
+
+  // 2026-12-24：六個空間釘住時是一段長距離、不釘住時是清單，平板轉方向要停在同一站（原本照區塊上緣還原，差兩三千 px）。
+  it('在六個空間裡轉平板方向：捲到同一站，轉回來也還是那一站', () => {
+    instance!.destroy()
+    const pinned = () => document.documentElement.classList.contains('renv-pin')
+    // 頁首 93、釘住區段 2112 高、舞台 807：共 1305 的行程，兩站各一半；清單裡每站 300 高、一站接一站
+    vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(function (this: Element) {
+      const stop = [...root.querySelectorAll('.renv-stop')].indexOf(this)
+      const top = this.classList.contains('renv-hero') ? 93 : this.classList.contains('renv-hearts') ? 2000 : stop > 0 && !pinned() ? 3300 : 3000
+      const height = this.classList.contains('renv-stops-sec') ? 2112 : 300
+      return { x: 0, y: top - y, top: top - y, bottom: top - y + height, left: 0, right: 1200, width: 1200, height, toJSON() {} }
+    })
+    const scrollTo = vi.fn((options: ScrollToOptions) => { y = options.top!; vi.stubGlobal('scrollY', y) })
+    vi.stubGlobal('scrollTo', scrollTo)
+    vi.stubGlobal('scrollBy', vi.fn())
+    y = 3000 - 93 + 1305 * 0.75 // 第 2 站正中間
+    vi.stubGlobal('scrollY', y)
+    instance = createEnvironmentWindows(root)
+    change(PIN_QUERY, false)
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 3300 - (93 + (807 - 300) / 2), behavior: 'instant' })
+    change(PIN_QUERY, true)
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 3000 - 93 + 1305 * 0.75, behavior: 'instant' })
+    expect(scrollBy).not.toHaveBeenCalled()
+  })
 })

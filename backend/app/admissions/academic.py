@@ -12,7 +12,7 @@
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, timedelta
 
 ROC_MONTH_RE = re.compile(r"^(\d{3})\.(0[1-9]|1[0-2])$")
 
@@ -55,6 +55,12 @@ def grade_for_birthday(birthday: date, school_year: int) -> str | None:
     if birthday.month > 9 or (birthday.month == 9 and birthday.day > 1):
         age -= 1
     return _GRADE_BY_AGE.get(age)
+
+
+def same_day_last_month(day: date) -> date:
+    """上個月的同一天；上個月沒有那一天（3/31）就是上個月最後一天。"""
+    last = day.replace(day=1) - timedelta(days=1)
+    return last.replace(day=min(day.day, last.day))
 
 
 def shift_roc_month(month: str, delta: int) -> str:

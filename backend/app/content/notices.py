@@ -7,13 +7,13 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.auth.models import User
 from app.auth.permissions import can_publish_shared_content, covers_campus, has_capability, roles_with
-from app.content.models import ContentItem
+from app.content.models import ContentItem, ContentRevision
 from app.content.registry import managed_as_shared
 from app.notifications.models import UserNotification
 
@@ -78,3 +78,26 @@ async def notify(
         written += 1
     await db.flush()
     return written
+
+
+async def mark_submissions_handled(db: AsyncSession, content_item_id: uuid.UUID) -> None:
+    """這項內容已經沒有待審的版本時，所有人還沒讀的送審通知都算已讀（2026-12-22）。
+
+    別人先核准、退回、直接發布，或送審後又存了新版，原本那則就不用再「等你核准」。
+    還有待審版（例如官網先放回較舊的版本）時不動，那則仍然要處理。"""
+    still_pending = (
+        select(ContentRevision.id)
+        .where(ContentRevision.content_item_id == content_item_id, ContentRevision.review_status == "pending_review")
+        .exists()
+    )
+    await db.execute(
+        update(UserNotification)
+        .where(
+            UserNotification.content_item_id == content_item_id,
+            UserNotification.kind == REVIEW_SUBMITTED,
+            UserNotification.read_at.is_(None),
+            ~still_pending,
+        )
+        .values(read_at=datetime.now(timezone.utc))
+        .execution_options(synchronize_session="fetch")
+    )

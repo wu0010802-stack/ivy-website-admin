@@ -10,7 +10,7 @@ import LengthHint from '../components/LengthHint.vue'
 import MediaRefField from '../components/MediaRefField.vue'
 import SiteLinksEditor from '../components/SiteLinksEditor.vue'
 import SocialLinksEditor from '../components/SocialLinksEditor.vue'
-import { DEFAULT_PRIMARY_NAV, DEFAULT_SOCIAL_LINKS, PRIMARY_NAV_MAX, SOCIAL_LINKS_MAX } from '../composables/siteLinks'
+import { DEFAULT_PRIMARY_NAV, DEFAULT_SOCIAL_LINKS, PRIMARY_NAV_FIT, PRIMARY_NAV_MAX, SOCIAL_LINKS_MAX } from '../composables/siteLinks'
 import {
   normalizePageSeo,
   PAGE_SEO_DEFAULTS,
@@ -152,7 +152,8 @@ onMounted(editor.load)
 
 <template>
   <ContentEditor :editor="editor" :sections="navSections">
-    <template #lead>瀏覽器分頁與搜尋結果顯示的網站名稱、社群分享圖、各頁的搜尋標題與分享圖、頁首右上角的聯絡電話與主選單、機構社群連結，以及 30 週年內容、最新消息、入學資訊分頁的開關。</template>
+    <template #lead>網站名稱、搜尋與分享、頁首電話與主選單、機構社群連結，以及各分頁的開關。</template>
+    <template #lead-more>網站名稱顯示在瀏覽器分頁與搜尋結果；每一頁可以各自設定搜尋標題與分享圖；可以開關的是 30 週年內容、最新消息、入學資訊。</template>
 
     <el-form v-readonly-values="editor.readOnly.value" label-position="top" :disabled="editor.readOnly.value" @submit.prevent>
       <h3 id="section-meta-basic" class="meta-section meta-section--first" data-section-anchor tabindex="-1">網站標題與頁首電話</h3>
@@ -173,6 +174,7 @@ onMounted(editor.load)
           <el-input v-model="editor.form.value.header_phone_note" placeholder="例如：週一至週五 9:00–17:00" />
         </el-form-item>
       </div>
+      <p class="field-help">選單預設顯示頁首電話對到的那一校，號碼一律用「五校介紹」的參觀專線；對不到就顯示第一校。只有五校都停用時，官網才會顯示這支電話與備註。</p>
 
       <h3 id="section-meta-share" class="meta-section" data-section-anchor tabindex="-1">社群分享圖</h3>
       <el-form-item label="分享到 LINE、Facebook 時的預覽圖">
@@ -305,6 +307,7 @@ onMounted(editor.load)
       <p class="field-help">
         頁首與選單面板的連結，依這裡的順序排列，最多 {{ PRIMARY_NAV_MAX }} 個。
       </p>
+      <el-alert v-if="nav.length > PRIMARY_NAV_FIT" class="nav-fit" type="warning" :closable="false" show-icon :title="`超過 ${PRIMARY_NAV_FIT} 個，電腦版頁首放不下，「預約參觀」按鈕會被擠出畫面`" />
       <SiteLinksEditor :links="nav" with-english :min="1" :max="PRIMARY_NAV_MAX" :read-only="editor.readOnly.value" item-name="選單項目" />
 
       <h3 id="section-meta-social" class="meta-section" data-section-anchor tabindex="-1">機構社群</h3>

@@ -33,9 +33,9 @@ export const ROLE_LABELS: Record<Role, string> = {
 // 接待人員可以處理案件）。要跟 backend/app/auth/permissions.py 一致。
 export const ROLE_DESCRIPTIONS: Record<Role, string> = {
   super_admin: '管理全部校區、使用者、全站內容與設定，看成效統計。',
-  campus_admin: '處理指定校區的內容、預約設定、時段與參觀案件。匯出家長個資、看招生統計要另外授權。',
+  campus_admin: '處理指定校區的內容、預約設定、場次與參觀案件。匯出家長個資、看招生統計要另外授權。',
   editor: '編輯指定校區的內容與素材；不能發布，改好送審，由校區管理者發布。看不到家長個資。',
-  reception: '處理指定校區的參觀案件：記聯絡紀錄、排入既有時段、補登、改期、取消與完成。不能新增時段、改預約設定或官網內容。',
+  reception: '處理指定校區的參觀案件：記聯絡紀錄、排入既有場次、補登、改期、取消與完成。不能新增場次、改預約設定或官網內容。',
   readonly: '查看指定校區的內容；看不到家長個資。',
 }
 
@@ -174,6 +174,13 @@ export const MANUAL_VISIT_SOURCES = ['phone', 'line', 'walk_in', 'external'] as 
 
 export function visitSourceLabel(source: string | null | undefined): string {
   return VISIT_SOURCE_LABELS[source ?? 'web'] ?? source ?? ''
+}
+
+/** 「電話補登」「LINE 補登」（中英文之間留一格）；家長自己從官網送出的回空字串。 */
+export function manualSourceLabel(source: string | null | undefined): string {
+  if (!source || source === 'web') return ''
+  const label = visitSourceLabel(source)
+  return `${label}${/[A-Za-z]$/.test(label) ? ' ' : ''}補登`
 }
 
 // ---- 同事的名字（2026-09-28 業主裁定加「顯示名稱」）----
@@ -962,10 +969,12 @@ export const HQ_MANAGED_KINDS: ReadonlySet<string> = new Set(['campus_tour'])
 export function contentPublicPath(kind: string, campusKey?: string | null): string {
   // 校園探索只在常春藤環境頁「五所校園」一章顯示。
   if (kind === 'campus_tour') return '/environment#campuses'
-  if (kind === 'campus_profile') {
-    // 分校頁已移除；分校資訊只剩首頁的五校區塊。
-    return '/#campuses'
-  }
+  // 分校頁已移除；分校資訊只剩首頁的五校區塊。
+  if (kind === 'campus_profile' || kind === 'home_campus_board') return '/#campuses'
+  // 首頁很長，直接捲到改的那一段。最新消息關著的時候沒有那一段，會停在首頁最上面。
+  if (kind === 'home_about') return '/#about'
+  if (kind === 'day_experience') return '/#life'
+  if (kind === 'home_news' || kind === 'campus_news') return '/#latest-news'
   if (kind === 'booking_content') return campusKey ? `/visit/${campusKey}` : '/visit'
   if (kind === 'admission_content') return '/admission'
   if (kind === 'privacy_policy') return '/privacy'
@@ -1189,7 +1198,7 @@ export function slotClosedLabel(source: string | null | undefined): string {
 // 存每週規則時，還沒被使用的舊規則時段跟著調整的結果（PUT visit-schedule 的
 // slot_sync，稽核紀錄的 metadata 也是同一份）。移除與停用對園方來說都是「這一
 // 場不再開放」，合在一起講。
-export interface SlotSyncResult { created?: number; removed: number; closed: number; reopened: number; capacity_updated: number; kept_booked: number }
+export interface SlotSyncResult { created?: number; removed: number; closed: number; reopened: number; capacity_updated: number; kept_booked: number; kept_booked_dates?: string[] }
 
 export const LEAD_OPTIONS = [2, 12, 24, 48, 72] as const
 export const ADVANCE_OPTIONS = [14, 30, 60, 90] as const

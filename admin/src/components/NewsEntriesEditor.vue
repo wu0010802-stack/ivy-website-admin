@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useId, useTemplateRef } from 'vue'
+import { computed, nextTick, useId, useTemplateRef } from 'vue'
 import { ArrowRight, Delete, Plus } from '@element-plus/icons-vue'
 import type { CampusNewsArticlePayload, CampusNewsEventPayload, NewsArticlePayload, NewsEventPayload } from '../api/types'
 import { useTitleFontCoverage } from '../composables/useTitleFontCoverage'
@@ -63,6 +63,21 @@ function toggleAll(ids: string[], open: boolean) {
 // 有內文或照片的消息重打很費工，移除前先問一次；只有標題摘要的照舊一按就移除。
 function articleHasContent(article: NewsArticlePayload | CampusNewsArticlePayload): boolean {
   return Boolean(article.image) || article.body.length > 0
+}
+
+function eventHasContent(event: NewsEventPayload | CampusNewsEventPayload): boolean {
+  return [event.title, event.description, event.location, event.link_url].some((text) => Boolean(text?.trim()))
+}
+
+// 移除後按鈕跟著不見，焦點會掉回頁面開頭：移到補上來的那一則（沒有就上一則），清單空了停在標題。
+async function removeEntry(kind: 'articles' | 'events', index: number) {
+  const list: unknown[] = props[kind]
+  list.splice(index, 1)
+  await nextTick()
+  const root = kind === 'articles' ? articlesList.value : eventsList.value
+  const toggles = root?.querySelectorAll<HTMLElement>(':scope > [data-list-item] .repeat-item__toggle')
+  const next = toggles?.[Math.min(index, toggles.length - 1)]
+  ;(next ?? document.getElementById(NEWS_SECTION_IDS[kind]))?.focus()
 }
 
 // 新增的放最上面：官網依日期排序（推薦的消息依這裡的順序），這裡只是讓剛加的
@@ -143,17 +158,17 @@ function onAllDayChange(event: CampusNewsEventPayload, allDay: boolean) {
           cancel-button-text="先不要"
           confirm-button-type="danger"
           width="260"
-          @confirm="articles.splice(index, 1)"
+          @confirm="removeEntry('articles', index)"
         >
           <template #reference>
             <el-button text size="small" type="danger" :icon="Delete" class="remove-action">移除</el-button>
           </template>
         </el-popconfirm>
-        <el-button v-else text size="small" type="danger" :icon="Delete" class="remove-action" @click="articles.splice(index, 1)">移除</el-button>
+        <el-button v-else text size="small" type="danger" :icon="Delete" class="remove-action" @click="removeEntry('articles', index)">移除</el-button>
       </span>
     </div>
     <div v-show="collapse.isOpen(article.id)" :id="`${uid}-article-${article.id}`" class="news-item__grid">
-      <div class="news-item__photo">
+      <div class="news-item__photo" data-field="image">
         <MediaRefField
           v-model="article.image"
           :campus-key="campusKey"
@@ -252,7 +267,22 @@ function onAllDayChange(event: CampusNewsEventPayload, allDay: boolean) {
         <el-tag v-else-if="scheduleState(event, today) === 'expired'" size="small" type="info">已下架，官網不顯示</el-tag>
         <el-tag v-if="scheduleInvalid(event) || webUrlError(event.link_url)" size="small" type="danger">有欄位要修改</el-tag>
       </button>
-      <el-button v-if="!readOnly" text size="small" type="danger" :icon="Delete" @click="events.splice(index, 1)">移除</el-button>
+      <template v-if="!readOnly">
+        <el-popconfirm
+          v-if="eventHasContent(event)"
+          :title="`移除「${event.title || `第 ${index + 1} 筆活動`}」？填好的內容要重新填。`"
+          confirm-button-text="移除"
+          cancel-button-text="先不要"
+          confirm-button-type="danger"
+          width="260"
+          @confirm="removeEntry('events', index)"
+        >
+          <template #reference>
+            <el-button text size="small" type="danger" :icon="Delete">移除</el-button>
+          </template>
+        </el-popconfirm>
+        <el-button v-else text size="small" type="danger" :icon="Delete" @click="removeEntry('events', index)">移除</el-button>
+      </template>
     </div>
     <div v-show="collapse.isOpen(event.id)" :id="`${uid}-event-${event.id}`" class="news-event__body">
     <div class="field-row">

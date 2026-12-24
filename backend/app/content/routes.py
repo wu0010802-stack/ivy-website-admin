@@ -366,6 +366,11 @@ async def list_content_revisions(
         .group_by(SiteReleaseEntry.revision_id)
     )
     last_published = {rid: at for rid, at in published.all()}
+    # 每次發布都會把全部內容重列進新的 release，現在這一版的最後一次會跟著別項內容往後跳；
+    # 它真正換上官網的時間是 item.published_at（2026-12-22）。舊資料沒記到的才用 release 的時間。
+    live_id = item.current_published_revision_id
+    if live_id is not None and item.published_at is not None:
+        last_published[live_id] = item.published_at
 
     rows = await db.execute(
         select(ContentRevision, User.email, User.display_name)
@@ -518,15 +523,14 @@ async def publish_content_item(
 
     item = await _get_or_create_item(db, kind, campus_key)
     _require_publish(current_user, item)
-    # 先拿站台鎖再鎖住版本重讀（與審核 review_submission 同順序）：同時有人退回這一版時，
+    # 先拿站台鎖與內容項、再鎖住版本重讀（與審核 review_submission 同順序）：同時有人退回這一版時，
     # 這裡會等退回 commit 後讀到 rejected 而擋下，不會拿鎖前讀到的待審狀態把它發上去。
     # 站台鎖也要先於內容項：先鎖內容項的話，另一個已拿到站台鎖、正在寫 release entries
     # （外鍵要 FOR KEY SHARE 這個內容項）的發布會和這裡互等成死結。
-    await service.lock_site_state(db)
+    await service.lock_item_for_transition(db, item)
     revision = await _revision_of(db, item, payload.revision_id, for_update=True)
     if "expected_published_revision_id" in payload.model_fields_set:
-        # 鎖住內容項再比對，兩個同時按發布的人只有一個會通過。
-        await db.refresh(item, with_for_update=True)
+        # 內容項已鎖住並重讀，兩個同時按發布的人只有一個會通過。
         if item.current_published_revision_id != payload.expected_published_revision_id:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -691,7 +695,15 @@ async def submit_for_review(
 ) -> ContentItemOut:
     _, item = await _item_for(db, kind, campus_key)
     _require_shared_or_scope(current_user, item)
-    revision = await _revision_of(db, item, payload.revision_id)
+    # 先上鎖再讀（2026-12-24）：同時有人發布這一版或存了新草稿時，沒上鎖會用舊狀態把已上線的
+    # 版本或舊版本改成待審核，卡在審核清單裡；同一版連送兩次也會通知兩次。
+    await service.lock_item_for_transition(db, item)
+    revision = await _revision_of(db, item, payload.revision_id, for_update=True)
+    if revision.id == item.current_published_revision_id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "INVALID_TRANSITION", "message": "這一版已經在官網上，不用送審"},
+        )
     if revision.version != item.latest_version:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -702,6 +714,8 @@ async def submit_for_review(
             status_code=status.HTTP_409_CONFLICT,
             detail={"code": "INVALID_TRANSITION", "message": "這一版已經送審過了"},
         )
+    # 先收掉這項內容以前處理過、還掛著未讀的送審通知，再寫這次的，才不會把新的也標成已讀。
+    await notices.mark_submissions_handled(db, item.id)
     revision.review_status = "pending_review"
     revision.review_note = None
     revision.submitted_by = current_user.id
@@ -743,8 +757,8 @@ async def review_submission(
     _, item = await _item_for(db, kind, campus_key)
     _require_publish(current_user, item)
     # 兩位審核者同時按核准／退回：鎖住這一版再看狀態，後到的會看到前一位的決定（409）。
-    # 先拿站台鎖再鎖版本，與直接發布（站台 → 內容項 → _mark_live 改這一版）同順序。
-    await service.lock_site_state(db)
+    # 站台 → 內容項 → 版本，與直接發布、存草稿同順序（見 service.lock_item_for_transition）。
+    await service.lock_item_for_transition(db, item)
     revision = await _revision_of(db, item, payload.revision_id, for_update=True)
     if revision.review_status != "pending_review":
         raise HTTPException(
@@ -771,6 +785,8 @@ async def review_submission(
         )
     revision.reviewed_by = current_user.id
     revision.reviewed_at = now
+    # 其他審核者的「等你核准」跟著收掉（2026-12-22）。
+    await notices.mark_submissions_handled(db, item.id)
     # 送審的人要知道結果；退回原因一起帶過去（規格 L152）。
     await notices.notify(
         db,

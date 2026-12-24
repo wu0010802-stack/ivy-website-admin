@@ -9,7 +9,7 @@ import { campusLabel, VISIT_VIEW_LABELS, type VisitView } from '../api/labels'
 import { LIST_SEARCH_STATE, historySearch, searchHeaders } from '../api/searchHeader'
 import { useUnsavedChanges } from '../composables/useUnsavedChanges'
 import { provideVisitCase, useVisitCase } from '../composables/useVisitCase'
-import { detailOrigin } from '../admissions/family'
+import { detailOrigin, type DetailOrigin } from '../admissions/family'
 import FamilyAdmissionsData from '../components/visit/FamilyAdmissionsData.vue'
 import FamilyActions from '../components/visit/FamilyActions.vue'
 import VisitCaseDialogs from '../components/visit/VisitCaseDialogs.vue'
@@ -38,7 +38,7 @@ const vc = useVisitCase(id, {
 provideVisitCase(vc)
 const {
   detail, rebookOpen, canHandle, canCreateAdmissions, familyOptions, familyStaff, familyVisit, familyPending,
-  noteDirty, busy, latestFamilyContact, loading, error,
+  noteDirty, busy, latestFamilyContact, loading, error, notFound,
 } = toRefs(vc)
 const { onFamilyChanged } = vc
 const family = vc.family
@@ -174,8 +174,8 @@ const nextTitle = computed(() => {
   return `${campusLabel(detail.value.campus_key)}還有參觀時間已過、尚未確認到場 ${q.attendance.count} 件，到期待追蹤 ${q.due.count} 件（不含這一筆）；參觀時間早的排最前面`
 })
 
-// 上一頁是哪裡（2026-10-05 家庭頁規格 6.2）：從招生入學或案件列表來的用瀏覽器返回（保留分頁、篩選與
-// 捲動位置）；從通知連結、登入頁或別的頁面進來時，返回會回到不相干的地方，改成直接開案件列表。
+// 上一頁是哪裡（2026-10-05 家庭頁規格 6.2）：從招生入學、案件列表、總覽、參觀場次或站內通知來的用瀏覽器返回
+// （保留分頁、篩選、選的日期與捲動位置）；從通知信、登入頁或別的頁面進來時，返回會回到不相干的地方，改成直接開案件列表。
 const readOrigin = () => detailOrigin((router.options.history.state as { back?: unknown } | null)?.back)
 const origin = ref(readOrigin())
 // 從列表來時寫出是哪個頁籤（2026-10-06 方向 B：「‹ 參觀案件（接下來）」）；「全部」頁籤沒有 view，只寫「參觀案件」。
@@ -185,7 +185,8 @@ const listTabLabel = computed(() => {
   const view = new URLSearchParams(raw).get('view')
   return view && Object.hasOwn(VISIT_VIEW_LABELS, view) ? VISIT_VIEW_LABELS[view as VisitView] : ''
 })
-const backLabel = computed(() => (origin.value === 'admissions' ? '招生入學' : listTabLabel.value ? `參觀案件（${listTabLabel.value}）` : '參觀案件'))
+const BACK_PAGES: Partial<Record<DetailOrigin, string>> = { admissions: '招生入學', dashboard: '營運總覽', calendar: '參觀場次', notifications: '站內通知' }
+const backLabel = computed(() => BACK_PAGES[origin.value] ?? (listTabLabel.value ? `參觀案件（${listTabLabel.value}）` : '參觀案件'))
 
 function goBack() {
   if (origin.value === 'other') void router.push('/visit-requests')
@@ -225,7 +226,9 @@ watch(id, () => {
       </el-button>
     </div>
 
-    <el-alert v-if="error" type="error" :closable="false" show-icon :title="error" />
+    <el-alert v-if="error" type="error" :closable="false" show-icon :title="error">
+      <el-button v-if="!notFound" size="small" @click="vc.load()">重新載入</el-button>
+    </el-alert>
     <el-skeleton v-else-if="loading" animated :rows="6" />
 
     <template v-else-if="detail">

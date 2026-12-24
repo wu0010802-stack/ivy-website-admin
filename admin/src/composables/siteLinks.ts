@@ -6,6 +6,8 @@ import type { NavLinkPayload, SiteLinkPayload, SocialLinkPayload, SocialPlatform
 // 後端存檔時才是最後把關，這裡讓園方邊打邊看到哪裡不對。
 
 export const PRIMARY_NAV_MAX = 8
+/** 桌機頁首放得下的項目數；第 6 項起預約鈕會超出右緣（2026-12-23 量 901–1440 寬），編輯頁提醒但不擋。 */
+export const PRIMARY_NAV_FIT = 5
 export const FOOTER_LINKS_MAX = 12
 
 // 官網內建的主選單與頁尾連結（web/server/data/site-fixture.json）。還沒在後台

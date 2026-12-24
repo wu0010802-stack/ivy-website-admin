@@ -49,7 +49,8 @@ onMounted(editor.load)
 
 <template>
   <ContentEditor :editor="editor">
-    <template #lead>首頁五校區塊的標題、五校的排列順序與一進首頁先顯示哪一校。各校的名稱、地址與電話在「五校介紹」修改。</template>
+    <template #lead>首頁五校區塊的標題、五校的排列順序與一進首頁先顯示哪一校。</template>
+    <template #lead-more>各校的名稱、地址與電話在「五校介紹」修改。</template>
 
     <el-form v-readonly-values="editor.readOnly.value" label-position="top" :disabled="editor.readOnly.value" @submit.prevent>
       <el-form-item label="小標">

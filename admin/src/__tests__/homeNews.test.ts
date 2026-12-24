@@ -10,7 +10,7 @@ describe('最新消息與活動（home_news）', () => {
     expect(item.path).toBe('/content/home-news')
     expect(item.capability).toBe('content.shared')
     expect(CONTENT_KIND_LABELS.home_news).toBe('最新消息與活動')
-    expect(contentPublicPath('home_news')).toBe('/')
+    expect(contentPublicPath('home_news')).toBe('/#latest-news')
   })
 
   it('標題缺字提示：列出字表沒有的字，重複與空白不列', () => {

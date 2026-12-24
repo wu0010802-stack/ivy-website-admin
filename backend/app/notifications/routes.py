@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime, time, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
@@ -85,6 +86,9 @@ class NotificationInboxItemOut(BaseModel):
     # 案件的家長稱呼，同樣讀取時查、不寫進 payload（2026-10-05 業主裁定通知顯示
     # 家長姓名；電話、Email、孩子資料照舊不放）。已匿名化或已刪除時為 null。
     parent_name: str | None = None
+    # 取消與改期是誰做的（2026-12-22）：parent 家長／staff 園方；其他種類、以前沒有記的是 null。
+    # 取消和 LINE 群組卡片的「取消方」讀同一個欄位（visit_requests.cancel_reason）。
+    done_by: Literal["parent", "staff"] | None = None
     created_at: datetime
     read_at: datetime | None
 
@@ -99,13 +103,20 @@ def _receipt_uuid(payload: dict | None) -> uuid.UUID | None:
 
 async def _visit_details(
     db: AsyncSession, items: list[NotificationInboxItem]
-) -> dict[uuid.UUID, tuple[NotificationSlotOut | None, str]]:
-    """一次 IN 查詢把整頁通知對應案件的場次與家長稱呼查出來，不逐筆查。"""
+) -> dict[uuid.UUID, tuple[NotificationSlotOut | None, str, str | None]]:
+    """一次 IN 查詢把整頁通知對應案件的場次、家長稱呼與取消方查出來，不逐筆查。"""
     ids = {visit_id for item in items if (visit_id := _receipt_uuid(item.payload)) is not None}
     if not ids:
         return {}
     result = await db.execute(
-        select(VisitRequest.id, VisitRequest.parent_name, VisitSlot.slot_date, VisitSlot.start_time, VisitSlot.end_time)
+        select(
+            VisitRequest.id,
+            VisitRequest.parent_name,
+            VisitRequest.cancel_reason,
+            VisitSlot.slot_date,
+            VisitSlot.start_time,
+            VisitSlot.end_time,
+        )
         .outerjoin(VisitSlot, VisitRequest.slot_id == VisitSlot.id)
         # 匿名化後的案件不再對應到任何一天的參觀，也不再有家長稱呼。
         .where(VisitRequest.id.in_(ids), VisitRequest.anonymized_at.is_(None))
@@ -116,9 +127,21 @@ async def _visit_details(
             if slot_date is not None
             else None,
             parent_name,
+            cancel_reason,
         )
-        for visit_id, parent_name, slot_date, start_time, end_time in result.all()
+        for visit_id, parent_name, cancel_reason, slot_date, start_time, end_time in result.all()
     }
+
+
+def _done_by(item: NotificationInboxItem, cancel_reason: str | None) -> Literal["parent", "staff"] | None:
+    if item.kind == "visit_request_cancelled":
+        side = cancel_reason
+    elif item.kind == "visit_request_rescheduled":
+        # 排入通知時記的（workflow_service.reschedule）；2026-12-22 以前的通知沒有。
+        side = {True: "parent", False: "staff"}.get((item.payload or {}).get("by_parent"))
+    else:
+        side = None
+    return side if side in ("parent", "staff") else None
 
 
 def _can_see_area_notices(current_user: User) -> bool:
@@ -169,7 +192,7 @@ async def list_notifications(
     out: list[NotificationInboxItemOut] = []
     for item in items:
         visit_id = _receipt_uuid(item.payload)
-        slot, parent_name = details.get(visit_id, (None, None)) if visit_id else (None, None)
+        slot, parent_name, cancel_reason = details.get(visit_id, (None, None, None)) if visit_id else (None, None, None)
         out.append(
             NotificationInboxItemOut(
                 id=item.id,
@@ -178,6 +201,7 @@ async def list_notifications(
                 payload=item.payload or {},
                 slot=slot,
                 parent_name=parent_name,
+                done_by=_done_by(item, cancel_reason),
                 created_at=item.created_at,
                 read_at=item.read_at,
             )

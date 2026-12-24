@@ -6,6 +6,7 @@ import { apiErrorMessage } from '../api/errors'
 import { formatDateTime } from '../api/labels'
 import type { ErrorGroupListOut, ErrorGroupOut, ErrorGroupsResolvedOut } from '../api/types'
 import { notifyError } from '../composables/notify'
+import { useRequestSequence } from '../composables/useRequestSequence'
 import {
   ERROR_SOURCE_LABELS,
   ERROR_STATUS_TABS,
@@ -30,18 +31,24 @@ const resolvingAll = ref(false)
 const items = computed(() => data.value?.items ?? [])
 const openCount = computed(() => data.value?.open_count ?? 0)
 
+// 快速換頁籤時只採用最後一次讀取，較慢的舊回應不能蓋掉新頁籤（2026-12-24）。
+const requests = useRequestSequence()
 async function load(options: { quiet?: boolean } = {}) {
   const quiet = Boolean(options.quiet) && data.value !== null
+  const request = requests.begin()
   if (!quiet) loading.value = true
   try {
-    data.value = await api.get<ErrorGroupListOut>(`/admin/error-groups?status=${status.value}&limit=50`)
+    const result = await api.get<ErrorGroupListOut>(`/admin/error-groups?status=${status.value}&limit=50`)
+    if (!requests.isCurrent(request)) return
+    data.value = result
     loadError.value = null
   } catch (err) {
+    if (!requests.isCurrent(request)) return
     const message = apiErrorMessage(err, '讀不到錯誤回報，請重新載入')
     if (quiet) notifyError(message)
     else loadError.value = message
   } finally {
-    loading.value = false
+    if (requests.isCurrent(request)) loading.value = false
   }
 }
 
@@ -102,7 +109,7 @@ onMounted(() => load())
 </script>
 
 <template>
-  <section id="errors" class="panel" aria-labelledby="status-errors">
+  <section id="errors" class="panel" aria-labelledby="status-errors" tabindex="-1">
     <div class="panel__head">
       <h2 id="status-errors">錯誤回報</h2>
       <div class="errors__tools">

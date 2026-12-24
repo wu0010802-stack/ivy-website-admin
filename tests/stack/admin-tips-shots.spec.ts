@@ -510,7 +510,7 @@ test('參觀場次：點日期', async ({ browser }) => {
     await panel.scrollIntoViewIfNeeded()
     await shot(page, 'calendar-day', [panel], {
       marks: [panel.getByRole('button', { name: '整天休假' }), panel.locator('.day-panel__actions').first(), panel.getByRole('button', { name: /加開一場/ })],
-      maxHeight: 420,
+      maxHeight: 640,
     })
   })
 })
@@ -520,7 +520,7 @@ test('參觀場次：停班停課與國定假日', async ({ browser }) => {
     await goto(page, `/visit-calendar?campus=${CAMPUS}`)
     const closure = page.getByRole('button', { name: '停班停課' })
     const holiday = page.getByRole('button', { name: '匯入國定假日' })
-    await shot(page, 'calendar-tools', [page.getByRole('button', { name: '上個月' }), closure, holiday, page.getByRole('region', { name: '每週固定場次' })], {
+    await shot(page, 'calendar-tools', [page.getByRole('button', { name: '上個月' }), closure, holiday, page.locator('.calendar__grid')], {
       marks: [closure, holiday], maxHeight: 300,
     })
   })
