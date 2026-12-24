@@ -14,6 +14,7 @@ import { joinTourGuides, splitTourGuides, TOUR_GUIDE_MAX_LENGTH, TOUR_GUIDE_SEPA
 import { sourceCategoryOptions } from '../../admissions/sourceCategories'
 import type { Semester } from '../../admissions/useAdmissionsFilters'
 import { focusField } from '../../composables/focusField'
+import { useUnsavedChanges } from '../../composables/useUnsavedChanges'
 import { BIRTHDAY_PLACEHOLDER, birthdayStart, visitBirthdayDisabled } from '../../utils/birthday'
 import DateInput from '../DateInput.vue'
 
@@ -385,6 +386,8 @@ async function save(next = false) {
 }
 
 const dirty = computed(() => open.value && JSON.stringify(form) !== initial.value)
+// 返回鍵、登入逾時也先問或留在原頁（同 ManualVisitDialog，2026-12-24）。
+useUnsavedChanges(dirty, computed(() => open.value && submitting.value))
 
 // 邊講電話邊填，誤按 Esc、右上角 X 或「取消」不能讓整筆消失；送出中不能關（同 ManualVisitDialog）。
 async function beforeClose(done: () => void) {

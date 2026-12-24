@@ -73,6 +73,8 @@ main:focus,section[tabindex="-1"]:focus,h2[tabindex="-1"]:focus{outline:none}
 .day-film-caption span[lang]{font-size:.6875rem;letter-spacing:.14em}
 .day-film-toggle{position:absolute;right:32px;bottom:22px;pointer-events:auto;display:inline-flex;align-items:center;gap:10px;min-height:44px;padding:8px 18px;border:1px solid rgb(var(--on-dark) / .4);border-radius:100px;background:rgb(var(--ink) / .72);color:var(--paper);font-size:var(--fs-xs);letter-spacing:.06em}
 .day-film-toggle:hover{background:rgb(var(--ink) / .9)}
+/* 疊在影片上：米白底墊在焦點框下，影格深淺都看得到（2026-12-24）。 */
+.day-film-toggle:focus-visible{outline-color:var(--green);box-shadow:0 0 0 11px var(--paper)}
 /* Phosphor 播放／暫停圖示；收成 44px 圓鈕時是唯一可見內容，固定 16px，不跟 12px 小字縮。 */
 .day-film-mark{width:16px;height:16px}
 .day-stage{grid-area:1/1;position:relative;z-index:2}

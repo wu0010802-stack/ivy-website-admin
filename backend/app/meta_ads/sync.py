@@ -29,6 +29,7 @@ FIRST_WINDOW_DAYS = 400
 REFRESH_WINDOW_DAYS = 35
 # 一次查詢最多涵蓋幾天；每天一列，範圍太大 Meta 會要求縮小。
 CHUNK_DAYS = 90
+WRITE_FAILED = "廣告花費寫進資料庫時發生錯誤"
 
 
 @dataclass
@@ -175,14 +176,21 @@ async def sync_ads(
             except graph.GraphError as exc:
                 result.error = str(exc)[:200]
             now = now_utc()
-            async with session_factory() as db:
-                # 帳號列要先在（活動有外鍵）。
-                await _record(
-                    db, account_id, now, error=result.error, account=fetched.account if fetched else None, token=info
-                )
-                if fetched is not None:
-                    result.campaigns, result.days = await _write(db, fetched, since, now)
-                await db.commit()
+            if fetched is not None:
+                try:
+                    async with session_factory() as db:
+                        # 帳號列要先在（活動有外鍵）。
+                        await _record(db, account_id, now, error=None, account=fetched.account, token=info)
+                        campaigns, days = await _write(db, fetched, since, now)
+                        await db.commit()
+                    result.campaigns, result.days = campaigns, days
+                except Exception:  # noqa: BLE001 - 這個帳號寫不進去不能讓其他帳號也不同步（2026-12-24）
+                    logger.exception("Meta 廣告 %s 寫入失敗", account_id)
+                    result.error = WRITE_FAILED
+            if result.error is not None:
+                async with session_factory() as db:
+                    await _record(db, account_id, now, error=result.error, account=None, token=info)
+                    await db.commit()
             if result.error:
                 logger.warning("Meta 廣告 %s 花費讀取失敗：%s", account_id, result.error)
             results.append(result)

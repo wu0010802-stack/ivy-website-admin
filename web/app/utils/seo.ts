@@ -2,6 +2,7 @@ import { indexableArticles, NEWS_PATH, newsPath } from './news-content'
 import { mediaFileUrl, isMediaId } from './media-image'
 import { campusMapUrl, httpsUrl } from './site-links'
 import { admissionFaqEntries } from './admission-faq'
+import { campusShortNames, countWord } from './campus-count'
 import type { Campus, NewsArticle, NewsContent, PageSeoKey, SiteContent, SiteMetaContent } from '../types/site-content'
 
 /** 固定部署 origin；不從不可信 Host 或 CMS 文字組 canonical。 */
@@ -350,9 +351,13 @@ export function foundingYear(site: Pick<SiteContent, 'aboutPage'>): number {
 export function aboutSeo(site: SiteContent, siteOrigin: string) {
   const origin = normalizeSiteOrigin(siteOrigin)
   const year = foundingYear(site)
+  // 校數與校名跟著目前公開的校區（2026-12-24）；後台提示字 pageSeoDefaults.ts 逐字跟著五校都啟用的樣子
+  const campusCount = countWord(site.campuses.length)
+  const later = campusShortNames(site.campuses.filter((campus) => campus.key !== (site.aboutPage?.milestones?.[0]?.key ?? 'yihua'))).join('、')
+  const laterCampuses = later ? `，陸續成立${later}校` : ''
   const { title, description, share } = pageOverride(site, 'about', {
-    title: `關於常春藤｜${year} 年創立、五所校園與全人教育｜${TITLE_BRAND}`,
-    description: `常春藤幼兒園 ${year} 年在高雄三民區義華路創立，陸續成立明華、崇德、國際、仁武校。秉持全人教育，以課綱六大領域培養孩子六大核心素養。`
+    title: `關於常春藤｜${year} 年創立、${campusCount}所校園與全人教育｜${TITLE_BRAND}`,
+    description: `常春藤幼兒園 ${year} 年在高雄三民區義華路創立${laterCampuses}。秉持全人教育，以課綱六大領域培養孩子六大核心素養。`
   })
   const canonical = origin ? `${origin}${ABOUT_PATH}` : undefined
   const image = origin ? `${origin}${share.path}` : undefined
@@ -370,9 +375,11 @@ export function aboutSeo(site: SiteContent, siteOrigin: string) {
 /** 最新消息列表頁的 SEO（2026-09-26）：預設內建、後台可覆寫（2026-10-12），麵包屑兩層。 */
 export function newsListSeo(site: SiteContent, siteOrigin: string) {
   const origin = normalizeSiteOrigin(siteOrigin)
+  const names = campusShortNames(site.campuses).join('、')
+  const campusNames = `${names}${site.campuses.length > 1 ? countWord(site.campuses.length) : ''}校`
   const { title, description, share } = pageOverride(site, 'news', {
     title: `最新消息｜校園活動與各校公告｜${TITLE_BRAND}`,
-    description: '常春藤幼兒園義華、明華、崇德、國際、仁武五校的最新消息與近期活動。'
+    description: `常春藤幼兒園${campusNames}的最新消息與近期活動。`
   })
   const canonical = origin ? `${origin}${NEWS_PATH}` : undefined
   const image = origin ? `${origin}${share.path}` : undefined
@@ -502,6 +509,7 @@ export function sitemapXml(origin: string, news?: Pick<NewsContent, 'articles' |
 export function llmsTxt(origin: string, site: Pick<SiteContent, 'siteMeta'> & Partial<Pick<SiteContent, 'campuses' | 'admission'>>): string {
   const line = (value: string) => value.replace(/\s+/g, ' ').trim()
   const campuses = site.campuses ?? []
+  const count = countWord(campuses.length || 5)
   const brand = line(site.siteMeta.brandName)
   const out = [
     `# ${brand}`,
@@ -516,14 +524,14 @@ export function llmsTxt(origin: string, site: Pick<SiteContent, 'siteMeta'> & Pa
     out.push('## 各校地址與電話', '', ...campuses.map((campus) =>
       `- [${SCHOOL_NAME}${line(campus.name)}](${origin}${VISIT_PATH}/${encodeURIComponent(campus.key)})：${line(campus.address)}${campus.phone ? `，電話 ${line(campus.phone)}` : ''}。`), '')
   }
-  out.push('## 關於常春藤', '', `- [關於常春藤](${origin}${ABOUT_PATH})：1997 年創立以來的五校沿革、全人教育的六大領域與六大核心素養。`, '')
+  out.push('## 關於常春藤', '', `- [關於常春藤](${origin}${ABOUT_PATH})：1997 年創立以來的${count}校沿革、全人教育的六大領域與六大核心素養。`, '')
   // 後台隱藏入學資訊分頁時（/admission 回 404）：不列這一頁，下面的常見問題也不列（每題都連到這一頁的錨點）。
   const admission = admissionEnabled(site.siteMeta)
   if (admission) out.push('## 入學資訊', '', `- [入學資訊](${origin}${ADMISSION_PATH})：入學流程、依生日查詢就讀班級、新生入園須知，以及補助、退費、學期中入學等問答。`, '')
   out.push('## 特色教學', '', `- [特色教學](${origin}${CURRICULUM_PATH})：幼幼班到大班四個年段、七個課程方向、兒童美術館，與靜心、教具操作、美術創作、閱讀、大肌肉時間五件事，以及教學理念。`, '')
   out.push('## 常春藤環境', '', `- [常春藤環境](${origin}${ENVIRONMENT_PATH})：幼兒保育的五件事、七個校園空間，與每月菜單（營養餐點書）。`, '')
-  if (anniversaryEnabled(site.siteMeta)) out.push('## 常春藤 30 週年', '', `- [常春藤 30 週年](${origin}${ANNIVERSARY_PATH})：1997 到 2027，五所校園成立的年份與沿革、地址與電話，孩子的作品，以及用蠟筆畫一個 30 的畫板。`, '')
-  if (newsEnabled(site.siteMeta)) out.push('## 最新消息', '', `- [最新消息](${origin}${NEWS_PATH})：五校的最新消息與近期活動。`, '')
+  if (anniversaryEnabled(site.siteMeta)) out.push('## 常春藤 30 週年', '', `- [常春藤 30 週年](${origin}${ANNIVERSARY_PATH})：1997 到 2027，${count}所校園成立的年份與沿革、地址與電話，孩子的作品，以及用蠟筆畫一個 30 的畫板。`, '')
+  if (newsEnabled(site.siteMeta)) out.push('## 最新消息', '', `- [最新消息](${origin}${NEWS_PATH})：${count}校的最新消息與近期活動。`, '')
   // 只有開放線上場次的校區能線上選時段，其他校區要來電（同 visitSeo 與入學頁「怎麼預約參觀」），不寫成全部都能線上預約。
   out.push('## 預約參觀', '', `- [預約參觀](${origin}${VISIT_PATH})：選校區看參觀方式；開放線上場次的校區可以直接選日期與場次，其他校區請打電話約時間。`, '')
   const faq = admission && site.admission ? admissionFaqEntries(site.admission, campuses) : []

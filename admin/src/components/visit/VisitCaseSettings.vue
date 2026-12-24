@@ -68,6 +68,7 @@ function retrySlots() {
       :visit-id="vc.detail.id"
       :access-link="vc.detail.access_link"
       :can-handle="vc.canHandle"
+      :visit-started="vc.attendanceDue"
       :status="vc.detail.status"
       :email="vc.detail.email ?? null"
       :email-enabled="vc.emailEnabled"

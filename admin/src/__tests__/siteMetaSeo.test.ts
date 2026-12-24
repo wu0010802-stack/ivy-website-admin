@@ -46,7 +46,11 @@ function webBuiltinSeo(): Record<string, { title: string; description: string }>
   // 插值：標題結尾讀官網的 TITLE_BRAND；year 是 foundingYear 的內建 1997、policyTitle 是政策標題的內建「隱私權政策」（下面另外驗證原始碼）。
   const titleBrand = /export const TITLE_BRAND = '([^']+)'/.exec(webSeoSource)?.[1]
   if (!titleBrand) throw new Error('seo.ts 找不到 TITLE_BRAND')
-  const values: Record<string, string> = { TITLE_BRAND: titleBrand, year: '1997', policyTitle: '隱私權政策' }
+  // 校數與校名是五校都啟用時的樣子（實際輸出由 web/tests/campus-count-20261224.spec.ts 驗）。
+  const values: Record<string, string> = {
+    TITLE_BRAND: titleBrand, year: '1997', policyTitle: '隱私權政策',
+    campusCount: '五', laterCampuses: '，陸續成立明華、崇德、國際、仁武校', campusNames: '義華、明華、崇德、國際、仁武五校',
+  }
   const text = (node: ts.Expression): string => {
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text
     if (ts.isTemplateExpression(node)) {

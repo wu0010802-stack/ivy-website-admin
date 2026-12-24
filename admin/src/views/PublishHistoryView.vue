@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { notifyError } from '../composables/notify'
 import { api, ApiError } from '../api/client'
+import { apiErrorMessage } from '../api/errors'
 import {
   contentEditorPath,
   contentItemLabel,
@@ -19,6 +20,7 @@ import type { PublishJobListOut, ReleaseOut, ReleasePageOut, ReleaseRestoreOut, 
 import { usePermissions } from '../composables/usePermissions'
 import { canOpenPath } from '../router/nav'
 import { useAuthStore } from '../stores/auth'
+import { useOpenRequestsStore } from '../stores/openRequests'
 import PageHeader from '../components/PageHeader.vue'
 import StatusTag from '../components/StatusTag.vue'
 
@@ -30,6 +32,7 @@ const router = useRouter()
 const { can } = usePermissions()
 const canRestore = computed(() => can('content.release_restore'))
 const authStore = useAuthStore()
+const openRequests = useOpenRequestsStore()
 
 // 開不了的內容（由總部管理的，校區管理者進不去）點下去會被送回起始頁，只寫名稱、不做成連結。
 function editorLink(kind: string, campusKey: string | null): string | null {
@@ -50,7 +53,8 @@ onBeforeUnmount(() => { alive = false })
 function apiDetail(err: unknown): { code?: string; message?: string; items?: { kind: string; campus_key: string | null; message: string }[] } {
   if (!(err instanceof ApiError)) return {}
   const detail = err.detail
-  if (typeof detail === 'string') return { message: detail }
+  // 字串 detail 走共用解析：閘道回的 HTML 錯誤頁不會原文跳給員工看（2026-12-24）。
+  if (typeof detail === 'string') return { message: apiErrorMessage(err, '') || undefined }
   return detail && typeof detail === 'object' ? (detail as ReturnType<typeof apiDetail>) : {}
 }
 
@@ -95,6 +99,7 @@ async function markNoticeRead(n: UserNotificationOut) {
   try {
     const updated = await api.post<UserNotificationOut>(`/admin/my-notifications/${n.id}/read`)
     n.read_at = updated.read_at ?? new Date().toISOString()
+    openRequests.noticesRead(1)
   } catch {
     if (alive) notifyError('標記失敗，請重試')
   } finally {
@@ -109,6 +114,7 @@ async function markAllNoticesRead() {
     await api.post('/admin/my-notifications/read-all')
     const now = new Date().toISOString()
     for (const n of notices.value) if (!n.read_at) n.read_at = now
+    openRequests.noticesRead('all')
   } catch {
     if (alive) notifyError('標記失敗，請重試')
   } finally {
@@ -363,7 +369,7 @@ refreshAll()
         <el-button @click="loadReleases">重新載入</el-button>
       </el-alert>
       <el-skeleton v-else-if="releasesLoading && !releases.length" :rows="6" animated />
-      <el-empty v-else-if="!releases.length" description="還沒有任何發布紀錄" />
+      <el-empty v-else-if="!releases.length" :description="nextBefore ? '最近的發布都和你負責的校區無關，按下面載入更早的紀錄' : '還沒有任何發布紀錄'" />
       <ol v-else class="panel releases" aria-label="發布紀錄">
         <li v-for="release in releases" :key="release.id" class="release">
           <div class="release__head">

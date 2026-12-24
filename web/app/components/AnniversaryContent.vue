@@ -2,6 +2,7 @@
 import type { Campus } from '~/types/site-content'
 import { ANNI_MEDIA } from '~/utils/anniversary/media'
 import { ANNI_MILESTONES, ANNI_YEARS, anniversaryYearMeta, campusCountAt, milestoneOf } from '~/utils/anniversary/timeline'
+import { countWord } from '~/utils/campus-count'
 import { campusMapUrl } from '~/utils/site-links'
 import { ANNI_ARTWORKS } from '~/utils/anniversary/gallery'
 import { responsiveImage } from '~/utils/responsive-image'
@@ -25,7 +26,9 @@ const nobr = (text: string) => text.split(NOBR).filter(Boolean).map((t) => ({ t,
 // 沿革每句都很短（逗號前後各不到 10 字）：整句不換行，窄欄只在逗號後換行，不會拆成「義／華路」「有／了」
 // 切在每個逗號後面、逗號留在前一段。不用 lookbehind 的 split：Safari 16.4 以前沒有 lookbehind，整頁會在這一行丟 SyntaxError（2026-11-13）。
 const clauses = (text: string) => text.match(/[^，]*，|[^，]+/g) ?? [text]
-const HERO_LEAD = nobr('1997 年，第一間常春藤在高雄三民區義華路成立，到 2027 年滿 30 年。現在高雄有五所常春藤：')
+// 「現在有幾所」跟著啟用中的分校（2026-12-24）：後台停用一校後，數字要和後面列出的校名對得上。沿革那幾句是歷史，不跟著改。
+const campusTotal = computed(() => countWord(campusNames.value.length))
+const heroLead = computed(() => nobr(`1997 年，第一間常春藤在高雄三民區義華路成立，到 2027 年滿 30 年。現在高雄有${campusTotal.value}所常春藤：`))
 // 門牌和「號」不拆開（2026-10-13；原本斷成「明華一路176／號」）。地址是後台內容，只把最後一段「數字＋號」包成不換行，字不變。
 const addressParts = (a: string): [string, string] => { const m = /^(.*?)(\d+(?:[-之]\d+)?號.*)$/.exec(a); return m ? [m[1]!, m[2]!] : [a, ''] }
 const telHref = (phone: string) => `tel:${phone.replace(/[^\d+]/g, '')}`
@@ -70,6 +73,9 @@ const padSaved = ref('')
 const padStrokes = ref(0)
 const padReplaying = ref(false)
 const padShare = ref<File | null>(null)
+/** 畫板不能用時才寫的一句話（2026-12-24；原本只是整排按鈕變灰） */
+const padNote = ref('')
+const PAD_LOST = '畫紙暫時不能用，請重新整理頁面再試一次。'
 
 // ── 元素 ──
 const root = ref<HTMLElement | null>(null)
@@ -83,6 +89,8 @@ const padCanvas = ref<HTMLCanvasElement | null>(null)
 
 let cleanups: Array<() => void> = []
 let pad: CrayonPad | null = null
+let disposed = false
+let motion: MediaQueryList | null = null
 
 const selectColor = (key: string) => {
   padColor.value = key
@@ -119,12 +127,49 @@ const onPadKey = (e: KeyboardEvent) => {
   if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); undoPad() }
 }
 const replayIntro = () => intro.value?.replay()
+
+// ── 時間軸 ──
+let trackRun = 0
+let trackOff: (() => void) | null = null
+/** 掛上時間軸；中途切換「減少動態」時整條重掛（動與不動是兩套寫法，2026-12-24） */
+async function startTrack() {
+  const run = ++trackRun
+  trackOff?.()
+  trackOff = null
+  try {
+    const { mountTrack } = await import('~/utils/anniversary/track')
+    if (disposed || run !== trackRun) return
+    // 上一次若退回靜態（showStaticTrack），重掛前先復原
+    root.value?.classList.add('is-live')
+    root.value?.querySelector<HTMLElement>('.anni-finale')?.style.removeProperty('height')
+    const off = await mountTrack(track.value!, { reduce: motion!.matches, onYear: (y) => { year.value = y }, onProgress: (y) => mapCard.value?.setYear(y) })
+    if (disposed || run !== trackRun) off(); else trackOff = off
+  } catch (e) {
+    if (disposed || run !== trackRun) return
+    console.error(e)
+    showStaticTrack()
+  }
+}
+/** 時間軸載不到時回到沒有動畫的樣子：靜態的線與水彩畫、卡片立著、年份與地圖停在最後一年（原本卡片全部倒平、年份停在 1997） */
+function showStaticTrack() {
+  root.value?.classList.remove('is-live')
+  root.value?.querySelectorAll<HTMLElement>('.anni-card').forEach((card) => { card.dataset.state = 'up' })
+  const finale = root.value?.querySelector<HTMLElement>('.anni-finale')
+  finale?.classList.remove('is-live', 'is-pinned', 'is-still')
+  // 為釘住的舞台預留的捲動距離也收掉，不留一大段空白
+  if (finale) finale.style.height = 'auto'
+  year.value = ANNI_YEARS[ANNI_YEARS.length - 1]!
+  mapCard.value?.setYear(year.value)
+}
+const onMotion = () => { if (trackRun) void startTrack() }
+
 const introDone = () => heroTitle.value?.focus({ preventScroll: true })
 
 onMounted(async () => {
   if (!root.value) return
   root.value.classList.add('is-live')
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
+  motion = matchMedia('(prefers-reduced-motion: reduce)')
+  motion.addEventListener('change', onMotion)
   // 時間軸：進到視窗附近才載入（紙偶、蠟筆線、立體卡片、校徽）
   const lazy = (el: HTMLElement | null | (HTMLElement | null)[], load: () => Promise<() => void>) => {
     const els = (Array.isArray(el) ? el : [el]).filter((e): e is HTMLElement => Boolean(e))
@@ -132,30 +177,41 @@ onMounted(async () => {
     const io = new IntersectionObserver(async (entries) => {
       if (!entries.some((e) => e.isIntersecting)) return
       io.disconnect()
-      try { cleanups.push(await load()) } catch (e) { console.error(e) }
+      try {
+        const off = await load()
+        // 還在載入就離開這一頁：卸載時的清理已經跑過，晚到的要自己收掉（2026-12-24；原本監聽與 WebGL 會一直留著）
+        if (disposed) off(); else cleanups.push(off)
+      } catch (e) { if (!disposed) console.error(e) }
     }, { rootMargin: '600px 0px' })
     els.forEach((e) => io.observe(e))
     cleanups.push(() => io.disconnect())
   }
   // 結尾舞台也算：直接落在結尾以下（#anni-cake、返回）時時間軸不在範圍內，舞台照樣要掛上（2026-10-12）。
   lazy([track.value, root.value.querySelector<HTMLElement>('.anni-finale')], async () => {
-    const { mountTrack } = await import('~/utils/anniversary/track')
-    return mountTrack(track.value!, { reduce, onYear: (y) => { year.value = y }, onProgress: (y) => mapCard.value?.setYear(y) })
+    await startTrack()
+    return () => { trackOff?.(); trackOff = null }
   })
   lazy(mosaicCanvas.value, async () => {
     const { mountMosaic } = await import('~/utils/anniversary/mosaic')
-    return mountMosaic(mosaicCanvas.value!, { reduce, onHover: (i) => { artActive.value = i }, onPick: openArt, active: () => artActive.value })
+    if (disposed) return () => {}
+    return mountMosaic(mosaicCanvas.value!, { get reduce() { return motion!.matches }, onHover: (i) => { artActive.value = i }, onPick: openArt, active: () => artActive.value })
   })
   lazy(padCanvas.value, async () => {
     const { mountCrayonPad } = await import('~/utils/anniversary/crayonPad')
-    const p = await mountCrayonPad(padCanvas.value!, { color: PAD_COLORS[0].css, colors: PAD_COLORS.map((c) => c.css), guide: padGuide.value, onStrokes: (n) => { padStrokes.value = n } })
-    if (!p) return () => {}
+    if (disposed) return () => {}
+    const p = await mountCrayonPad(padCanvas.value!, {
+      color: PAD_COLORS[0].css, colors: PAD_COLORS.map((c) => c.css), guide: padGuide.value,
+      // 又畫了一筆（或復原、擦掉）：先前存好的圖已經不是現在這張，下載與分享一起收起來（2026-12-24）
+      onStrokes: (n) => { padStrokes.value = n; padSaved.value = ''; padShare.value = null },
+      onLost: (lost) => { padReady.value = !lost; padNote.value = lost ? PAD_LOST : '' }
+    }).catch((e) => { padNote.value = PAD_LOST; throw e })
+    if (!p) { padNote.value = '這個瀏覽器不能用畫板。'; return () => {} }
     pad = p
     padReady.value = true
     return () => { p.destroy(); pad = null }
   })
 })
-onBeforeUnmount(() => { cleanups.forEach((fn) => fn()); cleanups = [] })
+onBeforeUnmount(() => { disposed = true; motion?.removeEventListener('change', onMotion); trackOff?.(); trackOff = null; cleanups.forEach((fn) => fn()); cleanups = [] })
 </script>
 
 <template>
@@ -169,7 +225,7 @@ onBeforeUnmount(() => { cleanups.forEach((fn) => fn()); cleanups = [] })
           <h1 id="anni-title" ref="heroTitle" tabindex="-1">常春藤 30 週年</h1>
           <p class="anni-hero-years"><span>1997</span><span class="anni-hero-dash" aria-hidden="true" /><span>2027</span></p>
           <p class="anni-hero-lead">
-            <template v-for="(part, i) in HERO_LEAD" :key="i"><span v-if="part.keep" class="anni-nobr">{{ part.t }}</span><template v-else>{{ part.t }}</template></template><template v-for="(n, i) in campusNames" :key="n">{{ i ? '、' : '' }}<span class="anni-nobr">{{ n }}</span></template>。
+            <template v-for="(part, i) in heroLead" :key="i"><span v-if="part.keep" class="anni-nobr">{{ part.t }}</span><template v-else>{{ part.t }}</template></template><template v-for="(n, i) in campusNames" :key="n">{{ i ? '、' : '' }}<span class="anni-nobr">{{ n }}</span></template>。
           </p>
           <div class="anni-hero-actions">
             <button type="button" class="button primary" @click="replayIntro">重看開場影片</button>
@@ -262,7 +318,7 @@ onBeforeUnmount(() => { cleanups.forEach((fn) => fn()); cleanups = [] })
                     <dt>電話</dt><dd><a :data-campus-key="row.campus.key" :href="telHref(row.campus.phone)">{{ row.campus.phone }}</a></dd>
                   </dl>
                   <div class="anni-campus-actions">
-                    <button type="button" class="text-link" :aria-pressed="Boolean(flipped[row.milestone.key])" @click="toggleFlip(row.milestone.key)">
+                    <button type="button" class="text-link" @click="toggleFlip(row.milestone.key)">
                       {{ flipped[row.milestone.key] ? '看水彩畫' : '看校舍照片' }}
                     </button>
                     <BookingCta :campus-key="row.milestone.key" button-class="button primary anni-book" />
@@ -283,7 +339,7 @@ onBeforeUnmount(() => { cleanups.forEach((fn) => fn()); cleanups = [] })
               <canvas class="anni-crest-canvas" aria-hidden="true" />
             </div>
             <canvas class="anni-finale-kids" aria-hidden="true" />
-            <p class="anni-crest-caption"><b>2027 年，滿 30 年。</b><span><span class="anni-nobr">從義華的第一間，</span><span class="anni-nobr">到現在高雄的五所校園。</span></span></p>
+            <p class="anni-crest-caption"><b>2027 年，滿 30 年。</b><span><span class="anni-nobr">從義華的第一間，</span><span class="anni-nobr">到現在高雄的{{ campusTotal }}所校園。</span></span></p>
           </div>
         </div>
       </div>
@@ -344,20 +400,11 @@ onBeforeUnmount(() => { cleanups.forEach((fn) => fn()); cleanups = [] })
         <div class="anni-draw-copy">
           <h2 id="anni-draw-title">換你畫一個 30</h2>
           <div class="anni-crayons" role="radiogroup" aria-label="蠟筆顏色">
-            <button
-              v-for="c in PAD_COLORS"
-              :key="c.key"
-              type="button"
-              role="radio"
-              class="anni-crayon"
-              :aria-checked="padColor === c.key"
-              :aria-label="c.label"
-              :style="{ '--crayon': c.css }"
-              :disabled="!padReady"
-              @click="selectColor(c.key)"
-            >
+            <!-- 原生單選（2026-12-24）：方向鍵換色、整組一個 Tab 停點由瀏覽器負責 -->
+            <label v-for="c in PAD_COLORS" :key="c.key" class="anni-crayon" :class="{ 'is-picked': padColor === c.key }" :style="{ '--crayon': c.css }">
+              <input type="radio" name="anni-crayon" autocomplete="off" :value="c.key" :checked="padColor === c.key" :aria-label="c.label" :disabled="!padReady" @change="selectColor(c.key)">
               <span class="anni-crayon-tip" aria-hidden="true" /><span class="anni-crayon-body" aria-hidden="true" />
-            </button>
+            </label>
           </div>
           <div class="anni-draw-tools">
             <button type="button" class="button outline" :disabled="!padReady || !padStrokes || padReplaying" aria-keyshortcuts="Control+Z Meta+Z" @click="undoPad">
@@ -374,7 +421,8 @@ onBeforeUnmount(() => { cleanups.forEach((fn) => fn()); cleanups = [] })
             <AnniversarySoundToggle />
           </div>
           <p class="anni-draw-note" aria-live="polite">
-            <template v-if="padSaved">
+            <template v-if="padNote">{{ padNote }}</template>
+            <template v-else-if="padSaved">
               <a :href="padSaved" :download="PAD_FILE">圖片好了，點這裡下載</a>
               <button v-if="padShare" type="button" class="anni-draw-share" @click="sharePad">分享給家人</button>
             </template>

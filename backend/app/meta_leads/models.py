@@ -53,6 +53,8 @@ class MetaLead(Base):
     handled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # 已推到該校 LINE 群組的時間（沒綁群組、沒設 LINE 也會寫，代表不用再推）。
     notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # 還有群組沒推成功時，已經收到的是哪幾個群組（LINE 群組 ID，2026-12-24，#179）：下一輪只補沒收到的。
+    notified_targets: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)
 
 
 class MetaLeadSync(Base):
@@ -69,3 +71,6 @@ class MetaLeadSync(Base):
     # 最近一次成功時新收進來幾筆。
     last_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     cursor_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # 有表單這一輪沒讀完或讀不到時，每張表單各自讀到哪（2026-12-24，#178；內容見 sync.py 的 _FormState）。
+    # 全部讀完就清成 NULL、只推進 cursor_at，所以平常是空的，也不影響不認得這一欄的舊版程式。
+    form_cursors: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)

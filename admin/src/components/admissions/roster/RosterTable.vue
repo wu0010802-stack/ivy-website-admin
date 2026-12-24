@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import type { Roster, RosterClassWithStudents, RosterStudent } from '../../../api/roster'
 import { GRADE_ORDER, gapText, markOf, noticeText, planText, sideParts } from '../../../admissions/roster'
 import { useNumberDrafts } from './numberDrafts'
@@ -106,9 +106,13 @@ function leaveAdd(room: RosterClassWithStudents) {
   if (draft.value.trim()) submitDraft(room)
   adding.value = null
 }
+const table = ref<HTMLElement | null>(null)
 function cancelAdd() {
+  const id = adding.value
   draft.value = ''
   adding.value = null
+  // 按 Esc 收起後焦點回到那一班的「＋ 新增」，用鍵盤的人不必從頭 Tab 過來。
+  void nextTick(() => table.value?.querySelector<HTMLElement>(`[data-add-class="${id}"]`)?.focus())
 }
 
 // ---- 拖拉（原生 HTML5 drag and drop，沿用 FunnelBoard 的寫法）----
@@ -186,7 +190,7 @@ function changeTarget(room: RosterClassWithStudents, event: Event) {
     </div>
 
     <div class="roster-scroll">
-      <table class="roster-table">
+      <table ref="table" class="roster-table">
         <colgroup>
           <col class="roster-col-rn" />
           <template v-for="room in classes" :key="room.id"><col class="roster-col-name" /><col class="roster-col-note" /></template>
@@ -206,7 +210,11 @@ function changeTarget(room: RosterClassWithStudents, event: Event) {
               @dragover="overDrop(`head:${room.id}`, $event)"
               @dragleave="dropKey = null"
               @drop.prevent="dropOn(room.id, room.count)"
-            >{{ classLabel(room) }}<small v-if="room.english_name">{{ room.english_name }}</small></th>
+            >
+              <!-- 按鈕讓 Tab 停得到、Enter 按得下去（2026-12-24）；點擊往上冒到 th，整格照舊可以點。 -->
+              <button v-if="canWrite" type="button" class="roster-class-edit" title="修改班級">{{ classLabel(room) }}<small v-if="room.english_name">{{ room.english_name }}</small></button>
+              <template v-else>{{ classLabel(room) }}<small v-if="room.english_name">{{ room.english_name }}</small></template>
+            </th>
             <th class="roster-next-head is-grade-next is-grade-start">{{ nextHead }}</th>
           </tr>
           <tr>
@@ -288,7 +296,13 @@ function changeTarget(room: RosterClassWithStudents, event: Event) {
                   @dragover="overDrop(`${room.id}:${row - 1}`, $event)"
                   @dragleave="dropKey = null"
                   @drop.prevent="dropOn(room.id, row - 1)"
-                ></td>
+                ><button
+                  v-if="canWrite && row - 1 === room.students.length"
+                  type="button"
+                  class="roster-add"
+                  :data-add-class="room.id"
+                  :aria-label="`新增幼生到${classLabel(room)}`"
+                ></button></td>
                 <td
                   class="roster-note"
                   :class="{ 'is-drop': dropKey === `${room.id}:${row - 1}` }"
@@ -491,6 +505,30 @@ function changeTarget(room: RosterClassWithStudents, event: Event) {
   cursor: pointer;
 }
 
+.roster-class-edit,
+.roster-add {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: inherit;
+}
+
+.roster-class-edit:focus-visible,
+.roster-add:focus-visible {
+  outline: 2px solid var(--admin-accent);
+  outline-offset: -2px;
+}
+
+.roster-add {
+  height: 29px;
+  text-align: left;
+}
+
 .roster-rn {
   position: sticky;
   left: 0;
@@ -575,11 +613,13 @@ thead .roster-rn {
   cursor: cell;
 }
 
-.roster-name.is-add:hover {
+.roster-name.is-add:hover,
+.roster-name.is-add:focus-within {
   background: var(--accent-bg);
 }
 
-.roster-name.is-add:hover::after {
+.roster-name.is-add:hover .roster-add::after,
+.roster-add:focus-visible::after {
   padding-left: 8px;
   color: var(--admin-accent-hover);
   content: '＋ 新增';

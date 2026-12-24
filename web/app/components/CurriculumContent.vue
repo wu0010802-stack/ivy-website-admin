@@ -12,6 +12,7 @@
 // 一字不差）。章節數量、英文小字、年段名稱與年齡、顏料、版面位置與內建照片仍寫在這裡，
 // 清單照索引和後台的固定項目一一對應。
 import { curriculumHeroAttrs } from '~/utils/media-image'
+import { punctuationBreaks } from '~/utils/phrase'
 import { pageMarkedLines, pagePhotoAlt, pagePhotoAttrs, pagePhotoStyle, pageTitleLines, withPhotoStyle } from '~/utils/page-content'
 import type { CurriculumPageContent } from '~/types/site-content'
 import type { Pigment } from '~/utils/watercolor'
@@ -154,7 +155,7 @@ useWatercolor(root)
         <div class="cur-hero-copy" data-wash="sun,.3,.44,.6,.5,.024,42|orange,.92,.06,.12,.1,.03,26">
           <p v-if="page.heroEyebrow" class="cur-eyebrow">{{ page.heroEyebrow }}</p>
           <h1 id="curriculum-title"><template v-for="(line, i) in heroLines" :key="i"><br v-if="i">{{ line.before }}<span v-if="line.mark" class="cur-swash"><span class="cur-blot cur-swash-paint" data-blot="orange" aria-hidden="true" />{{ line.mark }}</span>{{ line.after }}</template></h1>
-          <p v-if="page.heroLede" class="cur-lede">{{ page.heroLede }}</p>
+          <p v-if="page.heroLede" class="cur-lede"><template v-for="(part, k) in punctuationBreaks(page.heroLede)" :key="k"><wbr v-if="k">{{ part }}</template></p>
           <p v-if="page.heroNotice" class="cur-notice">{{ page.heroNotice }}</p>
         </div>
         <figure class="cur-hero-photo cur-frame" data-wash="mint,.6,.58,.6,.54,.03,40|sky,.98,.04,.26,.2,.034,30">
@@ -177,8 +178,9 @@ useWatercolor(root)
           <div>
             <p class="cur-kicker"><span class="cur-num" lang="en">01</span></p>
             <h2 id="years-title" class="cur-title"><template v-for="(line, i) in pageTitleLines(page.yearsTitle)" :key="i"><br v-if="i">{{ line }}</template></h2>
-            <p class="cur-text">{{ page.yearsText }}</p>
-            <p class="cur-spiral"><span class="cur-blot" data-blot="sky" aria-hidden="true" /><b>{{ page.spiralLabel }}</b>{{ page.spiralText }}</p>
+            <!-- 內文在標點後面放 <wbr>（utils/phrase.ts 的 punctuationBreaks）：樣式是 keep-all，Safari 沒有 <wbr> 就不會在標點後換行（2026-12-24）。 -->
+            <p class="cur-text"><template v-for="(part, k) in punctuationBreaks(page.yearsText)" :key="k"><wbr v-if="k">{{ part }}</template></p>
+            <p class="cur-spiral"><span class="cur-blot" data-blot="sky" aria-hidden="true" /><b>{{ page.spiralLabel }}</b><template v-for="(part, k) in punctuationBreaks(page.spiralText)" :key="k"><wbr v-if="k">{{ part }}</template></p>
           </div>
           <figure class="cur-years-photo">
             <div class="cur-frame" data-wash="sky,.6,.58,.58,.56,.026,36"><ResponsivePicture v-bind="withPhotoStyle(pagePhotoAttrs('cur-years', page.yearsPhoto, '(max-width: 900px) 100vw, 45vw'), page.yearsPhoto)" :alt="pagePhotoAlt(YEARS_ALT, page.yearsPhoto, page.yearsPhotoAlt)" loading="lazy" /></div>
@@ -204,7 +206,7 @@ useWatercolor(root)
         <div class="cur-dir-head" data-reveal>
           <p class="cur-kicker"><span class="cur-num" lang="en">02</span></p>
           <h2 id="directions-title" class="cur-title"><template v-for="(line, i) in pageTitleLines(page.directionsTitle)" :key="i"><br v-if="i">{{ line }}</template></h2>
-          <p v-if="page.directionsText" class="cur-text">{{ page.directionsText }}</p>
+          <p v-if="page.directionsText" class="cur-text"><template v-for="(part, k) in punctuationBreaks(page.directionsText)" :key="k"><wbr v-if="k">{{ part }}</template></p>
         </div>
         <ul class="cur-dir-grid" aria-label="七個課程方向" data-reveal-group>
           <li v-for="item in directions" :key="item.key" class="cur-dir" :class="`cur-dir--${item.key}`" data-reveal>
@@ -231,7 +233,7 @@ useWatercolor(root)
             <p class="cur-kicker"><span class="cur-num" lang="en">03</span></p>
             <h2 id="gallery-title" class="cur-title"><template v-for="(line, i) in pageTitleLines(page.galleryTitle)" :key="i"><br v-if="i">{{ line }}</template></h2>
           </div>
-          <p v-if="page.galleryText || page.gallerySource" class="cur-text">{{ page.galleryText }}<small v-if="page.gallerySource" class="cur-source">{{ page.gallerySource }}</small></p>
+          <p v-if="page.galleryText || page.gallerySource" class="cur-text"><template v-for="(part, k) in punctuationBreaks(page.galleryText)" :key="k"><wbr v-if="k">{{ part }}</template><small v-if="page.gallerySource" class="cur-source">{{ page.gallerySource }}</small></p>
         </div>
         <ul class="cur-art-wall" ref="galleryRail" aria-label="孩子的作品" :style="galleryTail" @scroll.passive="onGalleryScroll" data-reveal-group data-wash-mobile="sun,.45,.38,.72,.28,.022,34">
           <li v-for="art in gallery" :key="art.image" class="cur-art" data-reveal>
@@ -257,7 +259,7 @@ useWatercolor(root)
             <p class="cur-kicker"><span class="cur-num" lang="en">04</span></p>
             <h2 id="daily-title" class="cur-title"><template v-for="(line, i) in pageTitleLines(page.dailyTitle)" :key="i"><br v-if="i">{{ line }}</template></h2>
           </div>
-          <p v-if="page.dailyText || page.dailySource" class="cur-text">{{ page.dailyText }}<small v-if="page.dailySource" class="cur-source">{{ page.dailySource }}</small></p>
+          <p v-if="page.dailyText || page.dailySource" class="cur-text"><template v-for="(part, k) in punctuationBreaks(page.dailyText)" :key="k"><wbr v-if="k">{{ part }}</template><small v-if="page.dailySource" class="cur-source">{{ page.dailySource }}</small></p>
         </div>
         <ol class="cur-daily-list" aria-label="五件事" data-reveal-group>
           <li v-for="(item, i) in daily" :key="item.image" class="cur-thing" data-reveal>

@@ -48,7 +48,7 @@ describe('自選場次後的案件明細', () => {
 
   it('家長連結區可以重寄確認信', async () => {
     const post = vi.spyOn(api, 'post').mockResolvedValue({ queued: true } as never)
-    const wrapper = await mountDetail(details({ status: 'confirmed', display_status: 'upcoming', email: 'wang@example.com' }))
+    const wrapper = await mountDetail(details({ status: 'confirmed', display_status: 'upcoming', email: 'wang@example.com', slot: { ...slot, slot_date: '2099-09-26' } }))
     await wrapper.findAll('button').find(b => b.text() === '重寄確認信')!.trigger('click')
     await flushPromises()
     expect(post).toHaveBeenCalledWith('/admin/visit-requests/local-case/resend-confirmation')

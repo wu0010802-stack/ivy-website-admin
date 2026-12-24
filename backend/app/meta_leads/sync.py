@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import uuid
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 import httpx
@@ -25,6 +25,7 @@ from app.meta_leads.models import MetaLead, MetaLeadSync
 from app.meta_leads.service import contact_fields
 from app.notifications.line import LineMessagingClient, LinePushError
 from app.notifications.line_flex import meta_leads_card
+from app.notifications.line_group_reports import campus_names
 from app.notifications.line_group_settings import targets_for
 
 logger = logging.getLogger("app.meta_leads.sync")
@@ -33,8 +34,9 @@ logger = logging.getLogger("app.meta_leads.sync")
 OVERLAP = timedelta(minutes=10)
 # 第一次拉（還沒有任何名單）往前看多久。
 FIRST_WINDOW = timedelta(days=7)
-# 一校一輪最多收幾筆；讀滿就不推進 cursor，下一輪再從原處讀。
+# 一校一輪最多收幾筆；讀滿就記下每張表單讀到哪一頁，下一輪接著讀（_FormState）。
 MAX_LEADS_PER_CAMPUS = 500
+WRITE_FAILED = "名單寫進資料庫時發生錯誤"
 # 兩個用途（2026-12-08 起分開判斷）：
 # - 這校第一次同步成功時，Meta 建立時間早於這段的名單寫入時就記已通知（剛開功能拉到的舊名單不洗群組）。
 #   之後同步中斷再恢復，補進來的名單照常通知：原本一律看 Meta 建立時間，停超過一天再恢復就整批默默記成已通知。
@@ -47,16 +49,33 @@ class LeadSyncResult:
     campus_key: str
     # 這輪新收進來幾筆（已經有的不算）。
     count: int = 0
+    # 整校都沒收到的原因。
     error: str | None = None
+    # 收到一部分：哪張表單讀不到、或還沒讀完。
+    note: str | None = None
 
 
-async def _record(
-    db: AsyncSession, campus_key: str, page_id: str, now: datetime, *, count: int | None, error: str | None,
-    cursor_at: datetime | None,
+async def _record_failure(
+    db: AsyncSession, campus_key: str, page_id: str, now: datetime, error: str, form_cursors: dict | None = None
 ) -> None:
     values: dict = {"page_id": page_id, "last_attempt_at": now, "last_error": error}
-    if error is None:
-        values |= {"last_success_at": now, "last_count": count, "cursor_at": cursor_at}
+    if form_cursors is not None:
+        values["form_cursors"] = form_cursors
+    await _upsert(db, campus_key, values)
+
+
+async def _record_success(
+    db: AsyncSession, campus_key: str, page_id: str, now: datetime, *, count: int, note: str | None,
+    cursor_at: datetime | None, form_cursors: dict | None,
+) -> None:
+    """note：只收到一部分的說明；成功時間照記（同這一輪的嘗試時間），後台靠這點分得出部分與整校失敗。"""
+    await _upsert(db, campus_key, {
+        "page_id": page_id, "last_attempt_at": now, "last_error": note, "last_success_at": now, "last_count": count,
+        "cursor_at": cursor_at, "form_cursors": form_cursors,
+    })
+
+
+async def _upsert(db: AsyncSession, campus_key: str, values: dict) -> None:
     await db.execute(
         insert(MetaLeadSync)
         .values(campus_key=campus_key, **values)
@@ -75,7 +94,7 @@ async def _write_leads(
     retention: timedelta,
 ) -> int:
     """新名單以欄位預設的 'new' 寫入；回傳新寫入幾筆。
-    initial：這校第一次同步成功，比 NOTIFY_WINDOW 舊的名單寫入時就記已通知。
+    initial：這校（這張表單）第一次同步成功，比 NOTIFY_WINDOW 舊的名單寫入時就記已通知。
     收到超過保存天數的不寫（2026-12-08）：每輪從 cursor 往前重疊重讀，一定讀得到這校最新的那筆；
     保存天數比 Meta 的 90 天短時，purge_expired 刪掉之後又會被寫回成新名單。"""
     written = 0
@@ -119,20 +138,121 @@ async def purge_expired(db: AsyncSession, settings: Settings, *, now: datetime |
     return result.rowcount or 0
 
 
+@dataclass
+class _FormState:
+    """一張表單讀到哪（2026-12-24，#178）。只在有表單沒讀完或讀不到時存進 meta_lead_sync.form_cursors。"""
+
+    # 這個時間以前的名單都讀過了；下一輪從這裡往前重疊 OVERLAP 再讀。
+    cursor_at: datetime
+    # 上一輪讀滿額度：從這一頁接著讀（Graph 的 paging.cursors.after）。None＝沒有讀到一半的。
+    after: str | None = None
+    # 讀到一半時已經看到的最新名單時間；讀完整張才拿來推進 cursor_at。
+    newest: datetime | None = None
+    # 這張表單還沒完整讀過第一次（見 _write_leads 的 initial）。
+    initial: bool = False
+
+    def dump(self) -> dict:
+        return {
+            "cursor_at": self.cursor_at.isoformat(), "after": self.after,
+            "newest": self.newest.isoformat() if self.newest else None, "initial": self.initial,
+        }
+
+    @classmethod
+    def load(cls, raw: dict) -> _FormState:
+        newest = raw.get("newest")
+        return cls(
+            datetime.fromisoformat(raw["cursor_at"]), raw.get("after"),
+            datetime.fromisoformat(newest) if newest else None, bool(raw.get("initial")),
+        )
+
+
+@dataclass
+class _FormRead:
+    form: graph.GraphLeadForm
+    initial: bool
+    leads: list[graph.GraphLead]
+
+
+@dataclass
+class _Fetched:
+    reads: list[_FormRead] = field(default_factory=list)
+    # 每張表單接下來要從哪裡讀；complete 時不存，改推進整校的 cursor_at。
+    states: dict[str, _FormState] = field(default_factory=dict)
+    # 這一輪讀到、可以推進 cursor 的最新時間。
+    newest: datetime | None = None
+    # 讀不到的表單：（名稱, 原因）。
+    failed: list[tuple[str, str]] = field(default_factory=list)
+    truncated: bool = False
+    # 每一張都讀不到：整校算失敗，但各表單的進度照存（接續頁過期時要從頭讀，不能一直卡在同一頁）。
+    error: str | None = None
+
+    @property
+    def complete(self) -> bool:
+        return not self.failed and not self.truncated
+
+    def dump_states(self) -> dict | None:
+        return None if self.complete else {form_id: state.dump() for form_id, state in self.states.items()}
+
+
+def _latest(*values: datetime | None) -> datetime | None:
+    return max((value for value in values if value is not None), default=None)
+
+
 async def _fetch(
-    client: httpx.AsyncClient, settings: Settings, page_id: str, since: datetime, campus_key: str | None = None
-) -> tuple[list[graph.GraphLead], dict[str, str | None]]:
+    client: httpx.AsyncClient, settings: Settings, page_id: str, campus_key: str, *,
+    since: datetime, states: dict[str, _FormState], initial: bool,
+) -> _Fetched:
+    """逐張表單讀。一張讀不到不影響其他張（2026-12-24）：讀到的照收，讀不到的那張留在原處下一輪再讀。
+    拿不到粉專權杖或表單清單（丟 GraphError）、或每一張都讀不到（error），才算整校失敗。"""
     token = await graph.page_token(client, settings, page_id, campus_key)
     forms = await graph.leadgen_forms(client, settings, page_id, token)
-    leads: list[graph.GraphLead] = []
-    names: dict[str, str | None] = {}
-    for form in forms:
-        names[form.form_id] = form.name
-        remaining = MAX_LEADS_PER_CAMPUS - len(leads)
-        if remaining <= 0:
-            break
-        leads += await graph.form_leads(client, settings, form.form_id, token, since=since, max_rows=remaining)
-    return leads, names
+    out = _Fetched()
+    budget = MAX_LEADS_PER_CAMPUS
+    first_error: graph.GraphError | None = None
+    # 上一輪讀到一半的先讀完：清單前面的表單一直有新名單時，後面的也輪得到。
+    for form in sorted(forms, key=lambda form: form.form_id not in states):
+        state = states.get(form.form_id) or _FormState(since + OVERLAP, initial=initial)
+        out.states[form.form_id] = state
+        if budget <= 0:
+            out.truncated = True
+            continue
+        try:
+            leads, next_page = await graph.form_leads(
+                client, settings, form.form_id, token, since=state.cursor_at - OVERLAP, max_rows=budget, after=state.after
+            )
+        except graph.GraphError as exc:
+            first_error = first_error or exc
+            out.failed.append((form.name or form.form_id, str(exc)))
+            if state.after and exc.status is not None and exc.status < 500:
+                # 接續的那一頁可能過期了：從這張表單的原處重讀，已收過的靠 lead_id 略過。
+                state.after, state.newest = None, None
+            continue
+        budget -= len(leads)
+        out.reads.append(_FormRead(form, state.initial, leads))
+        newest = _latest(state.newest, *(lead.created_at for lead in leads))
+        if next_page:
+            state.after, state.newest = next_page, newest
+            out.truncated = True
+            continue
+        state.after = state.newest = None
+        state.initial = False
+        if newest is not None:
+            state.cursor_at = max(state.cursor_at, newest)
+        out.newest = _latest(out.newest, newest, state.cursor_at if form.form_id in states else None)
+    if first_error is not None and not out.reads:
+        out.error = str(first_error)[:200]
+    return out
+
+
+def _partial_note(fetched: _Fetched) -> str | None:
+    """只收到一部分時寫在 last_error 的說明。"""
+    if fetched.failed:
+        name, reason = fetched.failed[0]
+        more = f"等 {len(fetched.failed)} 張" if len(fetched.failed) > 1 else ""
+        return f"表單「{name[:60]}」{more}讀不到，其他表單照常收：{reason}"[:200]
+    if fetched.truncated:
+        return f"名單較多，這一輪先收 {MAX_LEADS_PER_CAMPUS} 筆，下一輪接著讀"
+    return None
 
 
 async def sync_leads(
@@ -149,12 +269,7 @@ async def sync_leads(
     pages = settings.meta_leads_page_ids
     async with session_factory() as db:
         known = set(await db.scalars(select(Campus.key)))
-        synced = {
-            key: (cursor, succeeded)
-            for key, cursor, succeeded in (await db.execute(
-                select(MetaLeadSync.campus_key, MetaLeadSync.cursor_at, MetaLeadSync.last_success_at)
-            )).all()
-        }
+        synced = {row.campus_key: row for row in await db.scalars(select(MetaLeadSync))}
     targets = [key for key in (campus_keys if campus_keys is not None else pages) if key in pages]
     results: list[LeadSyncResult] = []
     async with graph.new_client(transport) as client:
@@ -164,33 +279,49 @@ async def sync_leads(
                 continue
             page_id = pages[campus_key]
             result = LeadSyncResult(campus_key)
-            cursor, succeeded = synced.get(campus_key, (None, None))
-            since = cursor - OVERLAP if cursor else now_utc() - FIRST_WINDOW
-            leads: list[graph.GraphLead] = []
-            names: dict[str, str | None] = {}
+            row = synced.get(campus_key)
+            cursor = row.cursor_at if row else None
+            states = {form_id: _FormState.load(raw) for form_id, raw in ((row.form_cursors if row else None) or {}).items()}
+            fetched: _Fetched | None = None
             try:
-                leads, names = await _fetch(client, settings, page_id, since, campus_key)
+                fetched = await _fetch(
+                    client, settings, page_id, campus_key,
+                    since=cursor - OVERLAP if cursor else now_utc() - FIRST_WINDOW, states=states,
+                    initial=row is None or row.last_success_at is None,
+                )
+                result.error = fetched.error
             except graph.GraphError as exc:
                 result.error = str(exc)[:200]
             now = now_utc()
-            async with session_factory() as db:
-                new_cursor = cursor
-                if result.error is None:
-                    result.count = await _write_leads(
-                        db, campus_key, leads, names, now,
-                        initial=succeeded is None, retention=timedelta(days=settings.meta_leads_retention_days),
-                    )
-                    if len(leads) < MAX_LEADS_PER_CAMPUS:
-                        newest = max((lead.created_at for lead in leads), default=None)
-                        new_cursor = max((value for value in (cursor, newest) if value is not None), default=None)
-                    else:
-                        logger.warning("Meta 名單 %s 一輪讀滿 %s 筆，下一輪從原處再讀", campus_key, MAX_LEADS_PER_CAMPUS)
-                await _record(
-                    db, campus_key, page_id, now, count=result.count, error=result.error, cursor_at=new_cursor
-                )
-                await db.commit()
+            if fetched is not None and result.error is None:
+                try:
+                    async with session_factory() as db:
+                        count = 0
+                        for read in fetched.reads:
+                            count += await _write_leads(
+                                db, campus_key, read.leads, {read.form.form_id: read.form.name}, now,
+                                initial=read.initial, retention=timedelta(days=settings.meta_leads_retention_days),
+                            )
+                        await _record_success(
+                            db, campus_key, page_id, now, count=count, note=_partial_note(fetched),
+                            # 有表單沒讀完就不推進整校的 cursor：沒有自己進度的表單（與舊版程式）都從它讀起。
+                            cursor_at=_latest(cursor, fetched.newest) if fetched.complete else cursor,
+                            form_cursors=fetched.dump_states(),
+                        )
+                        await db.commit()
+                    result.count, result.note = count, _partial_note(fetched)
+                except Exception:  # noqa: BLE001 - 這一校寫不進去不能讓其他校也不同步（2026-12-24）
+                    logger.exception("Meta 名單 %s 寫入失敗", campus_key)
+                    result.error = WRITE_FAILED
             if result.error:
+                # 寫入失敗的那一輪不存進度：名單沒寫進去，下一輪要從原處重讀。
+                progress = fetched.dump_states() if fetched is not None and fetched.error else None
+                async with session_factory() as db:
+                    await _record_failure(db, campus_key, page_id, now, result.error, progress)
+                    await db.commit()
                 logger.warning("Meta 名單 %s 拉取失敗：%s", campus_key, result.error)
+            elif result.note:
+                logger.warning("Meta 名單 %s 只收到一部分：%s", campus_key, result.note)
             results.append(result)
     return results
 
@@ -205,46 +336,55 @@ def notification_message(campus_name: str, count: int, admin_origin: str | None,
 async def notify_new_leads(
     db: AsyncSession, settings: Settings, *, line_client: LineMessagingClient | None
 ) -> int:
-    """每校一則：把還沒通知過的新名單推到該校（與總部）群組，全部群組都推成功才記 notified_at；
-    有群組失敗就整批下一輪再推（X-Line-Retry-Key 依名單與群組固定，LINE 會擋掉已收過的重送）。
+    """每校每個群組一則：把還沒通知過的新名單推到該校（與總部）群組。每個群組各記收到了沒（notified_targets，
+    2026-12-24，#179），全部群組都收到才記 notified_at；有群組失敗時下一輪只補那個群組，已收到的群組之後只報新進來的。
+    推送成功、記錄前程式中斷時會再推一次，X-Line-Retry-Key 依名單與群組固定，LINE 會擋掉重送。
     沒設 LINE、沒綁群組、名單已不是新的、或寫進來超過 NOTIFY_WINDOW 還推不出去的，直接記已通知。
     看的是寫進來的時間（fetched_at），不是 Meta 的建立時間：同步中斷後補進來的也要報；
     剛開功能拉到的舊名單在 _write_leads 就記了已通知。回傳推出幾則。"""
     now = now_utc()
     rows = (await db.execute(
-        select(MetaLead.id, MetaLead.campus_key, MetaLead.fetched_at, MetaLead.status)
+        select(MetaLead.id, MetaLead.campus_key, MetaLead.fetched_at, MetaLead.status, MetaLead.notified_targets)
         .where(MetaLead.notified_at.is_(None))
         .order_by(MetaLead.created_at)
     )).all()
-    pending: dict[str, list[uuid.UUID]] = defaultdict(list)
+    pending: dict[str, dict[uuid.UUID, list[str]]] = defaultdict(dict)
     silent: list[uuid.UUID] = []
-    for lead_id, campus_key, fetched_at, status in rows:
+    for lead_id, campus_key, fetched_at, status, notified in rows:
         if status == "new" and fetched_at >= now - NOTIFY_WINDOW and line_client is not None:
-            pending[campus_key].append(lead_id)
+            pending[campus_key][lead_id] = list(notified or [])
         else:
             silent.append(lead_id)
     if silent:
         await db.execute(update(MetaLead).where(MetaLead.id.in_(silent)).values(notified_at=now))
         await db.commit()
     sent = 0
-    for campus_key, lead_ids in pending.items():
+    names = await campus_names(db) if pending else {}
+    for campus_key, received in pending.items():
         targets = await targets_for(db, campus_key)
-        campus = await db.get(Campus, campus_key)
-        message = notification_message(
-            campus.name if campus else campus_key, len(lead_ids), settings.admin_origin, campus_key
-        )
-        batch = ",".join(sorted(str(lead_id) for lead_id in lead_ids))
-        delivered = True
+        campus_name = names.get(campus_key, campus_key)
         for target in targets:
-            key = uuid.uuid5(uuid.NAMESPACE_URL, f"meta-leads:{target.target_id}:{batch}")
+            target_id = target.target_id
+            lead_ids = sorted((lead_id for lead_id, groups in received.items() if target_id not in groups), key=str)
+            if not lead_ids:
+                continue
+            message = notification_message(campus_name, len(lead_ids), settings.admin_origin, campus_key)
+            key = uuid.uuid5(uuid.NAMESPACE_URL, f"meta-leads:{target_id}:{','.join(map(str, lead_ids))}")
             try:
-                await line_client.push(target.target_id, [message], key=key)  # type: ignore[union-attr]
+                await line_client.push(target_id, [message], key=key)  # type: ignore[union-attr]
             except (LinePushError, httpx.HTTPError):
                 logger.warning("Meta 名單 LINE 通知失敗，下一輪再試：%s", campus_key, exc_info=True)
-                delivered = False
                 continue
             sent += 1
-        if delivered:
-            await db.execute(update(MetaLead).where(MetaLead.id.in_(lead_ids)).values(notified_at=now_utc()))
+            for lead_id in lead_ids:
+                received[lead_id].append(target_id)
+                await db.execute(
+                    update(MetaLead).where(MetaLead.id == lead_id).values(notified_targets=received[lead_id])
+                )
+            await db.commit()
+        wanted = {target.target_id for target in targets}
+        done = [lead_id for lead_id, groups in received.items() if wanted <= set(groups)]
+        if done:
+            await db.execute(update(MetaLead).where(MetaLead.id.in_(done)).values(notified_at=now_utc()))
             await db.commit()
     return sent

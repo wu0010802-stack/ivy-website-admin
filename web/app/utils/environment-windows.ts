@@ -75,16 +75,17 @@ export function heartPath(cx: number, cy: number, k: number): string {
 export interface HeartsGeometry { W: number; H: number; count: number; cy: number; s: number; small: number; kmax: number; yEnd: number; ny: number }
 /**
  * 五顆心的尺寸：W×H＝照片窗；每顆心寬約窗寬的 15%（窄於 600px 時 16.5%），心的中心在窗高的 38%。
+ * compact＝名稱與小愛心用手機間距（environment.css 的 900 斷點），落點要照同一個門檻：原本只看照片寬 600，
+ * 平板直拿（視窗 676–900）樣式是手機、落點是桌機，小愛心疊在名稱上（2026-12-24）。
  * kmax＝心形窗要長到多大才蓋得住整張照片；yEnd＝蓋子最後落在照片下方多遠（名稱上面的小愛心）；ny＝名稱一開始往上移多少（在大愛心底下）。
  */
-export function heartsGeometry(W: number, H: number, count = 5): HeartsGeometry {
-  const narrow = W < 600
+export function heartsGeometry(W: number, H: number, count = 5, compact = W < 600): HeartsGeometry {
   const cy = 0.38
-  const s = (narrow ? 0.165 : 0.15) * W * (5 / Math.max(count, 5))
-  const small = narrow ? 24 : 30
+  const s = (W < 600 ? 0.165 : 0.15) * W * (5 / Math.max(count, 5))
+  const small = compact ? 24 : 30
   const kmax = ((W / (2 * count) + H * (1 - cy)) / 0.457 / s) * 1.1
-  const yEnd = H + (narrow ? 32 : 42)
-  const ny = cy * H + 0.517 * s + 12 - H - (narrow ? 50 : 64)
+  const yEnd = H + (compact ? 32 : 42)
+  const ny = cy * H + 0.517 * s + 12 - H - (compact ? 50 : 64)
   return { W, H, count, cy, s, small, kmax, yEnd, ny }
 }
 /** p（0→1）時的樣子：名稱還要往上移幾成（names）、每顆蓋子的位置與大小、照片的 clip-path（完成時是 none） */
@@ -236,6 +237,7 @@ export function createEnvironmentWindows(root: HTMLElement, options: Environment
   const header = document.querySelector<HTMLElement>('.header')
   let heroTravel = 1
   let stopsTravel = 1
+  let stopsHeight = 0
   let isWide = false
   // style 讀取不會觸發 layout；同值不重寫（六站裡多數透明度每幀都不變）。
   function style(target: HTMLElement | null, name: string, value: string) {
@@ -290,7 +292,7 @@ export function createEnvironmentWindows(root: HTMLElement, options: Environment
     if (!hwin || !lidsSvg || !hnames) return
     const rect = hwin.getBoundingClientRect()
     if (!rect.width) return
-    HG = heartsGeometry(rect.width, rect.height, Math.max(1, el.lids.length))
+    HG = heartsGeometry(rect.width, rect.height, Math.max(1, el.lids.length), !isWide)
     lidsSvg.setAttribute('viewBox', `0 0 ${rect.width.toFixed(1)} ${rect.height.toFixed(1)}`)
     lidsSvg.style.height = `${rect.height}px`
     hnames.style.setProperty('--ny', `${HG.ny.toFixed(1)}px`)
@@ -366,6 +368,36 @@ export function createEnvironmentWindows(root: HTMLElement, options: Environment
       stopsNav.forEach((button, i) => button.setAttribute('aria-current', String(i === activeStop)))
     }
   }
+  // ---------- 正在看第幾站（2026-12-24） ----------
+  // 平板轉方向會讓釘住／不釘住互換：釘住時六站在同一段長距離裡，不釘住時是一般清單，用「區塊上緣」還原會對不到同一站。
+  // 所以每次捲動都記下現在是第幾站（不在六個空間裡是 null），換版面後捲到那一站。
+  let stopAt: number | null = null
+  function noteStop(frame: ScrollFrame) {
+    const { stopsSec, stops } = el
+    const top = stopsSec ? frame.tops.get(stopsSec)! : Infinity
+    const middle = HH + SH / 2
+    if (!stopsSec || !stops.length || top > middle || top + stopsHeight < middle) { stopAt = null; return }
+    if (PIN) { stopAt = Math.min(stops.length - 1, Math.floor(frame.stops * stops.length)); return }
+    const boxes = stops.map((stop) => stop.getBoundingClientRect())
+    // 三欄版面同一排有三站：剛轉過來的那一站還在畫面中央那一排，就維持它
+    const off = (i: number) => { const { top: a, bottom: b } = boxes[i]!; return a > middle ? a - middle : b < middle ? middle - b : 0 }
+    const best = boxes.reduce((found, _, i) => (off(i) < off(found) ? i : found), 0)
+    if (stopAt === null || stopAt >= stops.length || off(stopAt) > off(best)) stopAt = best
+  }
+  function showStop(index: number) {
+    const { stopsSec, stops } = el
+    const stop = stops[index]
+    if (!stopsSec || !stop) return
+    if (PIN) {
+      const top = stopsSec.getBoundingClientRect().top + scrollY - HH
+      scrollTo({ top: top + (stopsTravel * (index + 0.5)) / stops.length, behavior: 'instant' as ScrollBehavior })
+      return
+    }
+    // 清單：那一站放在頁首以下的正中間；比畫面高就對齊頂端
+    const { top, height } = stop.getBoundingClientRect()
+    const edge = Math.max(HH, parseFloat(getComputedStyle(html).scrollPaddingTop) || 0)
+    scrollTo({ top: top + scrollY - Math.max(edge, HH + (SH - height) / 2), behavior: 'instant' as ScrollBehavior })
+  }
   function stopsClear() {
     activeStop = -1
     for (const name of ['--clip', '--ca', '--cb', '--mix']) el.stopsIn?.style.removeProperty(name)
@@ -419,6 +451,7 @@ export function createEnvironmentWindows(root: HTMLElement, options: Environment
     let more = false
     const follow = mqCoarse.matches ? 1 : 0.17
     const frame = measure()
+    noteStop(frame)
     const goals = tracks.map((track) => track.on() && arm(track, frame) ? track.calc(frame) : null)
     for (const [index, track] of tracks.entries()) {
       const goal = goals[index]
@@ -441,6 +474,7 @@ export function createEnvironmentWindows(root: HTMLElement, options: Environment
   /** 直接到位（啟動、換模式、改版面之後）：不從上一個值滑過去 */
   function snap() {
     const frame = measure()
+    noteStop(frame)
     const goals = tracks.map((track) => track.on() && arm(track, frame) ? track.calc(frame) : null)
     for (const [index, track] of tracks.entries()) {
       const goal = goals[index]
@@ -493,7 +527,8 @@ export function createEnvironmentWindows(root: HTMLElement, options: Environment
     SH = Math.max(1, innerHeight - HH)
     isWide = innerWidth > 900
     heroTravel = Math.max(1, (el.hero?.offsetHeight ?? 0) - (el.heroStage?.offsetHeight ?? 0))
-    stopsTravel = Math.max(1, (el.stopsSec?.offsetHeight ?? 0) - (el.stopsStage?.offsetHeight ?? 0))
+    stopsHeight = el.stopsSec?.offsetHeight ?? 0
+    stopsTravel = Math.max(1, stopsHeight - (el.stopsStage?.offsetHeight ?? 0))
     heroLayout(); heartsLayout(); stopsLayout()
   }
   /** 使用者正在看的那一塊（頁首以下的畫面裡占最高的一塊）與它現在的位置：換版面後把它放回原位。
@@ -531,6 +566,7 @@ export function createEnvironmentWindows(root: HTMLElement, options: Environment
     // 加上釘住的高度會把正在看的章節推走 945–1695px（2026-12-22 正式站實測，CLS 0.57–1.0）。畫面大半還是首屏時 anchor() 回 null，不補。
     // 重新整理、上一頁的絕對位置交給 Router 等版面就緒後還原，這裡不再補一遍。
     const saved = !first || freshLoad() ? anchor() : null
+    const station = !first && pin !== PIN ? stopAt : null
     started = true
     FX = fx; PIN = pin
     html.classList.toggle('renv-fx', FX)
@@ -542,7 +578,8 @@ export function createEnvironmentWindows(root: HTMLElement, options: Environment
     else if (first) shutDoors()
     if (PIN && el.stopsSec) openDoors(el.stopsSec)
     layout()
-    restore(saved)
+    if (station === null) restore(saved)
+    else { showStop(station); stopAt = station }
     snap()
   }
   function relayout() { if (!destroyed) { layout(); snap() } }

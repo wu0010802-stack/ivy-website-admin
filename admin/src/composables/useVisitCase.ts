@@ -640,7 +640,13 @@ export function useVisitCase(id: Readonly<Ref<string>>, hooks: VisitCaseHooks = 
         return
       }
       newNote.value = ''
-      notes.value = await api.get<VisitContactNoteOut[]>(`/admin/visit-requests/${current.id}/contact-notes`)
+      // 紀錄已經存好：重讀失敗不能說「新增紀錄失敗」，不然會重打一次變成兩筆（2026-12-24）。
+      try {
+        const latest = await api.get<VisitContactNoteOut[]>(`/admin/visit-requests/${current.id}/contact-notes`)
+        if (gen === generation) notes.value = latest
+      } catch {
+        if (gen === generation) notifyWarning('紀錄已經存好，只是清單沒有更新，請重新整理，不用再打一次')
+      }
       // 追蹤時間存在案件上、歷程也多一筆；重讀一次頁首與歷程。
       await refreshDetail()
       hooks.onChanged?.()

@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { beforeAll, describe, expect, it } from 'vitest'
+import { COMPACT_ENTRANCE_MEDIA } from '../app/utils/entrance-timeline'
 import { ANNI_INTRO_GATE_SCRIPT } from '../app/utils/inline-scripts'
+import { heroMayAutoplay } from '../app/utils/media-policy'
 
 // 2026-10-21 正式站效能與畫面掃描的前五條修正（README 同日段落）。
 const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8')
@@ -41,12 +43,12 @@ describe('30 週年開場影片的連線閘門', () => {
     expect(read('../app/components/AnniversaryIntro.vue')).toContain('innerHTML: ANNI_INTRO_GATE_SCRIPT')
   })
 
-  function run(connection?: object, cookie = '', readyState = 'loading') {
+  function run(connection?: object, cookie = '', readyState = 'loading', compact = false) {
     const dataset: Record<string, string> = {}
     runInNewContext(gate, {
       document: { documentElement: { dataset }, cookie, readyState },
       location: { hash: '' },
-      matchMedia: () => ({ matches: false }),
+      matchMedia: (query: string) => ({ matches: compact && query === COMPACT_ENTRANCE_MEDIA }),
       sessionStorage: { getItem: () => null },
       navigator: { connection },
       setTimeout: () => 0
@@ -64,10 +66,16 @@ describe('30 週年開場影片的連線閘門', () => {
     expect(run(undefined, 'xivy_seen_anni_intro=1; ivy_seen_anni_intro_x=1; ivy_seen_anni_intro=0')).toBe('pending')
   })
   it.each([
-    { saveData: true }, { effectiveType: '3g' }, { effectiveType: '2g' }, { effectiveType: 'slow-2g' },
-    { effectiveType: '4g', downlink: 1.6 }
+    { saveData: true }, { effectiveType: '3g' }, { effectiveType: '2g' }, { effectiveType: 'slow-2g' }
   ])('慢速或省流量不自動播：%j', (connection) => {
     expect(run(connection)).toBeUndefined()
+    expect(run(connection, '', 'loading', true)).toBeUndefined()
+  })
+  it('頻寬估計的門檻只用在手機，和首頁首屏同一條規則：桌機剛開的 Chrome 回報 1.6 是預設值（2026-12-24）', () => {
+    const connection = { effectiveType: '4g', downlink: 1.6 }
+    expect(run(connection, '', 'loading', true)).toBeUndefined()
+    expect(run(connection)).toBe('pending')
+    for (const compact of [true, false]) expect(run(connection, '', 'loading', compact) === 'pending').toBe(heroMayAutoplay(false, connection, compact))
   })
 })
 

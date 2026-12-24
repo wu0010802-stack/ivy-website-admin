@@ -35,6 +35,15 @@ const invalidCell = computed(() => {
   return cells.value.find((cell) => cell && props.counts[cell]) ?? null
 })
 
+// 翻到最前或最後一個月時，按下的那顆會停用、焦點掉回網頁最外層：交給另一顆（2026-12-24）。
+async function turnMonth(step: 1 | -1, event: MouseEvent) {
+  const button = event.currentTarget as HTMLButtonElement
+  const focused = document.activeElement === button
+  month.value = shiftMonth(month.value, step)
+  await nextTick()
+  if (focused && button.disabled) button.parentElement?.querySelector<HTMLButtonElement>('.visit-month-nav:not(:disabled)')?.focus()
+}
+
 // 重新讀場次後月份超出範圍（例如原本看的那個月已經沒有場次）就回到有場次的第一個月；
 // 已選的日子在別的月份時跟著翻過去。
 watch(openDates, () => {
@@ -48,8 +57,8 @@ watch(() => props.modelValue, (date) => { if (date && monthOf(date) !== month.va
     <legend>預約日期<small>必填</small></legend>
     <div class="visit-month-bar">
       <p class="visit-month-title" aria-live="polite">{{ monthTitle(month) }}</p>
-      <button type="button" class="visit-month-nav" :disabled="!canPrev" aria-label="上個月" @click="month = shiftMonth(month, -1)"><svg class="icon" aria-hidden="true"><use href="#i-arrow-left" /></svg></button>
-      <button type="button" class="visit-month-nav" :disabled="!canNext" aria-label="下個月" @click="month = shiftMonth(month, 1)"><svg class="icon" aria-hidden="true"><use href="#i-arrow-right" /></svg></button>
+      <button type="button" class="visit-month-nav" :disabled="!canPrev" aria-label="上個月" @click="turnMonth(-1, $event)"><svg class="icon" aria-hidden="true"><use href="#i-arrow-left" /></svg></button>
+      <button type="button" class="visit-month-nav" :disabled="!canNext" aria-label="下個月" @click="turnMonth(1, $event)"><svg class="icon" aria-hidden="true"><use href="#i-arrow-right" /></svg></button>
     </div>
     <div class="visit-month-grid">
       <span v-for="weekday in WEEKDAY_LABELS" :key="weekday" class="visit-weekday" aria-hidden="true">{{ weekday }}</span>

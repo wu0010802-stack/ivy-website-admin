@@ -1023,8 +1023,13 @@ export function applyContentOverlay(content: SiteContent, overlay: ContentOverla
 
   // 30 週年關閉、入學資訊分頁隱藏、最新消息關閉時，主選單與頁尾不留連到那一頁的連結
   // （30 週年、入學資訊回 404；最新消息的 /news、單篇與首頁那一章的錨點會導回首頁，首頁也沒有那一章）。
+  // 停用的分校沒有公開的分校介紹、不在公開校區名單裡（同 published-content.ts 的篩選），/visit/<校> 是 404，
+  // 連到那裡的一樣拿掉（2026-12-24）。
   // 放在所有 guard 之後：頁尾連結可能是內建的，也可能是後台設定的。
+  const campusKeys = new Set(next.campuses.map((c) => c.key).filter((key) => !overlay.campus_profile || overlay.campus_profile[key]))
+  const toUnlistedCampus = (href: string) => isUnlistedVisitHref(href, campusKeys)
   const hiddenHrefs = [
+    ...([...(next.siteMeta?.primaryNav ?? []), ...(next.footer?.links ?? [])].some((link) => toUnlistedCampus(link.href)) ? [toUnlistedCampus] : []),
     ...(anniversaryEnabled(next.siteMeta) ? [] : [isAnniversaryHref]),
     ...(admissionEnabled(next.siteMeta) ? [] : [isAdmissionHref]),
     ...(newsEnabled(next.siteMeta) ? [] : [(href: string) => isNewsHref(href, next.news.sectionId)])
@@ -1038,6 +1043,12 @@ export function applyContentOverlay(content: SiteContent, overlay: ContentOverla
   }
 
   return next
+}
+
+/** 站內連到「不在公開校區名單裡」那一校預約頁的連結（/visit/<校>，帶 # 或 ? 的都算）；/visit 與管理預約頁不算。 */
+function isUnlistedVisitHref(href: string, campusKeys: ReadonlySet<string>): boolean {
+  const key = /^\/visit\/([^/?#]+)\/?(?:[?#]|$)/.exec(href.trim())?.[1]
+  return key !== undefined && key !== 'manage' && !campusKeys.has(key)
 }
 
 // 只帶官網環境頁用得到的欄位：舊版本存著的熱點（spots、spots_reviewed）不進頁面資料。

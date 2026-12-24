@@ -141,13 +141,11 @@ export default defineNuxtPlugin((nuxtApp) => {
     whenIdle(makeMasks, 1500)
   })
 
-  // 上一頁／下一頁不播：vue-router 的 popstate 處理是非同步的，這裡的旗標會在守衛執行前立起來
-  let popstate = false
-  window.addEventListener('popstate', () => { popstate = true })
-
   const willBloom = (toPath: string, fromPath: string, initial: boolean) => shouldBloomIntoCurriculum(toPath, fromPath, {
     initial,
-    popstate,
+    // 上一頁／下一頁不播：守衛執行時網址已經是目的地；點連結時 vue-router 要等守衛都過了才換網址（2026-12-24）。
+    // 不能用 popstate 監聽立旗標：vue-router 的監聽先登記，頁面元件載入過時守衛在我們的監聽之前就跑完了。
+    popstate: location.pathname.replace(/\/+$/, '') === toPath.replace(/\/+$/, ''),
     supported: true,
     reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
     forcedColors: matchMedia('(forced-colors: active)').matches,
@@ -187,7 +185,6 @@ export default defineNuxtPlugin((nuxtApp) => {
     })
     return ready
   })
-  router.afterEach(() => { popstate = false })
   nuxtApp.hook('page:finish', () => { finish?.() })
   nuxtApp.hook('vue:error', () => { finish?.() })
 })

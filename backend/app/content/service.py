@@ -125,6 +125,14 @@ async def lock_site_state(db: AsyncSession) -> SiteState:
     return await _get_or_create_site_state(db)
 
 
+async def lock_item_for_transition(db: AsyncSession, item: ContentItem) -> None:
+    """送審、核准、退回、發布改版本狀態之前先鎖內容項並重讀（2026-12-24）。固定順序：站台 → 內容項 → 版本。
+    存草稿是鎖住內容項之後才改舊的待審版（create_revision → supersede_pending_reviews），先鎖版本再碰
+    內容項會跟它互等成死結；鎖住後讀到的 latest_version 與線上版本也才是最新的。呼叫後才能讀版本。"""
+    await lock_site_state(db)
+    await db.refresh(item, with_for_update=True)
+
+
 async def _release_entries(db: AsyncSession, release_id: uuid.UUID | None) -> dict[uuid.UUID, uuid.UUID]:
     if release_id is None:
         return {}

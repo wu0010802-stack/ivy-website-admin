@@ -149,7 +149,7 @@ function blankError(value: string | null | undefined): string {
           <!-- 首頁五校大標用官網標題字型 LINE Seed（2026-11-03 起不再是明體）。 -->
           <GlyphHint :value="editor.form.value.name" />
         </el-form-item>
-        <el-form-item label="行政區">
+        <el-form-item label="行政區" required :error="blankError(editor.form.value.district)">
           <el-input v-model="editor.form.value.district" placeholder="例如：鳳山區" />
         </el-form-item>
       </div>

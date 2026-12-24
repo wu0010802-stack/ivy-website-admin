@@ -296,6 +296,11 @@ export class PaperGL {
     this.end(target)
   }
 
+  /** 系統收走 WebGL（切到別的分頁、記憶體不足）：之後畫的都是空白 */
+  get lost(): boolean {
+    return this.gl.isContextLost()
+  }
+
   destroy() {
     this.gl.getExtension('WEBGL_lose_context')?.loseContext()
   }

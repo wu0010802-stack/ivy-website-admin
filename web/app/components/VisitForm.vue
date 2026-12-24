@@ -5,9 +5,9 @@ import { campusMapUrl } from '~/utils/site-links'
 import { loadCampusBooking } from '~/composables/useCampusBooking'
 import { responsiveImage } from '~/utils/responsive-image'
 import { lineArtBlends, lineArtInkImage, pickImage } from '~/utils/media-image'
-import { apiFieldErrors, earliestChildBirthdate, focusFirstInvalidField, focusNextFieldOnEnter, normalizeVisitPhone, validateVisitContact, REFERRAL_OPTIONS, expectedStartOptions, taipeiDate, newBookingSlotsQuery, visitDateLabel, slotUnavailableMessage, type VisitErrors, type VisitField } from '~/utils/visit-form'
+import { apiFieldErrors, earliestChildBirthdate, focusFirstInvalidField, focusNextFieldOnEnter, normalizeVisitEmail, normalizeVisitPhone, validateVisitContact, canChangeOnline, errorSummary, REFERRAL_OPTIONS, expectedStartOptions, taipeiDate, newBookingSlotsQuery, visitDateLabel, slotUnavailableMessage, type VisitErrors, type VisitField } from '~/utils/visit-form'
 import { slotRange } from '~/utils/visit-session'
-import { VISIT_REMEMBERED_HINT } from '~/utils/visit-remembered'
+import { VISIT_REMEMBERED_HINT, markBookedInTab } from '~/utils/visit-remembered'
 import { shortDateLabel, slotCountsByDate } from '~/utils/visit-month'
 import { visitResultCopy, visitResultKind } from '~/utils/visit-result'
 import { ctaEntryOf, reportBookingActionClick } from '~/utils/cta-analytics'
@@ -17,6 +17,7 @@ import { BOOKED_ACTION, FORM_ACTIONS, trackEngagementAction } from '~/utils/enga
 import { newIdempotencyKey, restoredIdempotencyKey } from '~/utils/idempotency-key'
 import { formPrivacyEntry } from '~/utils/privacy-policy'
 import { getLiffIdToken, liffAlignedPath, loadLiff, type LineNotifyInit } from '~/utils/line-liff'
+import { punctuationBreaks } from '~/utils/phrase'
 import { loadTurnstile, resetTurnstileLoader, serverMessage, TURNSTILE_SLOW_MS, type TurnstileApi } from '~/utils/turnstile'
 
 // 預約頁首圖已經自己包了 <picture>（橫拿手機換成 1×1 透明圖），所以不用 <ResponsivePicture>：
@@ -238,6 +239,10 @@ type DraftFields = Omit<typeof form, 'campus'>
 interface VisitDraft extends DraftFields { campus: string; visitDate: string; slotId: string; idempotencyKey: string }
 let draftSlot: { campus: string; date: string; slotId: string } | null = null
 let draftReady = false
+// 剛送出成功的那份內容（2026-12-24）：之後按上一頁回選校，欄位還是同一份，不能又寫回暫存；家長真的改了欄位、
+// 或另外選了日期要再約，才恢復存檔。只在記憶體裡。
+let submittedFields: string | null = null
+const fieldsSnapshot = () => JSON.stringify({ ...form, campus: '' })
 function readDraft(): Partial<VisitDraft> | null {
   try {
     const value = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || 'null')
@@ -246,7 +251,18 @@ function readDraft(): Partial<VisitDraft> | null {
 }
 function saveDraft() {
   if (!draftReady || submitted.value) return
-  const draft: VisitDraft = { ...form, referralSources: [...form.referralSources], visitDate: selectedVisitDate.value, slotId: selectedSlotId.value, idempotencyKey: idempotencyKey.value }
+  if (submittedFields !== null) {
+    if (!selectedVisitDate.value && submittedFields === fieldsSnapshot()) return
+    submittedFields = null
+  }
+  // 場次還沒讀到（或讀取失敗）時，選好的日期場次還在 draftSlot 等著放回去：存檔要沿用它，不然還原文字欄位觸發的
+  // 這次存檔會用空白蓋掉，再重新整理一次就不見了（2026-12-24）。換了校區就不沿用。
+  const waiting = !selectedVisitDate.value && draftSlot?.campus === form.campus ? draftSlot : null
+  const draft: VisitDraft = {
+    ...form, referralSources: [...form.referralSources],
+    visitDate: waiting?.date ?? selectedVisitDate.value, slotId: waiting?.slotId ?? selectedSlotId.value,
+    idempotencyKey: idempotencyKey.value
+  }
   try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft)) } catch {}
 }
 function clearDraft() {
@@ -320,6 +336,16 @@ async function loadSlots() {
   }
 }
 
+// 「重新載入場次」按下去自己就消失：讀完把焦點交給月曆，還是失敗就回到同一顆按鈕（2026-12-24）。
+async function retrySlots() {
+  await loadSlots()
+  await nextTick()
+  const next = availableSlotsPanel.value?.querySelector<HTMLElement>('input:not(:disabled)')
+    ?? emptySlotsPanel.value?.querySelector<HTMLElement>('button')
+    ?? emptySlotsPanel.value
+  next?.focus()
+}
+
 let slotsMounted = false
 onMounted(() => { slotsMounted = true; void loadSlots() })
 watch([() => form.campus, () => bookingConfig.value?.mode], () => {
@@ -354,8 +380,13 @@ const resultKind = computed(() => visitResultKind(resultStatus.value))
 const resultCopy = computed(() => visitResultCopy(resultKind.value, {
   emailEnabled: Boolean(bookingConfig.value?.parent_email_enabled),
   email: form.email,
-  hasLink: Boolean(managePath.value)
+  hasLink: Boolean(managePath.value),
+  canChange: submittedCanChange.value
 }))
+// 這一場約好之後還能不能線上改（2026-12-24）：最短提前時間設得比修改期限短的學校，近的場次約好當下就只能來電改。
+const deadlineHours = computed(() => bookingConfig.value?.parent_change_deadline_hours)
+const selectedCanChange = computed(() => !selectedSlot.value || canChangeOnline(selectedSlot.value, deadlineHours.value))
+const submittedCanChange = computed(() => !submittedSlot.value || canChangeOnline(submittedSlot.value, deadlineHours.value))
 
 async function copyManageLink() {
   if (!managePath.value) return
@@ -401,11 +432,13 @@ const secondStepLabel = computed(() => selectedCampus.value && bookingConfig.val
 // 讀到的設定放進 useCampusBooking 同一個快取 key（2026-10-20）：選定校區後第二步不再重抓同一校。
 const campusActions = ref<Record<string, BookingAction>>({})
 const nuxtApp = useNuxtApp()
-let campusModesRequested = false
+let campusModesLoading = false
+// 每次回到選校只補讀還沒有結果的學校（2026-12-24）：原本第一次讀不到（API 剛好重啟）就整個造訪都不再試。
 async function loadCampusModes() {
-  if (campusModesRequested || !props.campuses.length) return
-  campusModesRequested = true
-  const entries = await Promise.all(props.campuses.map(async (campus) => {
+  const missing = props.campuses.filter(campus => !campusActions.value[campus.key])
+  if (campusModesLoading || !missing.length) return
+  campusModesLoading = true
+  const entries = await Promise.all(missing.map(async (campus) => {
     try {
       const config = await loadCampusBooking(nuxtApp, campus.key)
       return [campus.key, resolveBookingAction(campus.key, config)] as const
@@ -413,7 +446,8 @@ async function loadCampusModes() {
       return [campus.key, null] as const
     }
   }))
-  campusActions.value = Object.fromEntries(entries.filter((entry): entry is readonly [string, BookingAction] => Boolean(entry[1])))
+  campusActions.value = { ...campusActions.value, ...Object.fromEntries(entries.filter((entry): entry is readonly [string, BookingAction] => Boolean(entry[1]))) }
+  campusModesLoading = false
 }
 onMounted(() => {
   watch(isPicking, (picking) => { if (picking) void loadCampusModes() }, { immediate: true })
@@ -578,12 +612,23 @@ async function revealSlots() {
   list.scrollIntoView({ block: 'nearest', behavior: smooth ? 'smooth' : 'instant' })
 }
 
+// 讀屏的錯誤清單只在按下送出那一次寫入（2026-12-24）：原本綁著目前所有錯誤，家長每補一欄、打第一個字就整段重念。
+// 單欄的錯誤各欄自己有 aria-describedby。key 每次加一，內容相同也會再念；全部補完就拿掉。
+const invalidSummary = ref('')
+const invalidSummaries = ref(0)
+function announceErrors() {
+  invalidSummary.value = errorSummary(fieldErrors.value)
+  invalidSummaries.value++
+}
+watch(() => Object.keys(fieldErrors.value).length, (count) => { if (!count) invalidSummary.value = '' })
+
 function clearFieldError(field: VisitField) {
   delete fieldErrors.value[field]
 }
 
 function checkField(field: VisitField) {
   if (field === 'phone') form.phone = normalizeVisitPhone(form.phone)
+  if (field === 'email') form.email = normalizeVisitEmail(form.email)
   const message = validateVisitContact(form)[field]
   if (message) fieldErrors.value[field] = message
   else clearFieldError(field)
@@ -634,6 +679,8 @@ watch(() => form.campus, () => {
 })
 watch([form, selectedVisitDate, selectedSlotId, idempotencyKey], saveDraft, { deep: true })
 
+const FORM_CLOSED_MESSAGE = '這個校區目前不接受線上預約表單，請改用其他聯絡方式。'
+
 async function onSubmit() {
   if (submitting.value || bookingPending.value || slotsPending.value || action.value.kind !== 'form' || !selectedCampus.value) return
   trackEngagementAction(FORM_ACTIONS.submit)
@@ -642,13 +689,14 @@ async function onSubmit() {
   turnstileBlocked.value = ''
   form.parentName = form.parentName.trim()
   form.childName = form.childName.trim()
-  form.email = form.email.trim()
+  form.email = normalizeVisitEmail(form.email)
   form.phone = normalizeVisitPhone(form.phone)
   fieldErrors.value = validateVisitContact(form, taipeiDate())
   if (!selectedVisitDate.value) fieldErrors.value.visitDate = '請選擇參觀日期。'
   else if (!selectedSlot.value || selectedSlot.value.slot_date !== selectedVisitDate.value) fieldErrors.value.slotId = '請選擇這一天的參觀場次。'
   if (Object.keys(fieldErrors.value).length) {
     trackEngagementAction(FORM_ACTIONS.invalid)
+    announceErrors()
     await nextTick()
     focusFirstInvalidField(formRef.value)
     return
@@ -660,6 +708,8 @@ async function onSubmit() {
   }
 
   submitting.value = true
+  // 送出中欄位整組停用：在欄位裡按 Enter 送出的人，焦點先移到送出鈕，才不會掉到網頁最外層（2026-12-24）。
+  if (formRef.value?.contains(document.activeElement)) submitButtonRef.value?.focus({ preventScroll: true })
   // 送出前把暫存寫好（含這次用的 key）：回應沒收到、家長重新整理時才接得回同一筆。
   saveDraft()
   // 伺服器 422 指出欄位時，等送出中的 fieldset 解除 disabled 再把焦點交給第一個出錯的欄位（比照上面的前端驗證）。
@@ -696,11 +746,15 @@ async function onSubmit() {
     managePath.value = created?.manage_path ?? null
     lineNotifyResult.value = created?.line_notify?.linked ? created.line_notify : null
     // 預約成立時後端發了「這台裝置記住預約」的 cookie（VisitRememberedNotice）：這次造訪再回到選校步驟就查得到。
-    if (created?.status === 'confirmed' && created?.manage_path) rememberedHint.value = true
+    if (created?.status === 'confirmed' && created?.manage_path) {
+      rememberedHint.value = true
+      markBookedInTab()
+    }
     linkCopied.value = false
     linkCopyFailed.value = false
     submitted.value = true
     clearDraft()
+    submittedFields = fieldsSnapshot()
     // 內容興趣統計：這次造訪送出了預約（匿名，只用來看「看過什麼內容的造訪比較會預約」）。
     trackEngagementAction(BOOKED_ACTION)
     // GA4 generate_lead／Meta Pixel Lead（2026-11-12）：只有伺服器回「預約成立」（confirmed）才算，
@@ -719,6 +773,9 @@ async function onSubmit() {
       submitError.value = '這個校區的預約設定剛剛更新了，請確認以下資訊後再送出一次。'
       await refreshBookingConfig()
       await loadSlots()
+      // 改成來電、LINE 或暫停時一樣回「設定已更新」，但畫面上已經沒有表單可以再送（2026-12-24）。
+      if (bookingError.value) submitError.value = '這個校區的預約設定剛剛更新了，請重新載入參觀方式，或直接聯絡園所。'
+      else if (action.value.kind !== 'form') submitError.value = FORM_CLOSED_MESSAGE
     } else if (slotUnavailableMessage(code)) {
       submitError.value = slotUnavailableMessage(code)!
       await loadSlots()
@@ -750,7 +807,7 @@ async function onSubmit() {
     } else if (code === 'RATE_LIMITED') {
       submitError.value = `送出太多次了，請稍後再試一次。${callFallback.value}`
     } else if (code === 'BOOKING_UNAVAILABLE') {
-      submitError.value = '這個校區目前不接受線上預約表單，請改用其他聯絡方式。'
+      submitError.value = FORM_CLOSED_MESSAGE
       await refreshBookingConfig()
       await loadSlots()
     } else if (err?.response?.status === 429) {
@@ -760,6 +817,7 @@ async function onSubmit() {
       if (Object.keys(fields).length) {
         fieldErrors.value = { ...fieldErrors.value, ...fields }
         submitError.value = '有幾個欄位需要修正，請看標示的地方。'
+        announceErrors()
         focusInvalidField = true
       } else {
         submitError.value = '部分資料格式有誤，請檢查寶貝生日、Email、聯絡電話與必填欄位。'
@@ -781,7 +839,6 @@ async function onSubmit() {
   }
   // 原封不動再按一次就好的失敗：焦點留在送出鈕（鈕旁有提示，頂端 role=alert 照樣朗讀）。
   // 焦點跳到頂端錯誤會把手機畫面往上捲一千八百多 px，要再捲回來才按得到送出（2026-10-12）。
-  // 送出中按鈕是 disabled、focus 不進去，所以等 submitting 解除才聚焦。
   if (submitRetryHint.value && submitError.value) {
     await nextTick()
     submitButtonRef.value?.focus()
@@ -832,7 +889,7 @@ async function onSubmit() {
 
         <div ref="stageRef" class="visit-stage" tabindex="-1">
           <template v-if="!submitted">
-            <VisitRememberedNotice :campus-name="campusNameOf" />
+            <VisitRememberedNotice :campus-name="campusNameOf" @dismissed="stageRef?.focus({ preventScroll: true })" />
             <ol class="visit-steps" aria-label="預約步驟">
               <li :aria-current="step === 1 ? 'step' : undefined" :class="{ 'is-complete': step === 2 }">
                 <button type="button" :disabled="step === 1 || submitting" @click="changeCampus"><span class="visit-step-number">{{ step === 2 ? '✓' : '1' }}</span>選擇校園</button>
@@ -875,7 +932,7 @@ async function onSubmit() {
                 <!-- 讀不到參觀方式時標題也寫「歡迎與○○聯絡」：原本標題「參觀方式暫時無法載入」和底下的說明幾乎同一句。
                      這時打電話一定有用、重新載入不一定，致電是主要按鈕、重新載入改外框鈕排在後面（2026-10-13）。 -->
                 <h2 id="visit-contact-title">歡迎與{{ selectedCampus.name }}聯絡</h2>
-                <p class="visit-status" role="status">{{ action.message || (action.href ? `透過以下方式聯絡園所，一起安排合適的參觀時間。` : '目前無法使用線上表單，請直接聯絡園所確認參觀安排。') }}</p>
+                <p class="visit-status" role="status"><template v-for="(part, k) in punctuationBreaks(action.message || (action.href ? `透過以下方式聯絡園所，一起安排合適的參觀時間。` : '目前無法使用線上表單，請直接聯絡園所確認參觀安排。'))" :key="k"><wbr v-if="k">{{ part }}</template></p>
                 <div class="visit-contact-actions">
                   <a v-if="action.href && action.kind !== 'phone'" :data-contact-channel="action.kind" data-booking-cta class="button primary" :href="action.href" target="_blank" rel="noopener noreferrer" @click="trackContactAction"><svg v-if="action.kind === 'line'" class="icon icon-line" aria-hidden="true"><use href="#i-line" /></svg>{{ action.label }}<span class="sr-only">（另開新視窗）</span></a>
                   <!-- 寫出校名與號碼（2026-12-22）：原本只有「致電洽詢」，看不出會撥到哪裡；下面沒有預約電話時的致電鈕一直是這樣寫。 -->
@@ -904,9 +961,9 @@ async function onSubmit() {
                     <p v-if="slotsPending" class="visit-status visit-slots-loading" role="status">正在讀取可預約場次…</p>
                     <!-- 沒有場次時重新載入幫不上忙：只給寫出號碼的致電主要按鈕；讀取失敗才加「重新載入場次」外框鈕。
                          說明放進和參觀方式步驟同一種淡色底塊（2026-10-13，原本是一行灰字＋大外框鈕＋沒有號碼的小連結）。 -->
-                    <div v-else-if="slotsError || !availableSlots.length" ref="emptySlotsPanel" class="visit-slots-empty" role="status">
-                      <p>{{ slotsError || '目前沒有開放的參觀場次，歡迎直接聯絡園所安排。' }}</p>
-                      <div v-if="selectedCampus.phone || slotsError" class="visit-contact-actions"><a v-if="selectedCampus.phone" class="button primary" :href="`tel:${selectedCampus.phone}`"><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg>致電{{ selectedCampus.name }}<span class="visit-call-number">{{ selectedCampus.phone }}</span></a><button v-if="slotsError" type="button" class="button" :class="selectedCampus.phone ? 'outline' : 'primary'" @click="loadSlots">重新載入場次</button></div>
+                    <div v-else-if="slotsError || !availableSlots.length" ref="emptySlotsPanel" class="visit-slots-empty" role="status" tabindex="-1">
+                      <p><template v-for="(part, k) in punctuationBreaks(slotsError || '目前沒有開放的參觀場次，歡迎直接聯絡園所安排。')" :key="k"><wbr v-if="k">{{ part }}</template></p>
+                      <div v-if="selectedCampus.phone || slotsError" class="visit-contact-actions"><a v-if="selectedCampus.phone" class="button primary" :href="`tel:${selectedCampus.phone}`"><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg>致電{{ selectedCampus.name }}<span class="visit-call-number">{{ selectedCampus.phone }}</span></a><button v-if="slotsError" type="button" class="button" :class="selectedCampus.phone ? 'outline' : 'primary'" @click="retrySlots">重新載入場次</button></div>
                     </div>
                     <div v-else ref="availableSlotsPanel" class="visit-schedule-fields">
                       <div class="visit-date-field"><VisitDatePicker v-model="selectedVisitDate" :counts="slotCounts" :invalid="Boolean(fieldErrors.visitDate)" describedby="visit-date-error" @update:model-value="revealSlots" /><p id="visit-date-error" class="visit-field-error">{{ fieldErrors.visitDate }}</p></div>
@@ -943,13 +1000,14 @@ async function onSubmit() {
                   />
                   <a v-else-if="privacyEntry === 'policy-link'" class="visit-privacy-link" href="/privacy" target="_blank" rel="noopener noreferrer">隱私權政策<span class="sr-only">（另開新視窗）</span></a>
                 </fieldset>
-                <p v-if="Object.keys(fieldErrors).length" class="sr-only" role="alert">請確認標示的欄位：{{ Object.values(fieldErrors).join(' ') }}</p>
+                <p v-if="invalidSummary" :key="invalidSummaries" class="sr-only" role="alert">{{ invalidSummary }}</p>
+                <p class="sr-only" role="status">{{ submitting ? '正在預約，請稍候。' : '' }}</p>
                 <div v-if="turnstileSiteKey" ref="turnstileBoxRef" class="visit-turnstile" tabindex="-1">
                   <div ref="turnstileRef" class="visit-turnstile-widget" />
                   <p v-if="turnstileNotice" :key="turnstileBlocks" :class="turnstileToken ? 'visit-field-hint' : 'visit-field-error'" role="alert">{{ turnstileNotice }}</p>
                   <button v-if="turnstileReloadable" type="button" class="visit-inline-link" @click="reloadTurnstile">重新載入驗證</button>
                 </div>
-                <div class="visit-submit-row"><div class="visit-submit-summary"><template v-if="bookingSummary.length"><p class="visit-summary-what"><strong>{{ selectedCampus.name }}</strong><span v-for="(part, index) in bookingSummary" :key="index" class="visit-nowrap">{{ part }}{{ index < bookingSummary.length - 1 ? '・' : '' }}</span></p><p>按下就完成預約，之後可以用修改連結改時間或取消。</p></template><p v-else>還沒選參觀日期與場次。</p></div><p v-if="submitRetryHint && submitError" class="visit-submit-retry" aria-hidden="true">{{ turnstileSiteKey ? '送出沒有成功，機器人驗證重新完成後再按一次。' : '送出沒有成功，可以直接再按一次。' }}{{ callFallback }}</p><button ref="submitButtonRef" type="submit" class="button primary" :disabled="submitting || slotsPending || (bookingConfig?.mode === 'slots' && (!availableSlots.length || Boolean(slotsError)))">{{ submitting ? '正在預約…' : '確認預約' }}<span v-if="!submitting" aria-hidden="true">→</span></button></div>
+                <div class="visit-submit-row"><div class="visit-submit-summary"><template v-if="bookingSummary.length"><p class="visit-summary-what"><strong>{{ selectedCampus.name }}</strong><span v-for="(part, index) in bookingSummary" :key="index" class="visit-nowrap">{{ part }}{{ index < bookingSummary.length - 1 ? '・' : '' }}</span></p><p>{{ selectedCanChange ? '按下就完成預約，之後可以用修改連結改時間或取消。' : `按下就完成預約。這一場已過線上修改期限，之後要改時間或取消請來電${selectedCampus.phone ? ` ${selectedCampus.phone}` : '園所'}。` }}</p></template><p v-else>還沒選參觀日期與場次。</p></div><p v-if="submitRetryHint && submitError" class="visit-submit-retry" aria-hidden="true">{{ turnstileSiteKey ? '送出沒有成功，機器人驗證重新完成後再按一次。' : '送出沒有成功，可以直接再按一次。' }}{{ callFallback }}</p><button ref="submitButtonRef" type="submit" class="button primary" :aria-disabled="submitting || undefined" :disabled="slotsPending || (bookingConfig?.mode === 'slots' && (!availableSlots.length || Boolean(slotsError)))">{{ submitting ? '正在預約…' : '確認預約' }}<span v-if="!submitting" aria-hidden="true">→</span></button></div>
               </form>
             </template>
           </template>
@@ -967,10 +1025,15 @@ async function onSubmit() {
             <VisitLineNotify v-if="manageToken && (lineNotifyResult || (resultKind === 'booked' && bookingConfig?.line_notify_enabled))" :token="manageToken" :visit-id="receiptId" :initial="lineNotifyResult" />
             <div v-if="resultKind === 'booked' && managePath" class="visit-result-next">
               <h3>之後要改時間或取消</h3>
-              <p>用這個連結就能改場次、修改資料或取消預約，請收藏起來，不要轉給其他人。</p>
+              <p v-if="submittedCanChange">用這個連結就能改場次、修改資料或取消預約，請收藏起來，不要轉給其他人。</p>
+              <p v-else>這一場已過線上修改期限，要改時間或取消請來電{{ selectedCampus?.name }}。這個連結可以查看預約內容，不要轉給其他人。</p>
               <div class="visit-contact-actions">
                 <!-- 整頁導覽：client 端導覽會把含 token 的網址存進 router 的 history.state。 -->
-                <a class="button primary" :href="managePath" @click="markLeftForManage">修改或取消預約</a>
+                <template v-if="submittedCanChange"><a class="button primary" :href="managePath" @click="markLeftForManage">修改或取消預約</a></template>
+                <template v-else>
+                  <a v-if="selectedCampus?.phone" class="button primary" :href="`tel:${selectedCampus.phone}`"><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg>致電{{ selectedCampus.name }}<span class="visit-call-number">{{ selectedCampus.phone }}</span></a>
+                  <a class="button outline" :href="managePath" @click="markLeftForManage">查看預約</a>
+                </template>
                 <button type="button" class="button outline" @click="copyManageLink">{{ linkCopied ? '已複製連結' : '複製連結' }}</button>
               </div>
               <p class="visit-copy-feedback" role="status">{{ linkCopyFailed ? '沒有複製成功，請長按下面的網址複製。' : '' }}</p>
@@ -996,4 +1059,6 @@ async function onSubmit() {
 /* Turnstile 的 iframe 由 Cloudflare 插入：先保留元件高度，載入時送出列不跳動。 */
 .visit-turnstile {margin-top:21px}
 .visit-turnstile-widget {min-height:65px;max-width:400px}
+/* 送出中（2026-12-24）：按鈕改用 aria-disabled 才留得住鍵盤焦點，外觀同 visit-booking.css 的 .button:disabled。 */
+.visit-page .button.primary[aria-disabled="true"],.visit-page .button.primary[aria-disabled="true"]:hover {cursor:wait;opacity:.6;background:var(--visit-cta-bg);border-color:var(--visit-cta-bg);color:var(--visit-cta-fg)}
 </style>

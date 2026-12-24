@@ -72,6 +72,15 @@ describe('linesOf：DOM 實際排出來的每一行', () => {
     layout([2, 2, 0, 0])
     expect(linesOf(p)).toEqual(['30分鐘'])
   })
+  it('WebKit 對換行後的第一個字回兩個框、第一個在上一行行尾且寬度 0：照有寬度的那個分行（2026-12-24）', () => {
+    const p = document.createElement('p')
+    p.textContent = '摸一摸看一看'
+    const box = (top: number, width: number) => ({ top, width, height: 20 })
+    const boxes = [[box(0, 14)], [box(0, 14)], [box(0, 14)], [box(0, 0), box(28, 14)], [box(28, 14)], [box(28, 14)]]
+    let call = 0
+    vi.spyOn(Range.prototype, 'getClientRects').mockImplementation(() => boxes[call++] as unknown as DOMRectList)
+    expect(linesOf(p)).toEqual(['摸一摸', '看一看'])
+  })
   it('沒有框的字（行尾空白）留在原本那一行', () => {
     const p = document.createElement('p')
     p.textContent = 'ab cd'

@@ -198,8 +198,8 @@ async def get_dashboard_summary(
 
     # 本週五校（2026-10-06 總覽行程板）：今天起七天內各校已預約幾組、還可約幾組。
     # 「已預約」算占名額的案件（已確認、已到場、未到場），和月曆的已排數一致；
-    # 「還可約」只有自選場次的校才有，暫停或其他方式回 None（畫面寫「未開放」或方式）。
-    week_campuses = await _week_campuses(db, all_campus_keys, configs_by_campus, today)
+    # 「還可約」和官網同一個判斷（已開始、太接近而官網不給約的不算，2026-12-24），只有自選場次的校才有，暫停或其他方式回 None（畫面寫「未開放」或方式）。
+    week_campuses = await _week_campuses(db, all_campus_keys, configs_by_campus, now)
 
     # outbox 本身沒有校區欄位，要經案件取得校區，否則分校帳號會看到全站數字。
     failed_notifications_stmt = _scope(
@@ -230,8 +230,9 @@ async def get_dashboard_summary(
     }
 
 
-async def _week_campuses(db: AsyncSession, campus_keys: list[str], configs_by_campus: dict, today) -> list[dict]:
+async def _week_campuses(db: AsyncSession, campus_keys: list[str], configs_by_campus: dict, now: datetime) -> list[dict]:
     # 已約／可約講的是名額：排除不釋出名額，所以不扣排除的案件（2026-10-15 排除規格 §3.3，計畫裁定 P10）。
+    today = today_local(now)
     week_end = today + timedelta(days=6)
     booked_sub = (
         select(func.count())
@@ -242,7 +243,7 @@ async def _week_campuses(db: AsyncSession, campus_keys: list[str], configs_by_ca
     )
     rows = (
         await db.execute(
-            select(VisitSlot.campus_key, VisitSlot.closed, VisitSlot.capacity, booked_sub).where(
+            select(VisitSlot, booked_sub).where(
                 VisitSlot.campus_key.in_(campus_keys),
                 VisitSlot.slot_date >= today,
                 VisitSlot.slot_date <= week_end,
@@ -251,10 +252,11 @@ async def _week_campuses(db: AsyncSession, campus_keys: list[str], configs_by_ca
     ).all()
     booked: dict[str, int] = {key: 0 for key in campus_keys}
     open_seats: dict[str, int] = {key: 0 for key in campus_keys}
-    for campus_key, closed, capacity, booked_count in rows:
-        booked[campus_key] += booked_count
-        if not closed:
-            open_seats[campus_key] += max(capacity - booked_count, 0)
+    windows = {key: slot_service.window_for(configs_by_campus.get(key)) for key in campus_keys}
+    for slot, booked_count in rows:
+        booked[slot.campus_key] += booked_count
+        if slot_service.is_publicly_bookable(slot, now, **windows[slot.campus_key]):
+            open_seats[slot.campus_key] += max(slot.capacity - booked_count, 0)
     result = []
     for key in campus_keys:
         config = configs_by_campus.get(key)

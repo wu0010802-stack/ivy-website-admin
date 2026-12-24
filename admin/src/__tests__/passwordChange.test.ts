@@ -51,7 +51,7 @@ describe('新密碼長度規則', () => {
     expect(passwordHint('😀'.repeat(6))).toContain('目前 6 字')
   })
 
-  it('後端回 422 的英文長度訊息，密碼欄位改顯示中文；其他欄位的訊息照舊', () => {
+  it('後端回 422 的英文長度訊息，密碼欄位改顯示中文；其他欄位寫中文原因', () => {
     const tooShort = new ApiError(422, [{ type: 'string_too_short', loc: ['body', 'new_password'], msg: 'String should have at least 12 characters', ctx: { min_length: 12 } }])
     expect(apiErrorMessage(tooShort, '失敗')).toBe('新密碼至少要 12 個字')
     expect(apiFieldError(tooShort, 'new_password')).toBe('新密碼至少要 12 個字')
@@ -59,11 +59,11 @@ describe('新密碼長度規則', () => {
     expect(apiErrorMessage(tooLong, '失敗')).toBe('密碼最多 128 個字')
     const current = new ApiError(422, [{ type: 'string_too_long', loc: ['body', 'current_password'], msg: 'String should have at most 128 characters' }])
     expect(apiErrorMessage(current, '失敗')).toBe('目前的密碼最多 128 個字')
-    // 後端自己寫的中文（72 bytes 上限）原樣顯示；不是密碼欄位的英文訊息不動。
+    // 後端自己寫的中文（72 bytes 上限）原樣顯示；不是密碼欄位的英文訊息換成中文原因（2026-12-24）。
     const bytes = new ApiError(422, [{ type: 'password_too_long', loc: ['body', 'password'], msg: '密碼太長：最多 72 個位元組（英數字 72 個、中文約 24 個字），超過的部分不會生效' }])
     expect(apiErrorMessage(bytes, '失敗')).toBe('密碼太長：最多 72 個位元組（英數字 72 個、中文約 24 個字），超過的部分不會生效')
     const other = new ApiError(422, [{ type: 'string_too_short', loc: ['body', 'title'], msg: 'String should have at least 1 character' }])
-    expect(apiErrorMessage(other, '失敗')).toBe('String should have at least 1 character')
+    expect(apiErrorMessage(other, '失敗')).toBe('不能空白')
   })
 })
 

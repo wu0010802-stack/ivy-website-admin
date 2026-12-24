@@ -34,12 +34,12 @@ async def _create_slot(admin_client, campus_key="yihua", capacity=1, days_ahead=
     return resp.json()
 
 
-def _slot_payload(campus_key, config_version, slot_id, parent_name="陳媽媽"):
+def _slot_payload(campus_key, config_version, slot_id, parent_name="陳媽媽", phone="0912345678"):
     return {
         "campus_key": campus_key,
         "config_version": config_version,
         "parent_name": parent_name,
-        "phone": "0912345678",
+        "phone": phone,
         "age": "3-4",
         "preferred_time": None,
         "questions": None,
@@ -80,7 +80,7 @@ async def test_full_slot_rejects_public_submission(admin_client, public_client):
 
     second = await public_client.post(
         "/api/website/v1/public/visit-requests",
-        json=_slot_payload("yihua", version, slot["id"], parent_name="林媽媽"),
+        json=_slot_payload("yihua", version, slot["id"], parent_name="林媽媽", phone="0922333444"),
         headers={"Idempotency-Key": "slot-full-02"},
     )
     assert second.status_code == 409

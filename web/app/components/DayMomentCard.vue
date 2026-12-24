@@ -47,6 +47,7 @@ let deferPaper = false
 let isNear = false
 let cancelPaper: (() => void) | null = null
 let lastFlipAt = Number.NEGATIVE_INFINITY
+let reduceQuery: MediaQueryList | null = null
 // 觸控裝置的掛載名額（paper-budget.ts）：超額時離視窗最遠的卡會被 detachPaper 卸回 CSS 版。
 let mountedEntry: MountedPaper | null = null
 function detachPaper() {
@@ -60,7 +61,7 @@ function detachPaper() {
 // 這張紙不能再畫了，馬上卸回 CSS 版——DOM 的內容永遠是對的，原本會留著別張卡的畫面或整張不見。
 // 過一會兒照平常的路重掛（手機等捲動停下、要在畫面附近）；同一頁再遺失一次 paperPrints 就停用 WebGL，卡片維持 CSS 版。
 let remountTimer = 0
-function onPaperLost() {
+function returnToCss() {
   // .print 從 transform:none 回到 rotateY(var(--flip))：已翻到背面的卡不要在讀者眼前再翻一次
   isSnapping.value = true
   detachPaper()
@@ -69,6 +70,9 @@ function onPaperLost() {
   }))
   // 翻面起手、進場輕掀若還在跑，改由 CSS 版的紙角接手
   renderCorner()
+}
+function onPaperLost() {
+  returnToCss()
   window.clearTimeout(remountTimer)
   remountTimer = window.setTimeout(() => {
     remountTimer = 0
@@ -76,6 +80,17 @@ function onPaperLost() {
     if (deferPaper) queuePaper()
     else if (isNear) void attachPaper()
   }, REMOUNT_AFTER_LOSS_MS)
+}
+// 頁面開著時才打開「減少動態」：馬上退回 CSS 版（那裡的動態由 CSS 關掉），跑到一半的紙角也收平（2026-12-24）。
+// 之後 mountPaper 自己會擋（canUseWebGL 看減少動態），不必另外停觀測。
+function onReduceMotionChange() {
+  if (!reduceQuery?.matches) return
+  window.clearTimeout(cueTimer)
+  cueTimer = 0
+  leadAt = puffAt = 0
+  isRevealed.value = true
+  if (paper) returnToCss()
+  else renderCorner()
 }
 let turnFrom = 0
 let turningTimer = 0
@@ -196,6 +211,8 @@ function runOpener() {
   openerTimer = 0
   if (!openerPending || !wrapEl.value?.isConnected || !openerInView()) return
   settleOpener()
+  // 等待的 0.8 秒裡打開了減少動態：不翻，停在背面等讀者點（同一開始就減少動態）
+  if (reduceQuery?.matches) return
   observer?.disconnect()
   isRevealed.value = true
   openedAt = performance.now()
@@ -225,7 +242,7 @@ function scheduleCues() {
   const delay = mobile ? 1100 : 3400
   cueTimer = window.setTimeout(() => {
     cueTimer = 0
-    if (isFlipped.value) return
+    if (isFlipped.value || reduceQuery?.matches) return
     puffAt = performance.now()
     runCorner()
   }, delay)
@@ -306,8 +323,9 @@ async function attachPaper() {
     question: props.moment.question,
     answer: props.moment.answer
   }, {
-    // 手機先由 CSS 顯影，停下後接手已完成的正反面，不再重播顯影或翻面。
-    get developed() { return deferPaper && isRevealed.value },
+    // CSS 版已經開始顯影就從它目前的深淺接著顯影，不重播（桌機原本從空白再顯影一次，2026-12-24）；
+    // 手機停下才接手，那時早就顯影完，拿到的就是完成的正反面。
+    get developed() { return isRevealed.value },
     get flipped() { return isFlipped.value },
     // 停留段落的時間戳亮一階：建場時就照目前狀態畫，下面的 setActive 狀態相同就不再整張重畫重傳
     get active() { return Boolean(props.active) },
@@ -319,7 +337,8 @@ async function attachPaper() {
     if (!readyForPaper()) queuePaper()
     return
   }
-  if (!wrapEl.value?.isConnected) {
+  // 建場等待期間離頁，或剛打開減少動態：不接手
+  if (!wrapEl.value?.isConnected || reduceQuery?.matches) {
     handle.dispose()
     return
   }
@@ -361,7 +380,9 @@ watch(
 )
 
 onMounted(() => {
-  const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  reduceQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
+  const prefersReducedMotion = reduceQuery.matches
+  reduceQuery.addEventListener('change', onReduceMotionChange)
   deferPaper = window.matchMedia('(hover: none) and (pointer: coarse)').matches
   const box = cardEl.value?.getBoundingClientRect()
   if (box && typeof IntersectionObserver !== 'undefined' && startsFaceDown(props.index, openerShown(), onScreen(box.top, box.bottom, window.innerHeight))) {
@@ -413,6 +434,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  reduceQuery?.removeEventListener('change', onReduceMotionChange)
   observer?.disconnect()
   observer = null
   nearObserver?.disconnect()

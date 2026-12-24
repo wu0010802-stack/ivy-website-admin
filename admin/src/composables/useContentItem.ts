@@ -276,6 +276,8 @@ export interface ContentEditorState {
   /** 核准（並發布）或退回送審的版本 */
   review?: (decision: 'approve' | 'reject', note?: string) => Promise<boolean>
   schedules?: Ref<PublishJob[]>
+  /** 排程清單讀不到（schedules 可能是舊的或空的），不能當成沒有排程 */
+  schedulesFailed?: Ref<boolean>
   loadSchedules?: () => Promise<void>
   /** 這份內容成功讀回來過一次（還沒讀過就不必先問排程）。 */
   hasLoaded?: Ref<boolean>
@@ -413,6 +415,7 @@ export function useContentItem<TPayload extends object>(
   const reviewStatus = computed(() => item.value?.latest_revision?.review_status ?? 'draft')
   const reviewNote = computed(() => item.value?.latest_revision?.review_note ?? null)
   const schedules = ref<PublishJob[]>([])
+  const schedulesFailed = ref(false)
 
   /** 最新草稿的建立時間（ISO），沒有任何版本時為 null */
   const latestRevisionAt = computed(() => item.value?.latest_revision?.created_at ?? null)
@@ -680,16 +683,23 @@ export function useContentItem<TPayload extends object>(
 
   // 排程清單只採用最後一次讀取：換校、存檔、發布後都會重讀，先送出、較晚回來的舊校清單不能蓋掉。
   const scheduleRequests = useRequestSequence()
+  // schedules 是哪一校的：讀取失敗時保留上一次的清單，但換了校就不能留著別校的。
+  let schedulesScope: string | null = null
 
   async function loadSchedules(): Promise<void> {
     const request = scheduleRequests.begin()
+    const scope = scopeNow()
     try {
       const list = await api.get<PublishJob[]>(`/admin/content-items/${kind}/schedules${query()}`)
       if (!scheduleRequests.isCurrent(request)) return
       schedules.value = Array.isArray(list) ? list : []
+      schedulesFailed.value = false
+      schedulesScope = scope
     } catch {
       if (!scheduleRequests.isCurrent(request)) return
-      schedules.value = []
+      // 不清成空的：看起來會和沒有排程一樣，同仁可能以為要自己發布（2026-12-24）。
+      if (schedulesScope !== scope) schedules.value = []
+      schedulesFailed.value = true
     }
     // 不擋住排程、取消排程後的提示；讀到版號後排程列自己會更新。
     void learnLiveVersion()
@@ -930,6 +940,9 @@ export function useContentItem<TPayload extends object>(
 
   function reset() {
     if (!snapshot.value) return
+    // 表單回到上次儲存的內容，被擋下的那份的錯誤清單與不會自己消失的提示一起收掉（2026-12-24）。
+    clearError()
+    fieldErrors.value = []
     form.value = JSON.parse(snapshot.value) as TPayload
     // 還沒有任何版本時，放棄修改回到初稿（跟載入時一樣），不是空白表單。
     applySeed()
@@ -1022,6 +1035,7 @@ export function useContentItem<TPayload extends object>(
     submitForReview,
     review,
     schedules,
+    schedulesFailed,
     loadSchedules,
     hasLoaded: computed(() => item.value !== null),
     schedule,

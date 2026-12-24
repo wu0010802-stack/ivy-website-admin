@@ -61,12 +61,14 @@ export function useWatercolorSeep() {
 /**
  * 濕邊的位置（panel 內的 px）：濕邊在遮罩帶高度的 30%–70%。progress 0 時整條落在 panel 底下（畫面照舊），
  * 1 時整條離開 panel 可見範圍的頂端（panel 黏住時，看得到的是最底下的 screen 高）。
+ * 「整條」要算到帶子最底、加第二張的上下錯位（2026-12-24）：0.8 band ＝ 帶子在濕邊以下的 0.7 ＋錯位 0.1，
+ * 原本只推 0.45，連到 #campuses 剛好停在 progress 1，頂端會留一條約 100px 的撕紙邊。
  */
 export function seepOffsets(progress: number, own: number, screen: number) {
   const band = Math.round(Math.min(340, Math.max(200, screen * 0.32)))
   return {
     band,
-    y: own - band * 0.3 - progress * (screen + band * 0.45),
+    y: own - band * 0.3 - progress * (screen + band * 0.8),
     bx: -progress * 180,
     by: (progress - 0.5) * band * 0.2
   }

@@ -263,7 +263,8 @@ onUnmounted(() => {
             <span>{{ day.filmCaption.zh }}</span>
             <span v-if="day.filmCaption.en" lang="en">{{ day.filmCaption.en }}</span>
           </p>
-          <button v-if="showVideo" class="day-film-toggle" type="button" :aria-pressed="isPlaying" @click="toggleFilm">
+          <!-- 名稱本身會變（暫停背景／播放背景），不另外標 aria-pressed：讀屏會念成「暫停背景，已按下」，意思相反（2026-12-24）。 -->
+          <button v-if="showVideo" class="day-film-toggle" type="button" @click="toggleFilm">
             <svg class="icon day-film-mark" aria-hidden="true"><use :href="isPlaying ? '#i-pause' : '#i-play'" /></svg>
             <span class="day-film-state">{{ isPlaying ? '暫停背景' : '播放背景' }}</span>
           </button>

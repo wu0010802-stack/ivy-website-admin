@@ -130,6 +130,23 @@ async def _post_form_json(client: httpx.AsyncClient, step: str, url: str, form: 
     return _json_or_error(step, response)
 
 
+# 資料庫存不了的字：PostgreSQL 文字欄位不收 NUL、UTF-8 編不出落單的代理字元（JSON 的 \u0000、\ud83d）。
+# 其他控制字元一起拿掉，只留定位、換行、歸位。
+_UNSTORABLE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff]")
+
+
+def _storable(value: object) -> object:
+    """把整份回應裡的字串去掉資料庫存不了的字（2026-12-24）：在入口做一次，貼文、名單、活動名稱都涵蓋；
+    原本一則貼文夾一個 NUL，寫入時整輪同步中斷，其他校也停住。"""
+    if isinstance(value, str):
+        return _UNSTORABLE.sub("", value)
+    if isinstance(value, list):
+        return [_storable(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _storable(item) for key, item in value.items()}
+    return value
+
+
 def _json_or_error(step: str, response: httpx.Response) -> dict:
     body = response.content[:_MAX_JSON_BYTES + 1]
     if len(body) > _MAX_JSON_BYTES:
@@ -144,7 +161,7 @@ def _json_or_error(step: str, response: httpx.Response) -> dict:
             raw = data["error"].get("code")
             code = raw if isinstance(raw, int) else None
         raise GraphError(step, status=response.status_code, code=code)
-    return data
+    return _storable(data)  # type: ignore[return-value]
 
 
 def _graph_url(settings: Settings, path: str) -> str:
@@ -334,12 +351,12 @@ def _graph_id(value: object) -> str | None:
 
 async def _paged_rows(
     client: httpx.AsyncClient, settings: Settings, step: str, path: str, params: dict[str, str], token: str,
-    max_rows: int,
-) -> list[dict]:
-    """跟著 paging.cursors.after 往下讀，到沒有下一頁或讀滿 max_rows 為止。不用回應裡 paging.next
-    的完整網址：那個網址可能帶 token，而且會把請求送去回應指定的地方。"""
+    max_rows: int, after: str | None = None,
+) -> tuple[list[dict], str | None]:
+    """跟著 paging.cursors.after 往下讀，到沒有下一頁或讀滿 max_rows 為止；after 有給就從那一頁接著讀。
+    回 (列, 還沒讀的下一頁)，讀完了第二個是 None。不用回應裡 paging.next 的完整網址：
+    那個網址可能帶 token，而且會把請求送去回應指定的地方。"""
     rows: list[dict] = []
-    after: str | None = None
     while len(rows) < max_rows:
         page = {
             **params,
@@ -357,14 +374,14 @@ async def _paged_rows(
         next_after = cursors.get("after") if isinstance(cursors, dict) else None
         has_next = isinstance(paging, dict) and bool(paging.get("next"))
         if not (has_next and isinstance(next_after, str) and next_after and next_after != after):
-            break
+            return rows[:max_rows], None
         after = next_after
-    return rows[:max_rows]
+    return rows[:max_rows], after
 
 
 async def leadgen_forms(client: httpx.AsyncClient, settings: Settings, page_id: str, token: str) -> list[GraphLeadForm]:
     """粉專的即時表單清單（Graph 預設回的那些；名單逐張表單讀）。"""
-    rows = await _paged_rows(
+    rows, _ = await _paged_rows(
         client, settings, "讀取即時表單", f"{page_id}/leadgen_forms", {"fields": LEADGEN_FORM_FIELDS}, token, 500
     )
     forms: list[GraphLeadForm] = []
@@ -394,15 +411,17 @@ def _field_data(raw: object) -> tuple[tuple[str, str], ...]:
 
 
 async def form_leads(
-    client: httpx.AsyncClient, settings: Settings, form_id: str, token: str, *, since: datetime | None, max_rows: int
-) -> list[GraphLead]:
-    """這張表單在 since 之後收到的名單（since 是 None 就是全部，Meta 只留 90 天）。"""
+    client: httpx.AsyncClient, settings: Settings, form_id: str, token: str, *, since: datetime | None, max_rows: int,
+    after: str | None = None,
+) -> tuple[list[GraphLead], str | None]:
+    """這張表單在 since 之後收到的名單（since 是 None 就是全部，Meta 只留 90 天）。
+    回 (名單, 還沒讀的下一頁)；讀滿 max_rows 還有剩時第二個有值，下一輪帶回來當 after 接著讀。"""
     params = {"fields": LEAD_FIELDS}
     if since is not None:
         params["filtering"] = json.dumps(
             [{"field": "time_created", "operator": "GREATER_THAN", "value": int(since.timestamp())}]
         )
-    rows = await _paged_rows(client, settings, "讀取名單", f"{form_id}/leads", params, token, max_rows)
+    rows, next_page = await _paged_rows(client, settings, "讀取名單", f"{form_id}/leads", params, token, max_rows, after)
     leads: list[GraphLead] = []
     for row in rows:
         lead_id, created_at = _graph_id(row.get("id")), _parse_time(row.get("created_time"))
@@ -420,7 +439,7 @@ async def form_leads(
             platform=platform[:16] if isinstance(platform, str) and platform else None,
             is_organic=is_organic if isinstance(is_organic, bool) else None,
         ))
-    return leads
+    return leads, next_page
 
 
 # 貼文照片與影片的下載白名單：Facebook 的 fbcdn.net，Instagram 的 cdninstagram.com（有些 Instagram
@@ -625,7 +644,7 @@ async def ad_account(client: httpx.AsyncClient, settings: Settings, account_id: 
 
 async def ad_campaigns(client: httpx.AsyncClient, settings: Settings, account_id: str, token: str) -> list[GraphAdCampaign]:
     """這個廣告帳號的行銷活動（Graph 預設回的那些：不含已刪除、已封存）。"""
-    rows = await _paged_rows(
+    rows, _ = await _paged_rows(
         client, settings, "讀取廣告活動", f"act_{account_id}/campaigns", {"fields": AD_CAMPAIGN_FIELDS}, token, _MAX_CAMPAIGNS
     )
     campaigns: list[GraphAdCampaign] = []
@@ -655,7 +674,7 @@ async def campaign_insights(
         "time_range": json.dumps({"since": since.isoformat(), "until": until.isoformat()}),
         "fields": AD_INSIGHT_FIELDS,
     }
-    rows = await _paged_rows(
+    rows, _ = await _paged_rows(
         client, settings, "讀取廣告花費", f"act_{account_id}/insights", params, token, _MAX_INSIGHT_ROWS
     )
     insights: list[GraphAdInsight] = []

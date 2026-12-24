@@ -29,6 +29,7 @@ logger = logging.getLogger("app.facebook.sync")
 NO_INSTAGRAM_ACCOUNT = "粉專沒有連結 Instagram 專業帳號"
 NO_INSTAGRAM_PERMISSION = "權杖沒有 Instagram 權限"
 INSTAGRAM_UNEXPECTED = "Instagram 同步發生未預期的錯誤"
+WRITE_FAILED = "貼文寫進資料庫時發生錯誤"
 
 
 @dataclass
@@ -113,11 +114,19 @@ async def _sync_instagram(
         error = INSTAGRAM_UNEXPECTED
         logger.error("Instagram 同步 %s 發生未預期的錯誤（%s）", campus_key, type(exc).__name__)
     now = datetime.now(timezone.utc)
-    async with session_factory() as db:
-        if error is None:
-            await _write_posts(db, campus_key, posts, now)
-        await _record_instagram(db, campus_key, page_id, now, count=count, error=error)
-        await db.commit()
+    if error is None:
+        try:
+            async with session_factory() as db:
+                await _write_posts(db, campus_key, posts, now)
+                await _record_instagram(db, campus_key, page_id, now, count=count, error=None)
+                await db.commit()
+        except Exception:  # noqa: BLE001 - 寫不進去只記這一校的 Instagram（2026-12-24）
+            logger.exception("Instagram 同步 %s 寫入失敗", campus_key)
+            count, error = None, WRITE_FAILED
+    if error is not None:
+        async with session_factory() as db:
+            await _record_instagram(db, campus_key, page_id, now, count=None, error=error)
+            await db.commit()
     result.instagram_count, result.instagram_error = count, error
     if error:
         logger.warning("Instagram 同步 %s 失敗：%s", campus_key, error)
@@ -191,12 +200,20 @@ async def sync_pages(
                 result.error = str(exc)[:200]
                 posts = []
             now = datetime.now(timezone.utc)
-            async with session_factory() as db:
-                if result.error is None:
-                    await _write_posts(db, campus_key, posts, now)
+            if result.error is None:
+                try:
+                    async with session_factory() as db:
+                        await _write_posts(db, campus_key, posts, now)
+                        await _record(db, campus_key, page_id, now, count=len(posts), error=None)
+                        await db.commit()
                     result.count = len(posts)
-                await _record(db, campus_key, page_id, now, count=result.count, error=result.error)
-                await db.commit()
+                except Exception:  # noqa: BLE001 - 這一校寫不進去不能讓其他校也不同步（2026-12-24）
+                    logger.exception("Facebook 同步 %s 寫入失敗", campus_key)
+                    result.error = WRITE_FAILED
+            if result.error is not None:
+                async with session_factory() as db:
+                    await _record(db, campus_key, page_id, now, count=None, error=result.error)
+                    await db.commit()
             if result.error:
                 logger.warning("Facebook 同步 %s 失敗：%s", campus_key, result.error)
             # 粉專貼文讀不到（例如缺 pages_read_engagement）不代表 Instagram 讀不到；

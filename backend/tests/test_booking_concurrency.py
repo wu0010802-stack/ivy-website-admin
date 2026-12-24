@@ -101,12 +101,13 @@ async def test_one_slot_cannot_accept_two_families(
     最後一個名額，兩個不同 idempotency key 的並發請求只能一個成功。"""
     version, slot_id, slot_date = await _open_slot(admin_client, capacity=1, days_ahead=5)
 
-    def _payload(name: str) -> dict:
+    # 兩個家庭用不同手機：同一支手機搶同一場是「已經預約過」（ALREADY_BOOKED，2026-12-24），不是額滿。
+    def _payload(name: str, phone: str) -> dict:
         return {
             "campus_key": "yihua",
             "config_version": version,
             "parent_name": name,
-            "phone": "0912345678",
+            "phone": phone,
             "email": "parent@example.com",
             "age": "3-4",
             "questions": None,
@@ -116,9 +117,9 @@ async def test_one_slot_cannot_accept_two_families(
 
     path = "/api/website/v1/public/visit-requests"
     a, b = await asyncio.gather(
-        public_client.post(path, json=_payload("陳媽媽"), headers={"Idempotency-Key": "capacity-a"}),
+        public_client.post(path, json=_payload("陳媽媽", "0912345678"), headers={"Idempotency-Key": "capacity-a"}),
         second_public_client.post(
-            path, json=_payload("林媽媽"), headers={"Idempotency-Key": "capacity-b"}
+            path, json=_payload("林媽媽", "0922333444"), headers={"Idempotency-Key": "capacity-b"}
         ),
     )
     assert sorted([a.status_code, b.status_code]) == [201, 409]

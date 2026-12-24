@@ -274,15 +274,21 @@ async function exportCsv() {
 
 // 操作者選項：這個範圍內出現過的人（最近操作的在前）。讀不到就只留「全部」「系統」，不擋清單。
 const actorRequests = useRequestSequence()
+// 名單讀不到時不知道選的人在不在範圍內，篩選要留著，不能悄悄變成所有人的紀錄（2026-12-24）。
+const actorsFailed = ref(false)
 async function loadActors() {
   const request = actorRequests.begin()
-  if (!isSuperAdmin.value && !campusFilter.value) { actorOptions.value = []; return }
+  if (!isSuperAdmin.value && !campusFilter.value) { actorsFailed.value = false; actorOptions.value = []; return }
   try {
     const path = campusFilter.value ? `/admin/audit-log/actors?campus_key=${encodeURIComponent(campusFilter.value)}` : '/admin/audit-log/actors'
     const result = await api.get<AuditActorOut[]>(path)
-    if (actorRequests.isCurrent(request)) actorOptions.value = Array.isArray(result) ? result.filter(row => row && 'actor_user_id' in row) : []
+    if (!actorRequests.isCurrent(request)) return
+    actorsFailed.value = false
+    actorOptions.value = Array.isArray(result) ? result.filter(row => row && 'actor_user_id' in row) : []
   } catch {
-    if (actorRequests.isCurrent(request)) actorOptions.value = []
+    if (!actorRequests.isCurrent(request)) return
+    actorsFailed.value = true
+    actorOptions.value = []
   }
 }
 const accountOptions = computed(() => {
@@ -291,7 +297,7 @@ const accountOptions = computed(() => {
     .map(row => ({ value: row.actor_user_id, label: staffLabel(row), email: row.email ?? '' }))
   // 從網址還原的人，名單還沒讀到前下拉會直接印出帳號代碼。
   const picked = actorFilter.value
-  if (picked && picked !== 'system' && !options.some(option => option.value === picked)) options.push({ value: picked, label: '正在讀取…', email: '' })
+  if (picked && picked !== 'system' && !options.some(option => option.value === picked)) options.push({ value: picked, label: actorsFailed.value ? '已選的操作者（讀不到名單）' : '正在讀取…', email: '' })
   return options
 })
 const hasSystemActor = computed(() => actorFilter.value === 'system' || actorOptions.value.some(row => !row.actor_user_id))
@@ -303,6 +309,7 @@ watch(campusFilter, () => {
   void loadActors()
 })
 watch(actorOptions, options => {
+  if (actorsFailed.value) return
   if (actorFilter.value && actorFilter.value !== 'system' && !options.some(row => row.actor_user_id === actorFilter.value)) actorFilter.value = ''
 })
 watch([campusFilter, hideLogins, period, actorFilter, appliedSearch], () => {

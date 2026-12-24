@@ -4,6 +4,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { notifyWarning } from '../composables/notify'
 import { api, ApiError } from '../api/client'
 import { apiErrorCode, apiErrorMessage } from '../api/errors'
+import { emailError, normalizePhoneInput } from '../api/visitDetails'
 import type { MetaLeadOut, VisitRequestDetailOut, VisitRequestManualCreate, VisitSlotOut } from '../api/types'
 import { MANUAL_VISIT_SOURCES, PARTY_SIZE_OPTIONS, VISIT_SOURCE_LABELS, campusLabel, expectedStartStaffOptions, formatSlotWhen, slotStarted } from '../api/labels'
 import { rocDate } from '../admissions/academic'
@@ -16,6 +17,7 @@ import SlotSelect from './visit/SlotSelect.vue'
 import { focusField } from '../composables/focusField'
 import { usePhoneBookings } from '../composables/usePhoneBookings'
 import { useRequestSequence } from '../composables/useRequestSequence'
+import { useUnsavedChanges } from '../composables/useUnsavedChanges'
 
 // 人工補登：家長打電話、傳 LINE、直接到園或從外部網站來的參觀需求。
 // 一定要選場次（2026-09-30 家長自選場次裁定），送出即「預約正常」。
@@ -197,14 +199,17 @@ async function loadSlots() {
 
 // 和案件明細同一個規則：已經開始的場次不能再排人（後端也會拒絕），名額滿或關閉的也不列。
 const openSlots = computed(() => slots.value.filter((s) => !s.closed && s.booked_count < s.capacity && !slotStarted(s)))
-const phoneDigits = computed(() => form.phone.replace(/[\s\-－]/g, ''))
+// 和「修改家長資料」、後端去掉同一組空白與連字號：從聊天軟體貼來的特殊連字號也收（2026-12-24）。
+const phoneDigits = computed(() => normalizePhoneInput(form.phone))
 const phoneValid = computed(() => /^09\d{8}$/.test(phoneDigits.value))
+// Email 選填，有打才檢查（同「修改家長資料」）；打錯先寫在欄位下面，不等後端擋。
+const emailProblem = computed(() => (form.email.trim() ? emailError(form.email.trim()) : ''))
 // 同一支手機已經有預約：先寫出來；選到同一場時送出前再問一次，不擋。
 const phoneBookings = usePhoneBookings(computed(() => (open.value && phoneValid.value ? phoneDigits.value : '')))
 const bookedWho = (booking: VisitRequestDetailOut) => [multiCampus.value ? `${campusLabel(booking.campus_key)}校` : '', booking.parent_name].filter(Boolean).join('・')
 const bookedSameSlot = computed(() => phoneBookings.value.find((booking) => booking.slot_id === form.slot_id))
 const canSubmit = computed(
-  () => Boolean(form.campus_key && form.parent_name.trim() && phoneValid.value && form.slot_id),
+  () => Boolean(form.campus_key && form.parent_name.trim() && phoneValid.value && form.slot_id && !emailProblem.value),
 )
 
 // 送出鈕停用時說清楚還差什麼。2026-10-02 起補登不用勾選「已向家長說明並取得同意」。
@@ -218,10 +223,14 @@ const missing = computed(() => {
   return [
     empty.length ? `還沒填${empty.join('、')}` : '',
     phoneDigits.value && !phoneValid.value ? '手機號碼格式不對' : '',
+    emailProblem.value ? 'Email 格式不對' : '',
   ].filter(Boolean).join('；')
 })
 
 const dirty = computed(() => open.value && JSON.stringify(form) !== initial.value)
+// 按瀏覽器返回鍵、登入逾時也不能讓填到一半的內容不見（2026-12-24）：離頁先問，401 留在原頁等本人重新登入。
+// 關掉之後（open 為 false）就不算，自己的「放棄填寫」問過不會再問一次。
+useUnsavedChanges(dirty, computed(() => open.value && submitting.value))
 
 // 邊講電話邊填，誤按 Esc、右上角 X 或「取消」不能讓整筆消失；送出中不能關。
 async function beforeClose(done: () => void) {
@@ -397,7 +406,7 @@ async function submit() {
       </div>
 
       <div class="manual__row">
-        <el-form-item label="Email">
+        <el-form-item label="Email" :error="emailProblem">
           <el-input v-model="form.email" type="email" maxlength="254" />
           <span class="field-help">{{ emailHelp }}</span>
         </el-form-item>

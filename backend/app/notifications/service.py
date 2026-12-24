@@ -157,6 +157,12 @@ async def campus_line_target(db: AsyncSession, campus_key: str) -> str | None:
 
 
 async def _campus_name(db: AsyncSession, campus_key: str) -> str:
+    """信件、LINE 與推播用的校名：先讀已發布的「五校介紹」，和官網、家長管理頁同一個來源
+    （2026-12-24；campuses.name 只在初始化時寫入，後台改校名不會動到它），沒發布過才用它。"""
+    profile = await content_service.published_payload(db, "campus_profile", campus_key) or {}
+    published = str(profile.get("name") or "").strip()
+    if published:
+        return published
     name = (await db.execute(select(Campus.name).where(Campus.key == campus_key))).scalar_one_or_none()
     return name or campus_key
 

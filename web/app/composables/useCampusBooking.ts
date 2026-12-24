@@ -1,19 +1,13 @@
 import type { BookingConfig } from '~/utils/booking-action'
+import type { components } from '../../../contracts/generated/website-api'
 import { privacyNotice } from '../utils/privacy-notice'
 
-interface PublicBookingConfigResponse {
-  campus_key: string
-  mode: BookingConfig['mode']
-  version: number
-  line_url: string | null
-  phone: string | null
-  external_url: string | null
-  message: string | null
-  privacy_notice?: { title: string; sections: { heading: string; body: string }[] } | null
-  turnstile_site_key?: string | null
-  parent_email_enabled?: boolean
-  line_notify_enabled?: boolean
-  line_pnp_enabled?: boolean
+// 欄位照契約產生的型別（2026-12-24）：原本自己抄一份，漏了 line_liff_enabled 也沒有錯誤。後來才加的欄位標成可能沒有，
+// 舊版 API（部署中的空檔）不會回。parent_change_deadline_hours 等契約重產後會併進產生的型別。
+type Generated = components['schemas']['PublicBookingConfigOut']
+type LaterFields = 'privacy_notice' | 'turnstile_site_key' | 'parent_email_enabled' | 'line_notify_enabled' | 'line_pnp_enabled' | 'line_liff_enabled'
+type PublicBookingConfigResponse = Omit<Generated, LaterFields | 'parent_change_deadline_hours'> & Partial<Pick<Generated, LaterFields>> & {
+  parent_change_deadline_hours?: number | null
 }
 
 // 選校頁（VisitForm 的選校卡）一次讀五校、選定後 useCampusBooking 再讀所選那校：兩邊共用
@@ -67,7 +61,9 @@ export function fetchCampusBooking(campusKey: string): Promise<BookingConfig> {
       parent_email_enabled: response.parent_email_enabled ?? false,
       // 舊版 API 沒有這個欄位就當沒開。
       line_notify_enabled: response.line_notify_enabled ?? false,
-      line_pnp_enabled: response.line_pnp_enabled ?? false
+      line_pnp_enabled: response.line_pnp_enabled ?? false,
+      line_liff_enabled: response.line_liff_enabled ?? false,
+      parent_change_deadline_hours: response.parent_change_deadline_hours ?? null
     }
     fetchedAt.set(config, Date.now())
     return config

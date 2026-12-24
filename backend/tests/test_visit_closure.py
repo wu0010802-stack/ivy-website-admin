@@ -112,7 +112,8 @@ async def test_closure_closes_the_day_and_queues_one_notice_per_booking(app, adm
         "campus_key": "yihua",
         "receipt_id": booked["receipt_id"],
         "closure_date": booked["slot_date"],
-        "reason": "颱風停班停課",
+        # 還沒寄出，換成後來改的原因（2026-12-24）；不多排一封。
+        "reason": "颱風停班停課（延長）",
     }
     events = (
         await db_session.execute(select(VisitRequestEvent).where(VisitRequestEvent.event_type == "closure_notice"))

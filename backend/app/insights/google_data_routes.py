@@ -97,7 +97,11 @@ async def _location(db: AsyncSession, campus_key: str, today: date) -> GbpLocati
         await db.execute(select(func.max(GbpDailyMetric.day)).where(GbpDailyMetric.campus_key == campus_key))
     ).scalar_one_or_none()
 
+    # 最近一個有字詞的月份（2026-12-24）：上個月 Google 還沒算好、回空清單時，繼續顯示前一個月；
+    # 從來沒有字詞才用抓過的最近一個月（畫面寫那個月沒有）。
     keywords_month = (
+        await db.execute(select(func.max(GbpMonthlyKeyword.month)).where(GbpMonthlyKeyword.campus_key == campus_key))
+    ).scalar_one_or_none() or (
         await db.execute(select(func.max(GbpKeywordMonth.month)).where(GbpKeywordMonth.campus_key == campus_key))
     ).scalar_one_or_none()
     keywords: list[GbpKeywordOut] = []

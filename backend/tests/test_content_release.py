@@ -264,6 +264,22 @@ async def test_campus_profile_blank_name_address_phone_saves_but_cannot_publish(
 
 
 @pytest.mark.asyncio
+async def test_campus_profile_blank_district_cannot_publish(admin_client):
+    """行政區清空也擋發布：官網寫「高雄 · 」「2021 · 」，後面是空的（2026-12-24）。"""
+    draft = await admin_client.post(
+        "/api/website/v1/admin/content-items/campus_profile/revisions?campus_key=yihua",
+        json={"expected_version": 0, "payload": _campus_profile_payload("義華") | {"district": " "}},
+    )
+    assert draft.status_code == 201, draft.text
+    publish = await admin_client.post(
+        "/api/website/v1/admin/content-items/campus_profile/publish?campus_key=yihua",
+        json={"revision_id": draft.json()["latest_revision"]["id"]},
+    )
+    assert publish.status_code == 409, publish.text
+    assert "行政區不能空白" in publish.json()["detail"]["message"]
+
+
+@pytest.mark.asyncio
 async def test_campus_profile_instagram_youtube_published(admin_client, public_client):
     """2026-09-25 新增 IG／YouTube：有值照存照發布；舊版本沒有這兩欄仍可存（上面
     _campus_profile_payload 就沒帶），存下來補成空字串。"""

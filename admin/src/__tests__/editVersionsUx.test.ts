@@ -461,7 +461,7 @@ describe('2026-10-02 內容編輯 CMS 稽核修正', () => {
   }
 
   describe('存檔被擋下時寫出哪一則哪一欄（cms-1）', () => {
-    it('422 的 loc 寫成中文位置、pydantic 英文訊息翻成中文；共用的 apiErrorMessage 不變', () => {
+    it('422 的 loc 寫成中文位置、pydantic 英文訊息翻成中文；共用的 apiErrorMessage 只寫中文原因', () => {
       const err = new ApiError(422, [
         { loc: ['articles', 3, 'title'], msg: 'String should have at least 1 character', type: 'string_too_short' },
         { loc: ['events', 0, 'title'], msg: 'String should have at most 60 characters', type: 'string_too_long' },
@@ -471,7 +471,7 @@ describe('2026-10-02 內容編輯 CMS 稽核修正', () => {
         '近期活動第 1 筆・活動名稱：不能超過 60 字',
       ])
       expect(contentSaveErrorMessage(err, 'home_news', '儲存失敗')).toBe('最新消息第 4 則・標題：不能空白；近期活動第 1 筆・活動名稱：不能超過 60 字')
-      expect(apiErrorMessage(err, '儲存失敗')).toBe('String should have at least 1 character；String should have at most 60 characters')
+      expect(apiErrorMessage(err, '儲存失敗')).toBe('不能空白；不能超過 60 字')
 
       const facebook = new ApiError(422, [{ loc: ['facebook'], msg: 'Value error, 網址必須以 https://、http://、mailto: 或 tel: 開頭', type: 'value_error' }])
       expect(contentSaveErrorMessage(facebook, 'campus_profile', '儲存失敗')).toBe('Facebook 粉絲專頁網址：網址必須以 https://、http://、mailto: 或 tel: 開頭')

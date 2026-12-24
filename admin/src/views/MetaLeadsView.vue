@@ -137,7 +137,9 @@ async function syncNow() {
     const moved = campus.value !== key
     const name = moved ? campusLabel(key) : ''
     const added = result.sync?.last_count ?? 0
-    if (result.sync?.last_error) notifyWarning(`${name}同步失敗：${result.sync.last_error}`)
+    const partial = result.sync?.last_error && result.sync.last_success_at === result.sync.last_attempt_at
+    if (partial) notifyWarning(`${name}已同步，多了 ${added} 筆新名單。${result.sync!.last_error}`)
+    else if (result.sync?.last_error) notifyWarning(`${name}同步失敗：${result.sync.last_error}`)
     else ElMessage.success(added ? `${name}已同步，多了 ${added} 筆新名單` : `${name}已同步，沒有新的名單`)
     if (moved) return
     // 回應是這校的新名單分頁。
@@ -200,6 +202,19 @@ const isBusy = (lead: MetaLeadOut, kind: 'dismiss' | 'restore') =>
   busy.value !== null && busy.value.kind === kind && busy.value.id === lead.id
 const platformLabel = (platform: string | null) => (platform ? PLATFORM_LABELS[platform] ?? platform : null)
 
+// 清單最多列 200 筆（2026-12-24）：頁籤數字比列出來的多時寫出還差幾筆。新名單是先來的在前，沒列出的是比較新的。
+const hiddenCount = computed(() => (data.value ? Math.max(0, data.value.counts[status.value] - data.value.leads.length) : 0))
+const hiddenText = computed(() =>
+  status.value === 'new'
+    ? `還有 ${hiddenCount.value} 筆較新的名單沒有列出，處理掉上面的就會出現。`
+    : `還有 ${hiddenCount.value} 筆較舊的名單沒有列出。`,
+)
+// 有說明、但這一輪也記了成功：收到一部分（某張表單讀不到，或名單多到要分幾輪讀）。整校失敗時成功時間會停在之前。
+const partialSync = computed(() => {
+  const sync = data.value?.sync
+  return Boolean(sync?.last_error && sync.last_success_at && sync.last_success_at === sync.last_attempt_at)
+})
+
 const emptyText = computed(() => {
   if (status.value !== 'new') return `沒有${STATUS_LABELS[status.value]}的名單。`
   const counts = data.value?.counts
@@ -233,7 +248,16 @@ const emptyText = computed(() => {
       />
       <template v-else>
         <el-alert
-          v-if="data.sync?.last_error"
+          v-if="data.sync && partialSync"
+          class="ml-alert"
+          type="warning"
+          :closable="false"
+          show-icon
+          :title="`最近一次同步只收到一部分（${formatDateTime(data.sync.last_attempt_at)}）`"
+          :description="`${data.sync.last_error}。`"
+        />
+        <el-alert
+          v-else-if="data.sync?.last_error"
           class="ml-alert"
           type="warning"
           :closable="false"
@@ -327,6 +351,7 @@ const emptyText = computed(() => {
               </div>
             </li>
           </ul>
+          <p v-if="hiddenCount" class="hint ml-more" data-test="leads-hidden">{{ hiddenText }}</p>
         </template>
       </template>
     </template>
@@ -370,7 +395,8 @@ const emptyText = computed(() => {
 }
 
 .ml-note,
-.ml-none {
+.ml-none,
+.ml-more {
   margin-top: 12px;
 }
 

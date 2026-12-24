@@ -14,6 +14,7 @@ import { ARRIVAL_FORM_CANCEL_TEXT } from '../composables/useArrivalAdmissionsFor
 import { useAttendanceMarking } from '../composables/useAttendanceMarking'
 import type { AttendanceKind } from '../composables/visitAttendance'
 import { taipeiToday } from '../admissions/academic'
+import { taipeiDay } from '../utils/visitSchedule'
 import PageHeader from '../components/PageHeader.vue'
 import CampusSelect from '../components/CampusSelect.vue'
 import WeeklySessionsCard from '../components/sessions/WeeklySessionsCard.vue'
@@ -308,6 +309,8 @@ const slotsByDay = computed(() => {
 
 // 每一格要畫的東西一次算好。now 每 30 秒更新：場次一開始，色塊就換成「尚未確認到場」、不再算可約。
 const now = useClock()
+// 一直開在前景過了午夜也要換（2026-12-24）：和切回分頁走同一段，停在舊的今天才跟著換，選了別天的不動。
+watch(() => taipeiDay(now.value), refreshIfStale)
 const cells = computed(() => new Map(gridDays.value.map((day) => {
   const daySlots = slotsByDay.value.get(day) ?? []
   const chips = dayChips(daySlots, now.value)

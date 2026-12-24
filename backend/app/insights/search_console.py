@@ -1,7 +1,7 @@
 """Google Search Console 搜尋成效（docs/specs/2026-11-12-external-integrations-design.md §3）。
 
 驗證：服務帳戶 access token（scope 唯讀）由 google_token.ServiceAccountToken 處理。查詢：searchAnalytics.query 四次（總計、搜尋字詞、頁面、裝置），
-每次只問一個維度、最多 25 列（搜尋字詞 500 列，2026-11-20 分群用）；結果依「資源＋期間＋維度」快取 6 小時，同一份同時只向 Google 要一次。
+每次只問一個維度、最多 25 列（搜尋字詞 500 列，2026-11-20 分群用；頁面 500 列，合併後取 25 頁）；結果依「資源＋期間＋維度」快取 6 小時，同一份同時只向 Google 要一次。
 
 access token、assertion、私鑰都只在記憶體與 Authorization 標頭／POST 本文，不進網址、log、例外、回應。"""
 
@@ -36,6 +36,9 @@ QUERY_URL = "https://searchconsole.googleapis.com/webmasters/v3/sites/{site}/sea
 ROW_LIMIT = 25
 # 搜尋字詞多抓一些（2026-11-20 §5）：分群與「曝光多、點擊少」要看前 25 個以外的；表格照樣只列前 25 個。
 QUERY_ROW_LIMIT = 500
+# 頁面也多抓一些（2026-12-24）：網域資源會把 www、http、#錨點各列一筆，合併成同一頁之後再取前 25 頁。
+PAGE_ROW_LIMIT = 500
+_ROW_LIMITS = {"query": QUERY_ROW_LIMIT, "page": PAGE_ROW_LIMIT}
 MISSED_MIN_IMPRESSIONS = 20
 MISSED_MAX_CTR = 0.02
 MISSED_LIMIT = 10
@@ -112,7 +115,7 @@ class SearchConsole:
 
         async def fetch() -> list[dict]:
             token = await self._auth.get(client, account)
-            limit = QUERY_ROW_LIMIT if dimension == "query" else ROW_LIMIT
+            limit = _ROW_LIMITS.get(dimension or "", ROW_LIMIT)
             body = {"startDate": start.isoformat(), "endDate": end.isoformat(), "rowLimit": limit, "type": "web"}
             if dimension:
                 body["dimensions"] = [dimension]
@@ -161,10 +164,7 @@ class SearchConsole:
             (row for row in all_queries if row.impressions >= MISSED_MIN_IMPRESSIONS and row.ctr < MISSED_MAX_CTR),
             key=lambda row: (-row.impressions, row.position, row.query),
         )[:MISSED_LIMIT]
-        pages = [
-            SearchPageRowOut(page=path, **_row_metrics(row))
-            for row in page_rows.value if (url := _first_key(row)) and (path := _path_only(url))
-        ]
+        pages = _merge_pages(page_rows.value)[:ROW_LIMIT]
         devices = [
             SearchDeviceRowOut(device=_DEVICES[name], **_row_metrics(row))
             for row in device_rows.value if (name := _first_key(row)) in _DEVICES
@@ -175,6 +175,32 @@ class SearchConsole:
             totals=totals, queries=queries, pages=pages, devices=devices,
             queries_seen=len(all_queries), query_groups=_group_totals(all_queries), missed_queries=missed,
         )
+
+
+def _merge_pages(rows: list[dict]) -> list[SearchPageRowOut]:
+    """同一個路徑合成一列（主機、http／https、查詢字串、#錨點不分）：點擊與曝光相加、點閱率重算、排名用曝光加權
+    （同 _group_totals）。依點擊多到少，同 Google 回傳的順序。"""
+    merged: dict[str, list[float]] = {}
+    for row in rows:
+        url = _first_key(row)
+        path = _path_only(url) if url else None
+        if path is None:
+            continue
+        clicks, impressions = _number(row.get("clicks")), _number(row.get("impressions"))
+        entry = merged.setdefault(path, [0.0, 0.0, 0.0, 0.0])
+        entry[0] += clicks
+        entry[1] += impressions
+        entry[2] += _number(row.get("position")) * impressions
+        entry[3] = _number(row.get("position"))
+    result = [
+        SearchPageRowOut(
+            page=path, clicks=int(clicks), impressions=int(impressions),
+            ctr=round(clicks / impressions, 4) if impressions else 0.0,
+            position=round(weighted / impressions if impressions else position, 1),
+        )
+        for path, (clicks, impressions, weighted, position) in merged.items()
+    ]
+    return sorted(result, key=lambda row: (-row.clicks, -row.impressions, row.page))
 
 
 def _group_totals(rows: list[SearchQueryRowOut]) -> list[SearchQueryGroupOut]:

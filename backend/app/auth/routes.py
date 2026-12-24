@@ -345,7 +345,14 @@ async def create_user(
         created_at=datetime.now(timezone.utc),
     )
     db.add(user)
-    await db.flush()
+    try:
+        # lower(email) 唯一索引擋下的併發重複建立：兩個請求都通過了上面的
+        # SELECT 檢查，DB 才是最後一道防線。索引在 flush 送出 INSERT 時就檢查，
+        # 包 commit 接不到（2026-12-24）。
+        await db.flush()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email 已被使用") from exc
     if payload.role != Role.SUPER_ADMIN:
         await service.set_campus_scopes(db, user, payload.campus_keys)
     await audit_service.log_action(
@@ -356,13 +363,7 @@ async def create_user(
         target_id=str(user.id),
         metadata={"role": payload.role.value, "campus_keys": sorted(payload.campus_keys), "capabilities": capabilities},
     )
-    try:
-        await db.commit()
-    except IntegrityError as exc:
-        # lower(email) 唯一索引擋下的併發重複建立：兩個請求都通過了上面的
-        # SELECT 檢查，DB 才是最後一道防線。
-        await db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email 已被使用") from exc
+    await db.commit()
 
     result = await db.execute(
         select(User).options(selectinload(User.campus_scopes)).where(User.id == user.id)

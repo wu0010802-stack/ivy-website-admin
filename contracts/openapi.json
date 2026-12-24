@@ -20835,6 +20835,16 @@
             "title": "Id",
             "type": "string"
           },
+          "link_emailed": {
+            "default": false,
+            "title": "Link Emailed",
+            "type": "boolean"
+          },
+          "link_reissued": {
+            "default": false,
+            "title": "Link Reissued",
+            "type": "boolean"
+          },
           "parent_name": {
             "title": "Parent Name",
             "type": "string"
@@ -22919,6 +22929,11 @@
           },
           "mode": {
             "$ref": "#/components/schemas/BookingMode"
+          },
+          "parent_change_deadline_hours": {
+            "default": 24,
+            "title": "Parent Change Deadline Hours",
+            "type": "integer"
           },
           "parent_email_enabled": {
             "default": false,
@@ -50708,7 +50723,7 @@
     },
     "/api/website/v1/admin/visit-requests/{visit_request_id}/resend-confirmation": {
       "post": {
-        "description": "重寄預約成功信給家長。連結沿用目前有效的那條（寄件時重算），沒有就補發。\n沒設定寄信（SMTP 或 Resend）時回 409 PARENT_EMAIL_DISABLED：不排信、不記稽核，園方改把連結直接交給家長。",
+        "description": "重寄預約成功信給家長。連結沿用目前有效的那條（寄件時重算），沒有就補發。\n場次已經開始回 409 RESEND_NOT_AVAILABLE；沒設定寄信（SMTP 或 Resend）時回 409 PARENT_EMAIL_DISABLED：不排信、不記稽核，園方改把連結直接交給家長。",
         "operationId": "resend_parent_confirmation_api_website_v1_admin_visit_requests__visit_request_id__resend_confirmation_post",
         "parameters": [
           {
@@ -53607,6 +53622,7 @@
         ]
       },
       "patch": {
+        "description": "改掉收過修改連結的 Email（或電話）會作廢舊連結、換發新的（workflow_service）。回應的 link_reissued 讓家長頁\n講清楚；這台裝置原本就記著這一筆的話，記住的連結也換成新的（2026-12-24），「您已預約…」才不會消失。",
         "operationId": "parent_update_details_api_website_v1_public_visit_manage_me_patch",
         "parameters": [
           {
@@ -53639,6 +53655,22 @@
                 }
               ],
               "title": "Ivy Parent Session"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_visit_remember",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Visit Remember"
             }
           }
         ],

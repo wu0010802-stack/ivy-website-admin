@@ -71,12 +71,13 @@ function parseBody(text: string): { payload: unknown; json: boolean } {
   }
 }
 
-// 部署或重啟時官網代理連不到後端，自己回的 502／504 也是 JSON（statusCode、message: 'fetch failed'）。那是給程式看的
-// 英文，不是後端寫給人看的：當成不是 JSON、不留內容，每一頁就會用自己的中文說法。
+// 部署或重啟時官網代理（statusCode、message: 'fetch failed'）或平台的邊緣代理（status、code、message:
+// 'Application failed to respond'）自己回的 502／504 也是 JSON。那是給程式看的英文，不是後端寫給人看的。後端的錯誤
+// 一律帶 detail，所以沒有 detail 就當成不是後端寫的、不留內容，每一頁會用自己的中文說法；不逐一認代理的形狀（2026-12-24）。
 function errorBody(payload: unknown, json: boolean): { detail: unknown; json: boolean } {
   if (!payload || typeof payload !== 'object') return { detail: payload, json }
   if ('detail' in payload) return { detail: payload.detail, json }
-  return 'statusCode' in payload ? { detail: {}, json: false } : { detail: payload, json }
+  return { detail: {}, json: false }
 }
 
 async function request<T>(

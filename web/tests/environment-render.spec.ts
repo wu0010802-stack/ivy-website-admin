@@ -42,7 +42,7 @@ async function renderMain(): Promise<string> {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-10-12T04:00:00Z'))
   try {
-    const app = createSSRApp({ render: () => h(EnvironmentContent as Component, { campuses: site.campuses, page: site.environmentPage }) })
+    const app = createSSRApp({ render: () => h(EnvironmentContent as Component, { campuses: site.campuses, page: site.environmentPage, dayMoments: site.dayExperience.moments.length }) })
     app.component('NuxtLink', NuxtLink)
     app.component('ResponsivePicture', ResponsivePicture)
     return await renderToString(app)

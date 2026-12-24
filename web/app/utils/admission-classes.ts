@@ -109,8 +109,11 @@ export function classPlan(birth: YMD, currentYear: number, today: YMD = taipeiYm
   if (status === 'enrolled') {
     // 2026-11-10：每一行都附西元（原本只有小一那行有），家長不用自己換算民國學年度。
     next = rows.slice(index + 1).map((row) => `${row.year} 學年度（${row.year + 1911} 年 8 月）${row === rows.at(-1) ? '上小一' : `升${row.name}`}`)
-  } else if (status === 'young') next = [`照生日分班，${cohort + 3} 學年度讀幼幼班，之後每年升一班`, `${cohort + 3} 學年度以前先來上學，編在哪一班，參觀時和校區確認`]
-  else next = now ? [`${currentYear} 學年度讀小一`] : []
+  } else if (status === 'young') {
+    next = [`照生日分班，${cohort + 3} 學年度讀幼幼班，之後每年升一班`]
+    // 8/1–9/1 出生的孩子，那個學年度開始（8 月 1 日）以後才滿 2 歲，不會有「以前先來上學」（2026-12-24）。
+    if (ymdKey(two) < ymdKey({ year: cohort + 3 + 1911, month: 8, day: 1 })) next.push(`${cohort + 3} 學年度以前先來上學，編在哪一班，參觀時和校區確認`)
+  } else next = now ? [`${currentYear} 學年度讀小一`] : []
   const position = status === 'enrolled' ? index : status === 'young' ? 0 : rows.length - 1
   return { summary, rows, cohort, status, position, next, turnsTwo }
 }

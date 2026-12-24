@@ -276,7 +276,13 @@ async def create_visit_request(
         await db.rollback()
         if not isinstance(exc, service.IdempotencyConflict) and (late := await _late_replay()) is not None:
             return late
-        raise _submit_error(exc) from exc
+        # 額滿不在這裡擋（2026-12-24）：占滿的可能就是這位家長上一次其實已經成立的那筆，要說「已經預約過」
+        # 而不是「請選擇其他時段」（照做就約成兩筆）。但不能在驗證前就讓人試出某支手機約了哪一場，所以照常
+        # 走完機器人驗證與上限，到鎖內再分辨；額滿的送單因此會多用一次驗證與額度。
+        # 用 type 比對：已關閉、不存在都繼承 SlotFull，那兩種照舊直接回。
+        if type(exc) is not workflow_service.SlotFull:
+            raise _submit_error(exc) from exc
+        holds_slot = True
     # 結束讀取交易、歸還連線；之後的 Turnstile（最長 5 秒）與限流都不佔用
     # 請求的連線。expunge 讓上鎖建立時重新讀到最新的設定、時段與同意說明，
     # 而不是沿用 identity map 裡這次預檢讀到的舊值。
@@ -319,8 +325,8 @@ async def create_visit_request(
             headers={"Retry-After": str(SUBMIT_LIMIT_BY_PHONE.window_seconds)},
         )
     # 占位與每校上限用「檢查＋累加」一次完成（同時灌進來也不會一起越過上限）。
-    # 預檢擋掉的送單不會走到這裡；預檢之後才在鎖內失敗的（剛好被搶走最後
-    # 一個名額）仍算一次，可以接受。
+    # 預檢擋掉的送單不會走到這裡；場次已滿、或預檢之後才在鎖內失敗的（剛好被搶走
+    # 最後一個名額）仍算一次，可以接受。
     # 每來源的上限只在代理有帶訪客 IP 時套用：沒有這個 header 時 client_key
     # 退回代理的位址，全站會共用同一個桶，一天只能約 N 組家長。正式環境 API
     # 只經代理對外（deploy/README.md），header 一定在。

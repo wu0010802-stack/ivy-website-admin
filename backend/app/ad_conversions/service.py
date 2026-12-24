@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -58,9 +59,11 @@ DEADLINES: dict[str, timedelta] = {
     # LINE 文件沒寫事件時間的上限（轉換以 LINE 收到的時間計），比照 Meta 留 7 天。
     "line": timedelta(days=7) - timedelta(hours=1),
 }
-MAX_ATTEMPTS = 5
 # 第 n 次失敗後隔多久再試（n 從 1 起算）。
 RETRY_DELAYS = (timedelta(minutes=1), timedelta(minutes=5), timedelta(minutes=30), timedelta(hours=2), timedelta(hours=6))
+# 第一次送出不算重試：總共送 1＋5 次（規格 §2「失敗重試 5 次」）。原本寫 5，6 小時那次永遠輪不到（2026-12-24）。
+MAX_ATTEMPTS = len(RETRY_DELAYS) + 1
+INTERNAL_ERROR = "程式或資料庫錯誤"
 BATCH_LIMIT = 50
 REQUEST_TIMEOUT_SECONDS = 10.0
 OPENAI_INTEGRATION_SOURCE = "ivy-website"
@@ -208,7 +211,8 @@ def build_request(
 
 def _error_summary(response: httpx.Response) -> str:
     # 平台的錯誤本文偶爾會把請求內容（含點擊識別碼）帶回來；只留狀態碼與前 200 字。
-    text = response.text.replace("\n", " ")[:200]
+    # 控制字元換成空白：PostgreSQL 不收 NUL，存不進去這筆就永遠是待送、擋住後面的（2026-12-24）。
+    text = re.sub(r"[\x00-\x1f\x7f]", " ", response.text)[:200]
     return f"HTTP {response.status_code}: {text}"
 
 
@@ -244,28 +248,52 @@ async def process_due(
     configured = set(settings.ad_conversion_platforms)
     async with httpx.AsyncClient(transport=transport, timeout=REQUEST_TIMEOUT_SECONDS) as client:
         for job_id in due_ids:
-            job = (
-                await db.execute(
-                    select(AdConversionJob)
-                    .where(AdConversionJob.id == job_id, AdConversionJob.status == "pending")
-                    .with_for_update(skip_locked=True)
-                )
-            ).scalar_one_or_none()
-            if job is None:
+            try:
+                job = await _lock_pending(db, job_id)
+                if job is None:
+                    await db.rollback()
+                    continue
+                outcome = await _process_one(db, client, job, settings, configured, current)
+                await db.commit()
+            except Exception:  # noqa: BLE001 - 一筆出錯不能擋住排在它後面的（2026-12-24）
+                logger.exception("回傳廣告平台：工作 %s 處理失敗", job_id)
                 await db.rollback()
-                continue
-            outcome = await _process_one(db, client, job, settings, configured, current)
+                job = await _lock_pending(db, job_id)
+                if job is None:
+                    await db.rollback()
+                    continue
+                job.attempts += 1
+                outcome = _retry_or_fail(job, current, INTERNAL_ERROR)
+                await db.commit()
             counts[outcome] += 1
-            await db.commit()
     if counts["failed"]:
         logger.warning("回傳廣告平台：%s 筆失敗（原因記在 ad_conversion_jobs.last_error）", counts["failed"])
     return counts
+
+
+async def _lock_pending(db: AsyncSession, job_id: uuid.UUID) -> AdConversionJob | None:
+    return (
+        await db.execute(
+            select(AdConversionJob)
+            .where(AdConversionJob.id == job_id, AdConversionJob.status == "pending")
+            .with_for_update(skip_locked=True)
+        )
+    ).scalar_one_or_none()
 
 
 def _finish(job: AdConversionJob, status: str, now: datetime, error: str | None = None) -> None:
     job.status = status
     job.finished_at = now
     job.last_error = error[:300] if error else None
+
+
+def _retry_or_fail(job: AdConversionJob, now: datetime, error: str) -> str:
+    if job.attempts >= MAX_ATTEMPTS:
+        _finish(job, "failed", now, error)
+        return "failed"
+    job.next_attempt_at = now + RETRY_DELAYS[min(job.attempts, len(RETRY_DELAYS)) - 1]
+    job.last_error = error[:300]
+    return "retried"
 
 
 async def _process_one(
@@ -294,12 +322,7 @@ async def _process_one(
     try:
         await _send(client, url, headers, body)
     except _Retry as exc:
-        if job.attempts >= MAX_ATTEMPTS:
-            _finish(job, "failed", now, str(exc))
-            return "failed"
-        job.next_attempt_at = now + RETRY_DELAYS[min(job.attempts, len(RETRY_DELAYS)) - 1]
-        job.last_error = str(exc)[:300]
-        return "retried"
+        return _retry_or_fail(job, now, str(exc))
     except _Reject as exc:
         _finish(job, "failed", now, str(exc))
         return "failed"

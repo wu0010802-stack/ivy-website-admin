@@ -9,6 +9,7 @@
 //      再被 scroll anchoring 推到頁尾。等高度連續 3 幀不變（最多 1 秒）才還原。
 //  (c) 環境頁：等捲動模組與字型就緒才跳 hash 或還原位置；整頁離開的位置存於 history，
 //      WebKit 遺失 history.state 時退回同分頁 sessionStorage 的相同 URL（只用於 reload / back_forward）。
+//  (d) 同一頁的 #hash 之間按上一頁／下一頁：還原離開時的位置，不重新跳到錨點（2026-12-24）。
 // 升級 Nuxt 時要拿原檔比對，把預設行為的修正帶進來。
 import type { RouterConfig } from 'nuxt/schema'
 import { START_LOCATION, type RouteLocationNormalized, type RouterOptions, type RouterScrollBehavior } from 'vue-router'
@@ -41,7 +42,16 @@ export default <RouterConfig>{
       return _calculatePosition(to, from, savedPosition, hashScrollBehaviour)
     }
     if (to.path.replace(/\/$/, '') === from.path.replace(/\/$/, '')) {
+      // 重新整理的首頁也走到這裡（START_LOCATION 的路徑剛好是 /），有沒有 hash 都照差異 (a) 交給瀏覽器還原（2026-12-24）。
+      // 站內換過頁的歷程 scrollRestoration 是 manual，瀏覽器不還原，改用離開前存在 history.state 的位置（useChapterAnchors，等版面量完）。
+      if (from === START_LOCATION && _isRestoredLoad()) {
+        if (savedPosition) await _waitForStableHeight()
+        return savedPosition ?? false
+      }
       if (from.hash && !to.hash) return savedPosition ?? { left: 0, top: 0 }
+      if (to.hash && savedPosition) return savedPosition
+      // 首頁章節連結：位置要避開簾幕，由 useChapterAnchors 自己捲。
+      if (to.hash && window.history.state?.chapterScroll) return false
       if (to.hash) return { el: to.hash, top: _getHashElementScrollMarginTop(to.hash), behavior: hashScrollBehaviour }
       return false
     }

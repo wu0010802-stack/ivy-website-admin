@@ -296,6 +296,16 @@ describe('2026-10-02 接待工作流 UX', () => {
       return wrapper
     }
 
+    it('場次已開始：不給重寄確認信、不寫並寄出，請櫃台直接把連結交給家長（2026-12-24）', async () => {
+      const wrapper = mountPanel(true)
+      expect(wrapper.findAll('button').map(b => b.text())).toContain('重寄確認信')
+      await wrapper.setProps({ visitStarted: true })
+      const labels = wrapper.findAll('button').map(b => b.text())
+      expect(labels).not.toContain('重寄確認信')
+      expect(labels).toContain('重新產生連結')
+      expect(wrapper.text()).toContain('參觀時間已過，不會再寄信')
+    })
+
     it('不顯示重寄確認信、按鈕不寫並寄出，說明請用簡訊或 LINE 交給家長', () => {
       const wrapper = mountPanel(false)
       const labels = wrapper.findAll('button').map(b => b.text())

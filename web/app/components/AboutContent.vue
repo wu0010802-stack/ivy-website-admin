@@ -24,6 +24,7 @@
 // 2026-10-31 起由今年算（utils/about-content.ts 的 aboutHeroLede、storyYearTitle），沿革最後接 30 週年頁（後台開關打開時）。
 // 崇德同年的 ESL 美語部不寫；義華創校年份 1997（業主 2026-10-03 裁定）。第三章內建照片裡的長輩是創辦人（姓名未提供，不寫名字）。
 // 分校停用或下架時，那一年仍留在沿革裡，只是不放線稿、校名與聯絡方式。
+import { nextTick } from 'vue'
 import type { AboutPageContent, Campus, CampusTestimonial } from '~/types/site-content'
 import { aboutHeroAttrs, lineArtBlends, lineArtInkImage, mediaImageAttrs } from '~/utils/media-image'
 import { pagePhotoAlt, pagePhotoAttrs, pageTitleLines, rocYear, withPhotoStyle } from '~/utils/page-content'
@@ -32,6 +33,7 @@ import { youtubeEmbed } from '~/utils/filmCarousel'
 import { pickVoices } from '~/utils/testimonials'
 import { foundingYear } from '~/utils/seo'
 import { taipeiIsoDate } from '~/utils/taipei-date'
+import { countWord } from '~/utils/campus-count'
 import {
   DOMAINS, HERO_ALT, HOPE_ALT, HOPE_CAPTION, LITERACIES, STORY_TITLE_ORIGINAL,
   aboutHeroLede, quotePhrases, storyYearTitle, yearsRunning
@@ -66,9 +68,8 @@ const milestones = computed(() => props.page.milestones.map((item, i) => {
     skyWash: campus && !blend ? responsiveImage(`campus-line-art-${item.key}-wash`, SKY_SIZES) : null
   }
 }))
-const CAMPUS_COUNT = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十']
 const campusTotal = computed(() => milestones.value.filter((item) => item.campus).length)
-const todayTitle = computed(() => `${CAMPUS_COUNT[campusTotal.value] ?? campusTotal.value}所校園`)
+const todayTitle = computed(() => `${countWord(campusTotal.value)}所校園`)
 
 // 年份里程表：哪一站走過基準線就滾到那一年。
 // 1001 以上是左邊跟著捲動的特大年份（.abh-meter，停在視窗中間），基準線在視窗六成高的地方
@@ -116,6 +117,14 @@ const playingId = ref<string | null>(null)
 watch(voices, (list) => {
   if (playingId.value && !list.some((item) => item.youtubeId === playingId.value)) playingId.value = null
 })
+
+// 按下去的封面會被播放器換掉：焦點交給播放器，不然掉回網頁最外層，下一次 Tab 從頁首重來（2026-12-24）。
+async function playVoice(id: string, event: MouseEvent) {
+  const holder = (event.currentTarget as HTMLElement).parentElement
+  playingId.value = id
+  await nextTick()
+  holder?.querySelector('iframe')?.focus({ preventScroll: true })
+}
 
 // 首屏的章節索引（章名在後台）。小字由現有資料算（年份範圍、領域數、影片數）。
 const CHAPTER_IDS = ['story', 'whole-child', 'hope', 'voices']
@@ -368,7 +377,7 @@ onBeforeUnmount(() => {
                   v-if="playingId === item.youtubeId" :src="youtubeEmbed(item.youtubeId)" :title="`${item.speaker}的分享影片`"
                   allow="autoplay; encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin"
                 />
-                <a v-else class="abh-play" :href="`https://www.youtube.com/watch?v=${item.youtubeId}`" target="_blank" rel="noopener noreferrer" :aria-label="`播放${item.speaker}的分享影片（YouTube）`" @click.prevent="playingId = item.youtubeId">
+                <a v-else class="abh-play" :href="`https://www.youtube.com/watch?v=${item.youtubeId}`" target="_blank" rel="noopener noreferrer" :aria-label="`播放${item.speaker}的分享影片（YouTube）`" @click.prevent="playVoice(item.youtubeId, $event)">
                   <ResponsivePicture v-bind="posterAttrs(item)" :alt="item.posterAlt ?? ''" loading="lazy" decoding="async" />
                   <span class="abh-play-mark" aria-hidden="true"><svg class="icon" focusable="false"><use href="#i-play" /></svg></span>
                 </a>

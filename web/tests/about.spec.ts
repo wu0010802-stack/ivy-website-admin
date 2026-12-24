@@ -394,7 +394,7 @@ describe('家長怎麼說', () => {
   })
   it('一位家長一張影片卡：按播放才在那一張插 youtube-nocookie，一次只播一支；沒有 JS 時是連到 YouTube 的連結', () => {
     expect(template).toMatch(/<iframe\s+v-if="playingId === item\.youtubeId" :src="youtubeEmbed\(item\.youtubeId\)"/)
-    expect(template).toContain('@click.prevent="playingId = item.youtubeId"')
+    expect(template).toContain('@click.prevent="playVoice(item.youtubeId, $event)"')
     expect(template).toContain(':href="`https://www.youtube.com/watch?v=${item.youtubeId}`"')
     // 卡片跟著影片走（不是跟著位置）：預覽時前面刪掉一支，正在播的那張不會被拆掉重建
     expect(template).toContain(':key="`${item.campus.key}-${item.youtubeId}`"')
@@ -402,7 +402,11 @@ describe('家長怎麼說', () => {
   it('那句話一句一塊（換行落在標點後面），開頭的引號只在第一行往左掛出去', () => {
     expect(template).toContain('<q><span v-for="(phrase, j) in quotePhrases(item.quote)" :key="j" class="abh-ph">{{ phrase }}</span></q>')
     expect(cssCode).toContain('.abh-ph{display:inline-block;max-width:100%;text-indent:0}')
-    expect(cssCode).toMatch(/\.abh-voice q\{display:block;quotes:"「" "」";text-indent:-\.5em;/)
+    expect(cssCode).toContain('.abh-voice q .abh-ph:first-child{text-indent:-.5em}')
+    // 2026-12-24：引號在第一句、最後一句的方塊裡面，平板上才不會自己掉一行
+    expect(cssCode).toContain('.abh-voice q{display:block;quotes:none;')
+    expect(cssCode).toContain('.abh-voice q .abh-ph:first-child::before{content:"「"}')
+    expect(cssCode).toContain('.abh-voice q .abh-ph:last-child::after{content:"」"}')
     // 一般段落不這樣排（每一句都比一行長，會留下一兩個字的短行）
     expect(template.match(/class="abh-ph"/g)).toHaveLength(1)
   })

@@ -14,13 +14,15 @@ import {
 } from '~/utils/draft-preview'
 import { createLiveReceiver, type HighlightHit, type LiveDraft, type LiveOverride, type LiveReceiver } from '~/utils/preview-live'
 import { activatePreviewBlock, highlightPreview } from '~/utils/preview-highlight'
-import { admissionEnabled, anniversaryEnabled } from '~/utils/seo'
+import { admissionEnabled, anniversaryEnabled, TITLE_BRAND } from '~/utils/seo'
 
 // 私有草稿預覽殼：整頁 client-only，SSR 完全不輸出任何內容或管理端
 // 資料，避免管理 session cookie／草稿內容混進公開快取或搜尋引擎快照。
 definePageMeta({ ssr: false })
 
+// 標題固定、不帶草稿內容（2026-12-24，原本沒有 <title>，分頁只顯示網址）。
 useHead({
+  title: `草稿預覽｜${TITLE_BRAND}`,
   meta: [{ name: 'robots', content: 'noindex, nofollow' }]
 })
 
@@ -181,16 +183,17 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="preview-shell">
-    <div v-if="status === 'checking'" class="preview-notice">
+    <!-- 三種提示都是 <main id="main">：「跳至主要內容」才有目標（2026-12-24）。 -->
+    <main v-if="status === 'checking'" id="main" class="preview-notice" tabindex="-1">
       <p>正在確認管理身分…</p>
-    </div>
-    <div v-else-if="status === 'denied'" class="preview-notice">
+    </main>
+    <main v-else-if="status === 'denied'" id="main" class="preview-notice" tabindex="-1">
       <p>這個頁面只給已登入的後台管理者看草稿內容。</p>
       <p>請先登入後台管理系統，再重新整理這一頁。</p>
-    </div>
-    <div v-else-if="status === 'failed'" class="preview-notice">
+    </main>
+    <main v-else-if="status === 'failed'" id="main" class="preview-notice" tabindex="-1">
       <p>草稿內容沒有讀到，請重新整理這一頁。</p>
-    </div>
+    </main>
     <template v-else-if="draft">
       <div v-if="!embedded" class="preview-banner" role="note">
         <p>草稿預覽 · 尚未發布的內容，僅管理者可見</p>
@@ -209,7 +212,7 @@ onBeforeUnmount(() => {
           <span v-for="item in hiddenNews" :key="`${item.type}-${item.title}-${item.reason}`" class="preview-hidden__item">{{ item.type === 'event' ? '活動' : '消息' }}「{{ item.title }}」（{{ item.reason }}）</span>
         </p>
       </div>
-      <div v-if="mobileFrame" class="preview-device">
+      <div v-if="mobileFrame" class="preview-device" id="main" tabindex="-1">
         <iframe
           :key="frameSrc"
           :src="frameSrc"
@@ -223,7 +226,7 @@ onBeforeUnmount(() => {
         <AdmissionContent v-if="page === 'admission'" :admission="draft.admission" :campuses="draft.campuses" />
         <CurriculumContent v-else-if="page === 'curriculum'" :page="draft.curriculumPage" />
         <AboutContent v-else-if="page === 'about'" :campuses="draft.campuses" :page="draft.aboutPage" :anniversary="anniversaryEnabled(draft.siteMeta)" :admission="admissionEnabled(draft.siteMeta)" />
-        <EnvironmentContent v-else-if="page === 'environment'" :campuses="draft.campuses" :page="draft.environmentPage" :admission="admissionEnabled(draft.siteMeta)" />
+        <EnvironmentContent v-else-if="page === 'environment'" :campuses="draft.campuses" :page="draft.environmentPage" :day-moments="draft.dayExperience.moments.length" :admission="admissionEnabled(draft.siteMeta)" />
         <NewsIndexContent v-else-if="page === 'news'" :news="draft.news" :campuses="draft.campuses" :today="date" />
         <PrivacyPolicyContent v-else-if="page === 'privacy' && draft.privacyPolicy" :policy="draft.privacyPolicy" />
         <main v-else-if="page === 'privacy'" id="main" tabindex="-1">

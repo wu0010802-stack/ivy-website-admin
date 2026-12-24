@@ -124,7 +124,8 @@ const canEditContent = computed(() => can('content.manage'))
 
 // 彙總和側欄數字共用 store 的同一個請求（外殼換頁時可能已經在讀），
 // 進一次總覽只打一次 /admin/dashboard。quiet：已經有資料時在背景重讀。
-async function load(options: { quiet?: boolean } = {}) {
+// fresh：剛標記到場之後，不沿用標記前就送出的請求。
+async function load(options: { quiet?: boolean; fresh?: boolean } = {}) {
   const quiet = Boolean(options.quiet) && summary.value !== null
   if (quiet) {
     refreshing.value = true
@@ -133,7 +134,7 @@ async function load(options: { quiet?: boolean } = {}) {
     error.value = null
   }
   try {
-    summary.value = await openRequests.loadSummary<DashboardSummary>()
+    summary.value = await openRequests.loadSummary<DashboardSummary>({ fresh: options.fresh })
     loadedAt.value = Date.now()
     clockNow.value = Date.now()
     error.value = null
@@ -287,7 +288,7 @@ const nowLineBefore = computed(() => {
 // 先確認一次，寫出家長與場次。標完就離開名單（後端只列還沒標記的），重讀彙總。
 const canHandleVisits = computed(() => can('booking.handle'))
 const RecordDialog = lazyComponent(() => import('../components/admissions/RecordDialog.vue'))
-const { busyId: attendanceBusy, formMounted: arrivalFormMounted, mark, arrival } = useAttendanceMarking({ listName: '名單', onSettled: () => load({ quiet: true }) })
+const { busyId: attendanceBusy, formMounted: arrivalFormMounted, mark, arrival } = useAttendanceMarking({ listName: '名單', onSettled: () => load({ quiet: true, fresh: true }) })
 const { open: arrivalOpen, record: arrivalRecord, options: arrivalOptions, lead: arrivalLead } = arrival
 // 剛標記到場打開的寫「之後再填」；從「填招生資料」打開的維持「取消」（同案件列表）。
 const arrivalCancelText = computed(() => (arrivalLead.value ? ARRIVAL_FORM_CANCEL_TEXT : undefined))

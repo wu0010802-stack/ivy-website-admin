@@ -89,8 +89,10 @@ let raf = 0
 function play(from: number, to: number, ms: number) {
   cancelAnimationFrame(raf)
   const t0 = performance.now()
+  const motion = matchMedia('(prefers-reduced-motion: reduce)')
   const step = (now: number) => {
-    const t = Math.min(1, (now - t0) / ms)
+    // 播到一半才打開減少動態：直接到終點
+    const t = motion.matches ? 1 : Math.min(1, (now - t0) / ms)
     const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2
     setYear(from + (to - from) * e)
     if (t < 1) raf = requestAnimationFrame(step)
