@@ -39,6 +39,7 @@ const dark = computed(() => playing.value && visible.value)
 let ambient: ReturnType<typeof createAmbient> | null = null
 let io: IntersectionObserver | null = null
 let aspect: MediaQueryList | null = null
+let motion: MediaQueryList | null = null
 let idleTimer = 0
 
 function stopTeaser() {
@@ -46,6 +47,17 @@ function stopTeaser() {
   teaserSrc.value = ''
   teasing.value = false
 }
+
+/** 條件允許才放無聲預告：還沒按播放、沒有偏好減少動態、不是省流量或 2G／3G */
+function loadTeaser() {
+  const connection = (navigator as Navigator & { connection?: ConnectionInfo }).connection
+  if (started.value || !mayAutoplay(Boolean(motion?.matches), connection)) return
+  teaserSrc.value = aspect?.matches ? ANNI_FILM.teaser.mobile : ANNI_FILM.teaser.desktop
+}
+/** 等整頁載完、閒下來才開始抓預告，不跟首屏的封面與字型搶頻寬 */
+function onLoad() { idleTimer = window.setTimeout(loadTeaser, 600) }
+/** 頁面開著時切換「減少動態」：打開就停掉預告、留下封面，關掉再放回來。正片是訪客自己按的，不動 */
+function onMotion() { if (motion?.matches) stopTeaser(); else loadTeaser() }
 
 /** 從第 at 秒開始播。play() 要在點擊的同一個工作裡呼叫（Safari 才肯放聲音），所以先播、再換畫面。 */
 function start(at = 0) {
@@ -120,7 +132,9 @@ onMounted(() => {
   // 用 capture：焦點在原生控制列裡時，按鍵事件不一定會冒泡出來
   addEventListener('keydown', onKey, true)
   if (frame.value && 'IntersectionObserver' in window) {
-    io = new IntersectionObserver(([entry]) => {
+    io = new IntersectionObserver((entries) => {
+      // 快速來回捲時同一批會有好幾筆，最後一筆才是現在的狀態（同首頁首屏，2026-12-24）
+      const entry = entries.at(-1)
       if (!entry) return
       visible.value = entry.intersectionRatio >= 0.35
       // 捲走了：正片暫停（不讓看不到的影片繼續出聲）、預告也停下來省電
@@ -130,18 +144,17 @@ onMounted(() => {
     }, { threshold: [0, 0.35, 0.6] })
     io.observe(frame.value)
   }
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
-  const connection = (navigator as Navigator & { connection?: ConnectionInfo }).connection
-  if (!mayAutoplay(reduce, connection)) return
-  // 預告等整頁載完、閒下來才開始抓，不跟首屏的封面與字型搶頻寬
-  const go = () => { idleTimer = window.setTimeout(() => { if (!started.value) teaserSrc.value = aspect?.matches ? ANNI_FILM.teaser.mobile : ANNI_FILM.teaser.desktop }, 600) }
-  if (document.readyState === 'complete') go()
-  else addEventListener('load', go, { once: true })
+  motion = matchMedia('(prefers-reduced-motion: reduce)')
+  motion.addEventListener('change', onMotion)
+  if (document.readyState === 'complete') onLoad()
+  else addEventListener('load', onLoad, { once: true })
 })
 // 預告的 <video> 是掛上之後才出現的：muted 要在 play() 之前就是 true（行動裝置才肯自動播）
 watch(teaser, (t) => { if (t) { t.muted = true; t.play().catch(() => {}) } })
 onBeforeUnmount(() => {
   aspect?.removeEventListener('change', onAspect)
+  motion?.removeEventListener('change', onMotion)
+  removeEventListener('load', onLoad)
   removeEventListener('keydown', onKey, true)
   io?.disconnect()
   ambient?.stop()

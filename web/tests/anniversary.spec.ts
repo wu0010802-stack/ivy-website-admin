@@ -265,8 +265,8 @@ describe('30 週年分頁：紀念影片', () => {
   })
 
   it('無聲預告：偏好減少動態、省流量、2G／3G 不播；等整頁載完才抓；一律靜音', () => {
-    expect(film).toContain('if (!mayAutoplay(reduce, connection)) return')
-    expect(film).toContain("addEventListener('load', go, { once: true })")
+    expect(film).toContain('if (started.value || !mayAutoplay(Boolean(motion?.matches), connection)) return')
+    expect(film).toContain("addEventListener('load', onLoad, { once: true })")
     expect(film).toMatch(/<video\s+v-if="teaserSrc"[^>]*\bmuted\b[^>]*\bloop\b/)
     expect(film).toContain('watch(teaser, (t) => { if (t) { t.muted = true; t.play().catch(() => {}) } })')
   })
