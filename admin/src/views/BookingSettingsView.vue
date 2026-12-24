@@ -311,6 +311,7 @@ async function save() {
           </el-form-item>
           <el-form-item v-if="form.mode === 'phone'" label="洽詢電話" required>
             <el-input v-model="form.phone" placeholder="07-000-0000" inputmode="tel" maxlength="32" autocomplete="off" />
+            <p class="hint">和「五校介紹」的參觀專線是同一支時，之後在那邊改號碼並發布，這裡會跟著換；填的是另一支就不會動，要在這裡改。</p>
           </el-form-item>
           <el-form-item v-if="form.mode === 'external'" label="外部預約網址" required :error="externalUrlError">
             <el-input v-model="form.external_url" placeholder="https://…" inputmode="url" maxlength="500" autocomplete="off" />

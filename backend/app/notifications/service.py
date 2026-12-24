@@ -249,14 +249,26 @@ _COMPOUND_SURNAMES = (
     "歐陽", "司馬", "諸葛", "上官", "張簡", "范姜", "東方", "皇甫", "司徒",
     "端木", "公孫", "夏侯", "慕容", "令狐", "長孫", "宇文", "尉遲",
 )
+# 常見單姓（內政部姓名統計的前幾百大，2026-12-24）。不在這裡的第一個字多半是孩子的小名
+# （「小安媽媽」「寶貝媽媽」「弟弟媽咪」），當成姓氏會寫出「小小姐您好」。
+_SURNAMES = frozenset(
+    "陳林黃張李王吳劉蔡楊許鄭謝郭洪邱曾廖賴徐周葉蘇莊呂江何蕭羅高潘簡朱鍾彭游詹胡施沈余盧梁趙顏柯翁魏孫戴"
+    "范方宋鄧杜傅侯曹薛丁卓馬董溫唐藍蔣石古紀姚連馮歐程湯田康姜汪白鄒尤巫鐘黎涂龔嚴韓袁金童陸夏柳凃邵錢伍"
+    "倪溪于譚駱熊任甘秦顧毛章史官萬俞雷粘饒張闕凌崔尹孔辛武辜陶易段龍韋葛池孟褚殷麥賀賈莫文管關向包丘梅"
+    "華利裴樊房全佘左花魯安鮑郝穆塗邢蒲成谷常閻練盛鄔耿聶符申祝繆阮解柴齊牛焦路岳車翟苗單竇裘祁刁沙卜冉"
+    "項應喻查晏畢季竺藺糜霍虞支昌管勞冷屈覃桑桂濮壽臧鄢尚農奚"
+)
+_KINSHIP_TITLES = ("爸爸", "爸比", "把拔", "爹地", "媽媽", "媽咪", "馬麻")
 _WEEKDAYS = "一二三四五六日"
 
 
 def parent_salutation(parent_name: str | None) -> str:
     """信件裡的家長稱呼：只用姓氏加「先生／小姐」，判斷不出來就稱「家長」。
-    不放全名——信可能被轉寄或留在共用信箱，完整資料要登入後台看。"""
+    不放全名——信可能被轉寄或留在共用信箱，完整資料要登入後台看。
+    第一個字不是常見姓氏，或「安安媽媽」這種兩個字的小名加爸媽稱謂，都當作看不出姓氏。"""
     name = (parent_name or "").strip()
     title = None
+    kinship = name.endswith(_KINSHIP_TITLES)
     for suffixes, label in ((_MALE_TITLES, "先生"), (_FEMALE_TITLES, "小姐")):
         suffix = next((s for s in suffixes if name.endswith(s)), None)
         if suffix:
@@ -264,7 +276,11 @@ def parent_salutation(parent_name: str | None) -> str:
             break
     if title is None or not name or not "\u4e00" <= name[0] <= "\u9fff":
         return "家長"
-    surname = next((s for s in _COMPOUND_SURNAMES if name.startswith(s)), name[0])
+    surname = next((s for s in _COMPOUND_SURNAMES if name.startswith(s)), None)
+    if surname is None:
+        if name[0] not in _SURNAMES or (kinship and len(name) == 2):
+            return "家長"
+        surname = name[0]
     return f"{surname}{title}"
 
 

@@ -24,6 +24,16 @@ const dialogEl = ref<HTMLDialogElement | null>(null)
 const frameEl = ref<HTMLElement | null>(null)
 const barsEl = ref<HTMLElement | null>(null)
 const videoEl = ref<HTMLVideoElement | null>(null)
+const paperEl = ref<HTMLElement | null>(null)
+// 活動頁比畫面高（小手機、橫拿）：改成可以上下捲，不然報名連結會被切在畫面外（2026-12-24）。
+const paperLong = ref(false)
+// 往下捲著看時停住自動換則，換到別則才恢復。
+const reading = ref(false)
+function measurePaper() {
+  const paper = paperEl.value
+  paperLong.value = Boolean(paper && paper.scrollHeight > paper.clientHeight + 1)
+  if (paper) paper.scrollTop = 0
+}
 const seq = shallowRef<HomeStory[]>([])
 const idx = ref(0)
 const userPaused = ref(false)
@@ -37,7 +47,7 @@ const announcement = ref('')
 const story = computed(() => seq.value[idx.value])
 // 加入行事曆的選單開著時也停住，免得選到一半換到下一則。
 const menuOpen = ref(false)
-const paused = computed(() => userPaused.value || holding.value || pageHidden.value || youtubeLive.value || menuOpen.value)
+const paused = computed(() => userPaused.value || holding.value || pageHidden.value || youtubeLive.value || menuOpen.value || reading.value)
 let anim: Animation | null = null
 let frame = 0
 // 觸控點最後一則關閉後，瀏覽器補發的 click 會落到底下的卡片又把檢視打開；這段時間內的 click 一律吞掉。
@@ -78,6 +88,8 @@ function stopClock() {
   anim?.cancel()
   anim = null
   cancelAnimationFrame(frame)
+  // 影片的進度直接寫在行內 transform：換則時清掉，看過的那格才會照 .is-done 補滿。
+  for (const fill of barsEl.value?.querySelectorAll<HTMLElement>('b') ?? []) fill.style.transform = ''
 }
 
 function applyPause() {
@@ -91,6 +103,7 @@ watch(paused, applyPause)
 async function startClock() {
   stopClock()
   await nextTick()
+  measurePaper()
   const s = story.value
   const fill = barsEl.value?.children[idx.value]?.firstElementChild as HTMLElement | null | undefined
   if (!s || !fill) return
@@ -131,6 +144,7 @@ function render(i: number) {
   idx.value = i
   youtubeLive.value = false
   menuOpen.value = false
+  reading.value = false
   const s = seq.value[i]
   if (!s) return
   emit('seen', s.id)
@@ -207,6 +221,7 @@ function onClosed() {
   stopClock()
   youtubeLive.value = false
   menuOpen.value = false
+  reading.value = false
   holding.value = false
 }
 
@@ -297,11 +312,13 @@ onMounted(() => {
   autoplayOk.value = mayAutoplay(reduced.value, (navigator as Navigator & { connection?: ConnectionInfo }).connection)
   document.addEventListener('click', swallowGhostClick, true)
   document.addEventListener('visibilitychange', onVisibility)
+  window.addEventListener('resize', measurePaper)
 })
 onBeforeUnmount(() => {
   stopClock()
   document.removeEventListener('click', swallowGhostClick, true)
   document.removeEventListener('visibilitychange', onVisibility)
+  window.removeEventListener('resize', measurePaper)
 })
 
 defineExpose({ open })
@@ -312,6 +329,7 @@ defineExpose({ open })
     <div class="hsv-bg" :style="backdrop" aria-hidden="true" />
     <div
       ref="frameEl" class="hsv-frame" :class="{ 'is-paper': story?.kind === 'event' }"
+      :style="story?.kind === 'event' ? { '--tint': TINTS[story.tint] } : undefined"
       @pointerdown="onPointerDown" @pointermove="onPointerMove" @pointerup="onPointerUp" @pointercancel="onPointerUp"
       @toggle.capture="onMenuToggle"
     >
@@ -336,7 +354,7 @@ defineExpose({ open })
       </div>
 
       <template v-if="story?.kind === 'event'">
-        <div class="hsv-stage is-paper" :style="{ '--tint': TINTS[story.tint] }">
+        <div ref="paperEl" class="hsv-stage is-paper" :class="{ 'is-long': paperLong }" @scroll.passive="reading = ($event.target as HTMLElement).scrollTop > 0">
           <div class="hsv-paper">
             <template v-if="isSample(story.event)">
               <span class="hsv-count">示意活動</span>
@@ -408,6 +426,8 @@ html:has(.hsv[open]) { overflow: hidden; }
 .hsv-bg { position: absolute; inset: -12%; background: center / cover no-repeat; filter: blur(56px) saturate(1.15); opacity: .38; pointer-events: none; }
 .hsv-frame { position: relative; width: min(100vw, calc(100dvh * 9 / 16)); height: 100dvh; overflow: hidden; background: var(--deep); touch-action: none; user-select: none; -webkit-user-select: none; }
 @media (min-width: 641px) { .hsv-frame { height: min(86dvh, 820px); width: auto; aspect-ratio: 9 / 16; border-radius: 20px; } }
+/* 橫拿手機：9:16 的窄框放不下活動頁，改成滿高、寬到 640。 */
+@media (max-height: 500px) and (orientation: landscape) { .hsv-frame { width: min(100vw, 640px); height: 100dvh; aspect-ratio: auto; border-radius: 0; } }
 @media (prefers-reduced-motion: no-preference) { .hsv-frame { transition: translate .35s ease-out, scale .35s ease-out; } }
 .hsv-frame.is-dragging { transition: none; }
 .hsv-bars { position: absolute; z-index: 4; top: calc(10px + env(safe-area-inset-top)); left: 10px; right: 10px; display: flex; gap: 4px; }
@@ -439,7 +459,11 @@ html:has(.hsv[open]) { overflow: hidden; }
 .hsv-ytplay { position: absolute; z-index: 3; left: 50%; top: 46%; translate: -50% -50%; display: grid; place-items: center; width: 76px; height: 76px; padding: 0; border: 0; border-radius: 50%; background: var(--white); color: var(--ivy-news-green); cursor: pointer; box-shadow: 0 10px 30px rgb(var(--ivy-news-backdrop-rgb) / .35); }
 .hsv-ytplay .icon { width: 28px; height: 28px; margin-left: 4px; }
 /* 活動頁：活動三色底、深綠字，上方列跟著換深色。 */
+.hsv-frame.is-paper { background: var(--tint); }
 .hsv-stage.is-paper { background: var(--tint); color: var(--ivy-news-green); }
+/* 捲得動時：上面一條讓給校名與按鈕（不然捲上來的字會疊在一起），手指上下滑交給捲動。 */
+.hsv-stage.is-paper.is-long { overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; mask-image: linear-gradient(to bottom, transparent 64px, black 84px); }
+.hsv-stage.is-paper.is-long .hsv-paper { align-self: start; }
 .hsv-frame.is-paper .hsv-top { color: var(--ivy-news-green); }
 .hsv-frame.is-paper .hsv-who { text-shadow: none; }
 .hsv-frame.is-paper .hsv-icon .icon { filter: none; }

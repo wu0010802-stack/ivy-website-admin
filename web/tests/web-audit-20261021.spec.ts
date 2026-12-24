@@ -33,14 +33,18 @@ describe('three 不進任何頁面的 SSR prefetch', () => {
 describe('30 週年開場影片的連線閘門', () => {
   // 閘門本文 2026-11-04 起放在 utils/inline-scripts.ts（公開頁 CSP 要登記它的 sha256），元件直接引用。
   const gate = ANNI_INTRO_GATE_SCRIPT
+  it('站內換頁再返回時 head 重新插入這支：頁面早就載完，不再蓋上深色（2026-12-24）', () => {
+    expect(run({ effectiveType: '4g', downlink: 10 }, '', 'complete')).toBeUndefined()
+    expect(run({ effectiveType: '4g', downlink: 10 }, '', 'interactive')).toBeUndefined()
+  })
   it('元件放進 head 的就是這支閘門', () => {
     expect(read('../app/components/AnniversaryIntro.vue')).toContain('innerHTML: ANNI_INTRO_GATE_SCRIPT')
   })
 
-  function run(connection?: object, cookie = '') {
+  function run(connection?: object, cookie = '', readyState = 'loading') {
     const dataset: Record<string, string> = {}
     runInNewContext(gate, {
-      document: { documentElement: { dataset }, cookie },
+      document: { documentElement: { dataset }, cookie, readyState },
       location: { hash: '' },
       matchMedia: () => ({ matches: false }),
       sessionStorage: { getItem: () => null },

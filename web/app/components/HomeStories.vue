@@ -130,7 +130,10 @@ function markSeen(id: string) {
       <li v-if="hasNews"><NuxtLink class="hs-card is-more" :to="NEWS_PATH"><svg class="icon" aria-hidden="true"><use href="#i-arrow-right" /></svg>所有最新消息</NuxtLink></li>
     </ul>
     <ClientOnly>
-      <HomeStoryViewer ref="viewer" :campuses="campuses" :today="today" :sample-note="sampleNote" :card-for="cardFor" @seen="markSeen" />
+      <!-- 放到 body：轉橫拿（寬度超過 640）時 .hn-stories 會 display:none，檢視器留在裡面會跟著消失，卻仍擋著整頁（2026-12-24）。 -->
+      <Teleport to="body">
+        <HomeStoryViewer ref="viewer" :campuses="campuses" :today="today" :sample-note="sampleNote" :card-for="cardFor" @seen="markSeen" />
+      </Teleport>
     </ClientOnly>
   </div>
 </template>

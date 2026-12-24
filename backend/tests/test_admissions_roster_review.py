@@ -140,6 +140,9 @@ async def test_dates_cannot_be_in_the_future_or_out_of_order(reception_yihua_cli
     room = await make_class(reception_yihua_client)
     [kid] = await add_students(reception_yihua_client, room["id"], ["測試乙"])
     assert (await patch_student(reception_yihua_client, kid, enrollment_date=tomorrow)).status_code == 422
+    # 打成民國年（115/09/15）：會變成西元 115 年，擋下來（2026-12-24）
+    roc = await patch_student(reception_yihua_client, kid, enrollment_date="0115-09-15")
+    assert roc.status_code == 422 and "西元年" in roc.text
     entered = (await patch_student(reception_yihua_client, kid, enrollment_date="2026-10-05")).json()
     early_leave = await act(reception_yihua_client, entered, "leave", left_date="2026-10-01")
     assert early_leave.status_code == 422

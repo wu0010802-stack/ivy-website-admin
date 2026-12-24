@@ -169,7 +169,8 @@ html.renv-pin .renv-hero{height:calc(var(--renv-sh) + 105vh)}
 .renv-care{padding:clamp(76px,9vw,130px) 0 clamp(70px,8vw,110px)}
 .renv-care-head,.renv-tour-head{margin-bottom:30px}
 .renv-hearts{position:relative}
-.renv-hwin{position:relative;aspect-ratio:2.34/1;max-height:calc(var(--renv-sh) - 180px)}
+/* width 要寫明：max-height 壓住高度時，瀏覽器會照比例連寬度一起縮（矮筆電上照片剩七成寬、愛心對不到名稱）。 */
+.renv-hwin{position:relative;aspect-ratio:2.34/1;width:100%;max-height:calc(var(--renv-sh) - 180px)}
 .renv-hwin-ph{position:absolute;inset:0;overflow:hidden;border-radius:28px}
 /* 心形窗的色片（2026-11-20）：一顆心一欄、同那顆心的顏色，蓋在照片上。只在五顆心那一段啟動時顯示——蓋子落下去之後窗裡先是純色，
    五扇窗長大相連時才褪成照片（--ht 1→0，腳本寫）；原本蓋子一移開就露出照片的碎片（糊掉的書櫃、切一半的臉）。 */

@@ -464,3 +464,35 @@ async def test_public_site_read_requires_no_auth(public_client, admin_client):
     response = await public_client.get("/api/website/v1/public/site")
     assert response.status_code == 200
     assert "content" in response.json()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("booking_phone", "expected"), [("07-375-7081", "07-375-9999"), ("073757081", "07-375-9999"), ("0800-000-123", "0800-000-123")])
+async def test_changed_campus_phone_follows_into_booking_config(admin_client, public_client, booking_phone, expected):
+    """來電預約的致電鈕讀預約設定的電話：和五校介紹原本同一支就跟著換，刻意填另一支的不動（2026-12-24）。"""
+    api = "/api/website/v1"
+
+    async def publish(version: int, phone: str) -> None:
+        draft = await admin_client.post(
+            f"{api}/admin/content-items/campus_profile/revisions?campus_key=renwu",
+            json={"expected_version": version, "payload": _campus_profile_payload("仁武校") | {"phone": phone}},
+        )
+        assert draft.status_code == 201, draft.text
+        item = draft.json()
+        done = await admin_client.post(
+            f"{api}/admin/content-items/campus_profile/publish?campus_key=renwu",
+            json={"revision_id": item["latest_revision"]["id"], "expected_published_revision_id": item["current_published_revision_id"]},
+        )
+        assert done.status_code == 200, done.text
+
+    await publish(0, "07-375-7081")
+    config = (await admin_client.get(f"{api}/admin/booking-config/renwu")).json()
+    saved = await admin_client.patch(
+        f"{api}/admin/booking-config/renwu",
+        json={"expected_version": config["version"], "mode": "phone", "phone": booking_phone, "line_url": None, "external_url": None, "message": None},
+    )
+    assert saved.status_code == 200, saved.text
+    await publish(1, "07-375-9999")
+    public = (await public_client.get(f"{api}/public/booking-config/renwu")).json()
+    assert public["phone"] == expected
+    assert (public["version"] != saved.json()["version"]) == (expected != booking_phone)

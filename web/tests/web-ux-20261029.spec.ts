@@ -129,7 +129,8 @@ describe('選單「找到你的校園」', () => {
     expect(template).toMatch(/<div id="menu-campuses" role="group" aria-labelledby="menu-campuses-label">\s*<button\s+v-for="c in campuses"/)
     expect(header).toContain(':aria-pressed="contactCampus?.key === c.key"')
     expect(header).toContain('@pointerenter="onCampusPointerEnter($event, c.key)"')
-    expect(header).toContain('@focus="menuCampusKey = c.key"')
+    // 焦點經過不換校（2026-12-24）：電話排在五校後面，Tab 往下會把選好的換成最後一校
+    expect(header).not.toContain('@focus="menuCampusKey = c.key"')
     // Safari 點按鈕不會給焦點，手機也沒有滑過，要靠 click；點了另外記住這一校（2026-11-16，cookie ivy_campus）。
     expect(header).toContain('@click="chooseMenuCampus(c.key)"')
     expect(header).toMatch(/function chooseMenuCampus\(key: string\) \{\s*menuCampusKey\.value = key/)

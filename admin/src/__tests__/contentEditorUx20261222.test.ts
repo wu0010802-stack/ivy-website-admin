@@ -112,6 +112,27 @@ describe('頁面說明：一句＋「說明」', () => {
   })
 })
 
+describe('發布途中別人存了更新的草稿（2026-12-24）', () => {
+  it('顯示衝突；再按一次發布仍是自己那一版，再存檔用自己的版本號（後端會回 409）', async () => {
+    const { editor } = await mountEditor()
+    const mine = editor.item.value!.latest_revision!.id
+    const version = editor.item.value!.latest_version
+    const post = vi.spyOn(api, 'post').mockImplementation(async (_path: string) => ({
+      ...editor.item.value!, latest_version: version + 1, current_published_revision_id: mine,
+      latest_revision: { ...editor.item.value!.latest_revision!, id: 'someone-else', version: version + 1, payload: { title: '別人', note: '' } },
+    }) as never)
+    await editor.publish()
+    expect(editor.conflict.value).toBe(true)
+    expect(editor.isPublished.value).toBe(true)
+    await editor.saveAndPublish()
+    expect(post.mock.calls[1]![1]).toMatchObject({ revision_id: mine })
+    editor.form.value.title = '再改'
+    post.mockRejectedValue(conflictError())
+    await editor.save()
+    expect(post.mock.calls.at(-1)![1]).toMatchObject({ expected_version: version })
+  })
+})
+
 describe('存檔被擋：捲到提示並聚焦', () => {
   it('409 版本衝突：提示在畫面外就捲過去並聚焦；載入最新、套回修改之後不再捲', async () => {
     const { editor } = await mountEditor()

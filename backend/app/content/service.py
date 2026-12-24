@@ -157,6 +157,58 @@ async def _write_release(
     return new_release
 
 
+def _phone_digits(value: object) -> str:
+    return "".join(ch for ch in str(value or "") if ch.isdigit())
+
+
+async def _sync_booking_phone(
+    db: AsyncSession, content_item: ContentItem, revision: ContentRevision, published_by: uuid.UUID | None
+) -> None:
+    """「五校介紹」的參觀專線換了號碼：預約設定的洽詢電話原本是同一支就跟著換（2026-12-24）。
+    官網來電模式的致電鈕讀預約設定，不跟著換會繼續撥舊號碼。原本就填另一支的是園方刻意分開，不動。"""
+    from app.booking import service as booking_service
+    from app.booking.models import BookingConfig
+    from app.operations import audit_service
+
+    old = _phone_digits((await published_payload(db, content_item.kind, content_item.campus_key) or {}).get("phone"))
+    new_phone = str(revision.payload.get("phone") or "").strip()
+    new = _phone_digits(new_phone)
+    if not old or not new or old == new:
+        return
+    config = (
+        await db.execute(
+            select(BookingConfig)
+            .where(BookingConfig.campus_key == content_item.campus_key)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if config is None or _phone_digits(config.phone) != old or len(new_phone) > 32:
+        return
+    before = booking_service.config_snapshot(config)
+    config.phone = new_phone
+    config.version += 1
+    config.updated_at = datetime.now(timezone.utc)
+    config.updated_by = published_by
+    await audit_service.log_action(
+        db,
+        actor_user_id=published_by,
+        action="booking_config.update",
+        target_type="booking_config",
+        target_id=content_item.campus_key,
+        campus_key=content_item.campus_key,
+        metadata={
+            "mode": config.mode.value,
+            "version": config.version,
+            "parent_change_deadline_hours": config.parent_change_deadline_hours,
+            "changed": ["phone"],
+            "before": before,
+            "after": booking_service.config_snapshot(config),
+            "source": "campus_profile",
+        },
+    )
+
+
 async def _mark_live(
     db: AsyncSession, content_item: ContentItem, revision: ContentRevision, published_by: uuid.UUID | None
 ) -> None:
@@ -164,6 +216,8 @@ async def _mark_live(
     直接發布（含排程到期）了正在待審的那一版，就等於核准了它，不會留在待審清單裡，
     送審的人也跟審核核准一樣收到通知（規格 L152）。"""
     now = datetime.now(timezone.utc)
+    if content_item.kind == "campus_profile" and content_item.campus_key:
+        await _sync_booking_phone(db, content_item, revision, published_by)
     if content_item.current_published_revision_id != revision.id:
         content_item.published_at = now
     content_item.current_published_revision_id = revision.id

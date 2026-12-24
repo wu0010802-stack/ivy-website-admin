@@ -283,6 +283,9 @@
   .abh-fine{grid-template-columns:minmax(0,7fr) minmax(0,5fr);column-gap:var(--abh-gap)}
   .abh-hope-grid{grid-template-columns:minmax(0,7fr) minmax(0,5fr);align-items:start;column-gap:var(--abh-gap)}
   .abh-hope h2{margin-top:-.12em}
+  /* 大標字級上限綁欄寬（八個字約 8.1em），不然 1487 以上與 901–1217 會把「第一所」拆開；沒有 cqi 的舊機照原字級。 */
+  .abh-hope-text{container-type:inline-size}
+  .abh .abh-hope-text h2{font-size:min(clamp(2rem,1.1rem + 3vw,4rem),12cqi)}
 }
 @media (min-width:1001px){
   /* 左欄撐到和右邊一樣高，章頭照常捲走，只有年份里程表停在視窗中間一路跟著（有 JS 才出現；年份條收起來）。

@@ -53,7 +53,7 @@ describe('後台主機', () => {
   it.each([
     '/admin/', '/admin/assets/index-abc.js', '/admin/sw.js', '/preview?page=news',
     '/api/website/v1/admin/users', '/api/website/v1/auth/login', '/api/website/v1/integrations/ivy-management/leads?campus_key=yihua', '/api/website/v1/public/media/x/file', '/api/website/v1/line/webhook', '/api/website/v1/health',
-    '/api/site-fixture', '/api/published-site', '/api/client-errors', '/_nuxt/entry.js', '/assets/fonts/x.woff2', '/favicon.ico', '/release.json',
+    '/api/site-fixture', '/api/published-site', '/api/client-errors', '/_nuxt/entry.js', '/assets/fonts/x.woff2', '/favicon.ico', '/release.json', '/__nuxt_error?url=/x&statusCode=502',
   ])('後台、預覽、API 與靜態檔照常：%s', (url) => {
     expect(decide('admin.ivykidschool.com', url)).toEqual({ action: 'pass' })
   })
