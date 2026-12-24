@@ -189,18 +189,23 @@ function onTransitioned() {
 // ---- 新增訪視、歷程 ----
 const addOpen = ref(false)
 const options = ref<AdmissionsOptions | null>(null)
+const optionRequests = useRequestSequence()
 async function openAdd() {
   addOpen.value = true
   // 來源、家長介紹、帶參觀老師的建議清單（園務 FunnelAddVisit 先 fetchOptions）；讀不到不影響新增。
   if (options.value) return
+  // 換校後，上一校晚到的回應不能寫回來（2026-12-24）：不然會列出別校的老師，而且之後不再重讀。
+  const request = optionRequests.begin()
   try {
     const result = await getOptions(props.campusKey)
+    if (!optionRequests.isCurrent(request)) return
     options.value = result && typeof result === 'object' && !Array.isArray(result) ? result : null
   } catch {
-    options.value = null
+    if (optionRequests.isCurrent(request)) options.value = null
   }
 }
 watch(() => props.campusKey, () => {
+  optionRequests.begin()
   options.value = null
 })
 

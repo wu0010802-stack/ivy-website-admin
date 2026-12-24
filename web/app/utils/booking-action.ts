@@ -21,6 +21,8 @@ export interface BookingConfig {
   line_pnp_enabled?: boolean
   /** API 有設 LIFF 而且這校有開家長 LINE 通知（2026-11-28）：在 LINE 裡預約時，Email 欄說明多一句 LINE 通知 */
   line_liff_enabled?: boolean
+  /** 家長線上改時間或取消最晚到參觀前幾小時（2026-12-24）；舊版 API 沒有這個欄位 */
+  parent_change_deadline_hours?: number | null
 }
 
 export type BookingActionKind = 'choose_campus' | 'form' | 'line' | 'phone' | 'external' | 'paused' | 'unavailable'

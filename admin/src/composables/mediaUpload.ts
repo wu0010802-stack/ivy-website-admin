@@ -1,5 +1,6 @@
 import { computed, ref } from 'vue'
 import { api, ApiError } from '../api/client'
+import { apiErrorMessage } from '../api/errors'
 import type { MediaAssetOut, MediaUploadLimitsOut } from '../api/types'
 import { formatFileSize } from '../api/labels'
 
@@ -109,11 +110,9 @@ export function precheckFile(
 
 export function uploadErrorMessage(err: unknown): string {
   if (err instanceof ApiError) {
-    const detail = err.detail as { message?: string } | string | null
-    if (detail && typeof detail === 'object' && detail.message) return detail.message
-    if (typeof detail === 'string' && detail && !/^HTTP \d+$/.test(detail)) return detail
-    if (err.status === 413) return '檔案太大'
-    if (err.status === 409) return '素材空間已滿'
+    // 後端寫的中文照顯示；閘道回的 HTML 或英文原文不顯示（apiErrorMessage 會看 json，2026-12-24）。
+    const fallback = err.status === 413 ? '檔案太大' : err.status === 409 ? '素材空間已滿' : '上傳失敗，請稍後再試'
+    return apiErrorMessage(err, fallback)
   }
   return '上傳失敗，請稍後再試'
 }

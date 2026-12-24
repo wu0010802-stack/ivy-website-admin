@@ -389,3 +389,12 @@ async def test_menu_and_join_help_differ_for_hq(app, fake_line, admin_client, pu
     assert '"text": "待追蹤"' in campus_menu and '"text": "額度"' not in campus_menu
     assert '"text": "本週統計"' in hq_menu and '"text": "額度"' in hq_menu
     assert "待辦" in campus_help and "總部專用" not in campus_help and "總部專用" in hq_help
+
+
+def test_campus_prefix_accepts_the_original_name_after_a_rename():
+    from app.notifications.line_group_commands import _campus_prefix
+
+    names = {"yihua": "義華總校", "minghua": "明華校"}
+    assert _campus_prefix("義華總校 本週名額", names) == ("yihua", "本週名額")
+    assert _campus_prefix("義華 本週名額", names) == ("yihua", "本週名額")
+    assert _campus_prefix("明華 本週名額", names) == ("minghua", "本週名額")

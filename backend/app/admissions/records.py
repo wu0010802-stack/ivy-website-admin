@@ -14,6 +14,7 @@ import hashlib
 import hmac
 import json
 import re
+import unicodedata
 import uuid
 from datetime import date, datetime, timezone
 from typing import Literal
@@ -51,12 +52,27 @@ _PHONE_TERM_RE = re.compile(r"[0-9\s()+\-]+")
 _PHONE_TERM_MIN_DIGITS = 4
 
 
+# 帶國碼的完整號碼（886、00886，後面接 8–9 碼，有沒有多寫一個 0 都算）；不到這個長度的是市話片段，不當國碼。
+_COUNTRY_CODE = r"^(00)?8860?([1-9][0-9]{7,8})$"
+_FULLWIDTH_DIGITS = "０１２３４５６７８９"
+
+
 def _phone_digits(term: str) -> str | None:
-    """搜尋字像電話時回傳它的數字，不像就回 None。"""
+    """搜尋字像電話時回傳它的數字（全形當半形、國碼換成 0 開頭），不像就回 None。"""
+    term = unicodedata.normalize("NFKC", term)
     if not _PHONE_TERM_RE.fullmatch(term):
         return None
     digits = re.sub(r"[^0-9]", "", term)
-    return digits if len(digits) >= _PHONE_TERM_MIN_DIGITS else None
+    if len(digits) < _PHONE_TERM_MIN_DIGITS:
+        return None
+    return re.sub(_COUNTRY_CODE, r"0\2", digits)
+
+
+def _stored_phone_digits():
+    """存的電話換成同一種寫法再比（2026-12-24）：手動新增的照使用者打的原樣存，可能是 +886 或全形數字。
+    在查詢這一側換，畫面照舊顯示原本的寫法，舊資料也不必補。"""
+    halfwidth = func.translate(RecruitmentVisit.phone, _FULLWIDTH_DIGITS, "0123456789")
+    return func.regexp_replace(func.regexp_replace(halfwidth, "[^0-9]", "", "g"), _COUNTRY_CODE, r"0\2")
 
 
 class RecordNotFound(Exception):
@@ -543,7 +559,7 @@ class RecruitmentVisitFilters:
             # 手動新增的電話照原樣存（0912-345-000），兩邊都去掉符號再比，
             # 接待用來電號碼才找得到人、不會重複建檔（2026-12-22）。
             if digits := _phone_digits(self.q):
-                matches.append(func.regexp_replace(RecruitmentVisit.phone, "[^0-9]", "", "g").like(f"%{digits}%"))
+                matches.append(_stored_phone_digits().like(f"%{digits}%"))
             stmt = stmt.where(or_(*matches))
         return stmt
 

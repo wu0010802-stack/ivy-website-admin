@@ -10,7 +10,7 @@ import LengthHint from '../components/LengthHint.vue'
 import MediaRefField from '../components/MediaRefField.vue'
 import SiteLinksEditor from '../components/SiteLinksEditor.vue'
 import SocialLinksEditor from '../components/SocialLinksEditor.vue'
-import { DEFAULT_PRIMARY_NAV, DEFAULT_SOCIAL_LINKS, PRIMARY_NAV_MAX, SOCIAL_LINKS_MAX } from '../composables/siteLinks'
+import { DEFAULT_PRIMARY_NAV, DEFAULT_SOCIAL_LINKS, PRIMARY_NAV_FIT, PRIMARY_NAV_MAX, SOCIAL_LINKS_MAX } from '../composables/siteLinks'
 import {
   normalizePageSeo,
   PAGE_SEO_DEFAULTS,
@@ -174,6 +174,7 @@ onMounted(editor.load)
           <el-input v-model="editor.form.value.header_phone_note" placeholder="例如：週一至週五 9:00–17:00" />
         </el-form-item>
       </div>
+      <p class="field-help">選單預設顯示頁首電話對到的那一校，號碼一律用「五校介紹」的參觀專線；對不到就顯示第一校。只有五校都停用時，官網才會顯示這支電話與備註。</p>
 
       <h3 id="section-meta-share" class="meta-section" data-section-anchor tabindex="-1">社群分享圖</h3>
       <el-form-item label="分享到 LINE、Facebook 時的預覽圖">
@@ -306,6 +307,7 @@ onMounted(editor.load)
       <p class="field-help">
         頁首與選單面板的連結，依這裡的順序排列，最多 {{ PRIMARY_NAV_MAX }} 個。
       </p>
+      <el-alert v-if="nav.length > PRIMARY_NAV_FIT" class="nav-fit" type="warning" :closable="false" show-icon :title="`超過 ${PRIMARY_NAV_FIT} 個，電腦版頁首放不下，「預約參觀」按鈕會被擠出畫面`" />
       <SiteLinksEditor :links="nav" with-english :min="1" :max="PRIMARY_NAV_MAX" :read-only="editor.readOnly.value" item-name="選單項目" />
 
       <h3 id="section-meta-social" class="meta-section" data-section-anchor tabindex="-1">機構社群</h3>

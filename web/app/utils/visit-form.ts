@@ -109,6 +109,20 @@ export function changeDeadlineRule(hours: number | null | undefined) {
   return hours >= 48 && hours % 24 === 0 ? `參觀前 ${hours / 24} 天` : `參觀前 ${hours} 小時`
 }
 
+/** 這一場現在還能不能從修改連結線上改時間或取消（2026-12-24）：最短提前時間可以設得比修改期限短，那種場次約好的
+ *  當下期限就過了。hours 沒有值（舊版 API）時照原本當作可以改。算法同後端 parent_policy.parent_change_open。 */
+export function canChangeOnline(slot: { slot_date: string; start_time: string }, hours: number | null | undefined, now = Date.now()) {
+  if (!hours) return true
+  return now < Date.parse(`${slot.slot_date}T${slot.start_time.slice(0, 5)}:00+08:00`) - hours * 3_600_000
+}
+
+// 畫面由上到下的欄位順序：送出失敗時朗讀的清單照這個順序。
+const FIELD_ORDER: VisitField[] = ['visitDate', 'slotId', 'childName', 'childBirthdate', 'expectedStart', 'parentName', 'phone', 'email']
+export function errorSummary(errors: VisitErrors) {
+  const messages = FIELD_ORDER.map(field => errors[field]).filter(Boolean)
+  return messages.length ? `請確認標示的欄位：${messages.join(' ')}` : ''
+}
+
 // 送單時選的時段已經不能用：API 依原因回不同代碼（已關閉不再冒充「額滿」），
 // 家長看到的說明跟著原因走；都要重新選時段。
 const SLOT_UNAVAILABLE_MESSAGES: Record<string, string> = {
@@ -137,6 +151,11 @@ export function normalizeVisitPhone(phone: string) {
   return phone
     .replace(/[\uFF10-\uFF19]/g, digit => String.fromCharCode(digit.charCodeAt(0) - 0xFEE0))
     .replace(/[\s\-\u2010-\u2015\u2212\uFF0D\u3000]/g, '')
+}
+
+/** 輸入法在全形狀態打的 Email（ａｂｃ＠…）轉半形（2026-12-24）：原本照收、確認信永遠寄不到。後端 ContactEmail 是同一個規則。 */
+export function normalizeVisitEmail(email: string) {
+  return email.normalize('NFKC').trim()
 }
 
 /** 孩子生日的下限：今天（台北）往前 18 年，只擋 1900-01-01 這類明顯打錯的年份。today 是 YYYY-MM-DD。 */
@@ -168,8 +187,9 @@ export function validateVisitContact(contact: VisitContact, today = taipeiDate()
   }
   // Email 選填（2026-11-13 業主裁定；2026-09-30～11-13 是必填）：沒填就過，有填才驗格式。
   // 錯誤字不提「確認信會寄到這裡」：寄信看各校 parent_email_enabled，欄位說明才跟著設定換句子（2026-10-12）。
-  const email = contact.email?.trim()
-  if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) errors.email = '請填寫有效的 Email，例如 name@example.com。'
+  // @ 前面只收半形的英數與符號（2026-12-24）：中文信箱寄信服務送不出去，後端一樣會擋。
+  const email = normalizeVisitEmail(contact.email ?? '')
+  if (email && (email.length > 254 || !/^[!-?A-~]+@[^\s@]+\.[^\s@]+$/.test(email))) errors.email = '請填寫有效的 Email，例如 name@example.com。'
   return errors
 }
 

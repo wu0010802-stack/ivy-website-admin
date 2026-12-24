@@ -243,7 +243,8 @@ const institutionSocials = computed(() => (props.content.siteMeta.socialLinks ??
   const url = httpsUrl(social.url)
   return url ? [{ ...social, url }] : []
 }))
-// 預設顯示家長上次自己選的那一校（cookie ivy_campus，SSR 就讀得到）；沒記住才照 headerPhone 對應的那一校。
+// 預設顯示家長上次自己選的那一校（cookie ivy_campus，SSR 就讀得到）；沒記住才照 headerPhone 對應的那一校，
+// 對不到（五校介紹改了號碼、那一校停用）就用第一校：停在 headerPhone 會一直顯示舊號碼（2026-12-24）。
 const remembered = useRememberedCampus()
 const campusKeys = computed(() => campuses.value.map(campus => campus.key))
 const menuCampusKey = ref<string | null>(remembered.recall(campusKeys.value))
@@ -254,6 +255,7 @@ function chooseMenuCampus(key: string) {
 const contactCampus = computed(() =>
   campuses.value.find(campus => campus.key === menuCampusKey.value)
   ?? campuses.value.find(campus => campus.phone === headerPhone.value.number)
+  ?? campuses.value[0]
 )
 // 參觀專線只出現選中那一校的電話（2026-11-13 使用者）：上面五校是切換，電話與社群都跟著那一校。
 // 11-12 改過五校並列（怕家長以為只有一支電話），11-13 五校改成一眼看得出是切換之後改回一校一行。
@@ -397,7 +399,8 @@ function onCampusPointerEnter(event: PointerEvent, key: string) {
       </nav>
       <div class="menu-campuses">
         <p id="menu-campuses-label">找到你的校園</p>
-        <!-- 五校只切換（2026-11-13 使用者：不要做成按鈕，單純切換就好）：滑過、聚焦、點一下都只換下方反白的參觀專線與社群，
+        <!-- 五校只切換（2026-11-13 使用者：不要做成按鈕，單純切換就好）：滑過、點一下（或按 Enter）只換下方反白的參觀專線與社群；
+             焦點經過不換：電話排在五校後面，Tab 往下一定會經過最後一校，選好的會被換掉（2026-12-24）。
              不再連到首頁五校區塊（10-29 的連結拿掉）。外觀是一列純文字，選中的那校畫底線，沒有底盤與反白方塊。 -->
         <div id="menu-campuses" role="group" aria-labelledby="menu-campuses-label">
           <button
@@ -407,7 +410,6 @@ function onCampusPointerEnter(event: PointerEvent, key: string) {
             :class="{ 'is-active': contactCampus?.key === c.key }"
             :aria-pressed="contactCampus?.key === c.key"
             @pointerenter="onCampusPointerEnter($event, c.key)"
-            @focus="menuCampusKey = c.key"
             @click="chooseMenuCampus(c.key)"
           >
             <span>{{ c.name }}</span>

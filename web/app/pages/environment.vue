@@ -12,7 +12,7 @@ usePageSeo(computed(() => data.value?.content), 'environment')
 <template>
   <div v-if="data">
     <SiteHeader :content="data.content" />
-    <EnvironmentContent :campuses="data.content.campuses" :page="data.content.environmentPage" :admission="admissionEnabled(data.content.siteMeta)" />
+    <EnvironmentContent :campuses="data.content.campuses" :page="data.content.environmentPage" :day-moments="data.content.dayExperience.moments.length" :admission="admissionEnabled(data.content.siteMeta)" />
     <SiteFooter :content="data.content" />
   </div>
 </template>

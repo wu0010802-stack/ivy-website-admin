@@ -20,8 +20,8 @@ export const LENGTH_HINTS = {
   eventTitle: { max: 20, why: '活動名稱在手機上會換行' },
   momentTitle: { max: 14, why: '拍立得標題會換成兩行' },
   momentStory: { max: 120, why: '翻面後的卡片放不下，要捲動才看得完' },
-  tourIntro: { max: 80, why: '場景說明會蓋住照片' },
-  bookingCta: { max: 6, why: '頁首按鈕放不下' },
+  // 390 寬的手機頁首一列只放得下 4 個字，5 個字起按鈕就掉到第二列（2026-12-24 實測）。
+  bookingCta: { max: 4, why: '手機頁首會被撐成兩列' },
   // 各頁搜尋與分享（全站設定，2026-10-12）：Google 搜尋結果只顯示標題與描述的前段，超過會被「…」截掉。
   seoTitle: { max: 32, why: '搜尋結果裡後面的字會被截掉' },
   seoDescription: { max: 80, why: '搜尋結果裡後面的字會被截掉，手機上更短' },
@@ -67,8 +67,6 @@ export const LENGTH_HINTS = {
   aboutFine: { max: 55, why: '補充說明會換成很多行' },
   aboutSource: { max: 16, why: '出處的小字會換成兩行' },
   aboutQuote: { max: 40, why: '引言會換成很多行' },
-  aboutOutroTitle: { max: 6, why: '目次最後一格放不下' },
-  aboutOutroText: { max: 45, why: '結尾說明會換成很多行' },
   // 常春藤環境頁前三章（2026-10-12 開放後台編輯）：這些數字就是擋存檔的硬上限（後端 page_schemas.py 的
   // ENVIRONMENT_* 常數＝內建長度的 1.5 倍，實測 390／1440 不破版後再下修；environmentPageDraft.test.ts 逐項比對），
   // 三處一起改：page_schemas.py、這裡、DESIGN.md 上限表。標題是逐行上限（單一數字＝每行同一個）。
@@ -141,7 +139,7 @@ function lineHintText(value: string | null | undefined, limits: readonly number[
 // 裁切，重點位置在素材庫設定。
 export const IMAGE_HINTS = {
   news: '建議橫式、寬 1200px 以上。官網桌機裁成約 7:4、手機與首頁卡片裁成約 4:3，重要的人物放在中間，或到素材庫設定重點位置。',
-  tour: '建議橫式、寬 1600px 以上（例如 1600×1000）。官網照原比例整張顯示，不裁切。',
+  tour: '建議橫式、寬 1600px 以上（例如 1600×1000）。官網放進固定的外框裁切：放大的那張約 4:3、其他約 6:5，左右會裁掉一些，重要的人物放在中間，或到素材庫設定重點位置。',
 } as const
 
 // 孩子的一天的時刻卡時間：官網用開頭的「時:分」決定背景影片的光線（web

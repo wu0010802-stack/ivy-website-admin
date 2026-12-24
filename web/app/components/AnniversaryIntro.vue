@@ -30,7 +30,7 @@ const film = computed(() => (portrait.value ? ANNI_MEDIA.filmMobile : ANNI_MEDIA
 
 // 第一次繪製前就決定要不要播：要播就先蓋一層深色，避免頁面先閃一下再被影片蓋住。
 // 5 秒還沒開始播（JS 載不到、極慢的網路）就拿掉深色蓋層，不讓頁面一直黑著、鎖住捲動（2026-10-12）。
-// 連線閘門比照首屏影片（media-policy 的 heroMayAutoplay）：省流量、2G／3G、頻寬估計低於門檻就不自動播。
+// 連線閘門比照首屏影片（media-policy 的 heroMayAutoplay）：省流量、2G／3G 就不自動播，手機另看頻寬估計。
 // 開場影片手機 6 MB、桌機 12 MB，慢速 4G 播不順也會白白下載；這些訪客仍可按首屏「重看開場影片」自己播（2026-10-21）。
 // 30 天內看過（cookie ivy_seen_anni_intro，2026-11-16）：伺服器直接不輸出閘門 script，回訪者完全不會出現蓋層。
 const seenBefore = seenCookieSet(useCookie(ANNI_INTRO_SEEN_COOKIE, { readonly: true }).value)
@@ -270,7 +270,7 @@ defineExpose({ replay })
     </div>
     <div class="anni-intro-bar" :class="{ 'is-leaving': state === 'leave' || state === 'enter' }">
       <button v-if="blocked" type="button" class="anni-intro-btn is-big" @click="playBlocked">播放開場影片</button>
-      <button type="button" class="anni-intro-btn" :aria-pressed="!muted" @click="toggleSound">{{ muted ? '開聲音' : '關聲音' }}</button>
+      <button type="button" class="anni-intro-btn" @click="toggleSound">{{ muted ? '開聲音' : '關聲音' }}</button>
       <button ref="skipBtn" type="button" class="anni-intro-btn" @click="leave(true)">略過開場</button>
     </div>
     <span class="anni-intro-progress" aria-hidden="true" :style="{ transform: `scaleX(${progress})` }" />

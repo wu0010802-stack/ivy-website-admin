@@ -109,7 +109,7 @@ function markSeen(id: string) {
         >
           <ResponsivePicture v-bind="responsiveTourImage(story.article.image, '(max-width: 640px) 60vw, 240px', false, story.article.imageMedia)" :style="story.article.imageMedia?.position ? { objectPosition: story.article.imageMedia.position } : undefined" :alt="story.article.alt" loading="lazy" />
           <span class="hs-card-top"><span class="hs-pill">{{ story.article.campus }}</span><span v-if="isSample(story.article)" class="hs-pill">示意</span></span>
-          <span class="hs-card-copy"><small>{{ story.article.category }}</small><strong><span v-for="(part, k) in titleClauses(story.article.title)" :key="k" class="hs-clause">{{ part }}</span></strong></span>
+          <span class="hs-card-copy"><small v-if="story.article.category">{{ story.article.category }}</small><strong><span v-for="(part, k) in titleClauses(story.article.title)" :key="k" class="hs-clause">{{ part }}</span></strong></span>
         </button>
         <button
           v-else type="button" class="hs-card" :class="{ 'is-seen': seen.has(story.id) }"
@@ -130,7 +130,10 @@ function markSeen(id: string) {
       <li v-if="hasNews"><NuxtLink class="hs-card is-more" :to="NEWS_PATH"><svg class="icon" aria-hidden="true"><use href="#i-arrow-right" /></svg>所有最新消息</NuxtLink></li>
     </ul>
     <ClientOnly>
-      <HomeStoryViewer ref="viewer" :campuses="campuses" :today="today" :sample-note="sampleNote" :card-for="cardFor" @seen="markSeen" />
+      <!-- 放到 body：轉橫拿（寬度超過 640）時 .hn-stories 會 display:none，檢視器留在裡面會跟著消失，卻仍擋著整頁（2026-12-24）。 -->
+      <Teleport to="body">
+        <HomeStoryViewer ref="viewer" :campuses="campuses" :today="today" :sample-note="sampleNote" :card-for="cardFor" @seen="markSeen" />
+      </Teleport>
     </ClientOnly>
   </div>
 </template>

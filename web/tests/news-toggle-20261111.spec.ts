@@ -118,9 +118,9 @@ describe('最新消息開關', () => {
 
   it('列表頁與單篇頁：關閉時導回首頁（暫時性轉址），不回 404、也不渲染內容', () => {
     const list = read('app/pages/news/index.vue')
-    expect(list).toMatch(/const hidden = !newsEnabled\(data\.value\?\.content\.siteMeta\)\nif \(hidden\) \{\n\s+await navigateTo\('\/', \{ redirectCode: 302, replace: true \}\)/)
+    expect(list).toMatch(/const hidden = !newsEnabled\(data\.value\?\.content\.siteMeta\)\nif \(hidden\) \{\n[^}]*const \{ campus: _campus, \.\.\.query \} = route\.query\n\s+await navigateTo\(\{ path: '\/', query \}, \{ redirectCode: 302, replace: true \}\)/)
     expect(list).toContain('<div v-if="data && !hidden">')
     const article = read('app/pages/news/[id].vue')
-    expect(article).toMatch(/if \(hidden\) \{\n\s+await navigateTo\('\/', \{ redirectCode: 302, replace: true \}\)\n\} else if \(!article\.value\) \{\n\s+throw createError\(\{ statusCode: 404/)
+    expect(article).toMatch(/if \(hidden\) \{\n[^}]*const \{ campus: _campus, \.\.\.query \} = route\.query\n\s+await navigateTo\(\{ path: '\/', query \}, \{ redirectCode: 302, replace: true \}\)\n\} else if \(!article\.value\) \{\n\s+throw createError\(\{ statusCode: 404/)
   })
 })

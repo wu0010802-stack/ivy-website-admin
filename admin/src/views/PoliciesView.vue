@@ -92,6 +92,9 @@ const daysDirty = computed(() => {
 })
 
 // 天數旁的換算，讓人不用自己除：365 →「約 1 年」、180 →「約 6 個月」。
+// 必填的三個天數清空時不能存（後端只收數字）：儲存鈕停用，並在欄位旁說明（2026-12-24）。
+const daysMissing = computed(() => [form.value.cancelled_days, form.value.completed_days, form.value.open_overdue_days].some((days) => typeof days !== 'number'))
+const requiredDaysHint = (days: number | null | undefined) => daysHint(days) || '請填天數'
 function daysHint(days: number | null | undefined): string {
   if (!days) return ''
   if (days >= 365 && days % 365 === 0) return `約 ${days / 365} 年`
@@ -185,7 +188,7 @@ async function confirmAutoCleanup(): Promise<boolean> {
 }
 
 async function savePolicy() {
-  if (!policy.value || !dirty.value || saving.value) return
+  if (!policy.value || !dirty.value || daysMissing.value || saving.value) return
   if (!(await confirmAutoCleanup())) return
   saving.value = true
   try {
@@ -314,21 +317,21 @@ onMounted(() => {
               <div class="days-field">
                 <span>結案後保留</span>
                 <el-input-number v-model="form.cancelled_days" :min="30" :max="3650" :step="30" :disabled="busy" aria-label="已取消、未到場：結案後保留幾天" />
-                <span>天<span class="days-field__hint">（{{ daysHint(form.cancelled_days) }}）</span></span>
+                <span>天<span class="days-field__hint">（{{ requiredDaysHint(form.cancelled_days) }}）</span></span>
               </div>
             </el-form-item>
             <el-form-item label="已完成參觀">
               <div class="days-field">
                 <span>完成後保留</span>
                 <el-input-number v-model="form.completed_days" :min="30" :max="3650" :step="30" :disabled="busy" aria-label="已完成參觀：完成後保留幾天" />
-                <span>天<span class="days-field__hint">（{{ daysHint(form.completed_days) }}）</span></span>
+                <span>天<span class="days-field__hint">（{{ requiredDaysHint(form.completed_days) }}）</span></span>
               </div>
             </el-form-item>
             <el-form-item label="未結案提醒">
               <div class="days-field">
                 <span>送出超過</span>
                 <el-input-number v-model="form.open_overdue_days" :min="30" :max="3650" :step="30" :disabled="busy" aria-label="未結案提醒：送出超過幾天仍未結案" />
-                <span>天仍未結案<span class="days-field__hint">（{{ daysHint(form.open_overdue_days) }}）</span></span>
+                <span>天仍未結案<span class="days-field__hint">（{{ requiredDaysHint(form.open_overdue_days) }}）</span></span>
               </div>
               <span class="field-help">這些案件不會被清理，只在下方列出件數，提醒先到參觀案件結案（取消、完成或未到場）。</span>
             </el-form-item>
@@ -354,7 +357,8 @@ onMounted(() => {
               <span class="field-help">開啟後，系統每天（台灣時間）依上面的天數自動匿名化一次，並記在清理紀錄。開啟或縮短天數時，儲存前會再確認一次。</span>
             </el-form-item>
             <div class="retention-form__actions">
-              <el-button type="primary" :loading="saving" :disabled="!dirty || running" @click="savePolicy">儲存政策</el-button>
+              <el-button type="primary" :loading="saving" :disabled="!dirty || daysMissing || running" @click="savePolicy">儲存政策</el-button>
+              <span v-if="daysMissing" class="field-help" role="status">天數不能空白，填好才能儲存。</span>
               <span v-if="policy.updated_at" class="field-help">
                 上次修改 {{ formatDateTime(policy.updated_at) }}<template v-if="policy.updated_by_email || policy.updated_by_display_name">・<span :title="staffEmail(staffOf(policy, 'updated_by')) || undefined">{{ staffLabel(staffOf(policy, 'updated_by')) }}</span></template>
               </span>

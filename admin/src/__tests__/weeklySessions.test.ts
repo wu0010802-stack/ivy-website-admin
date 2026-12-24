@@ -62,7 +62,9 @@ it('分校還沒開放線上預約：存檔鈕寫「儲存並開放線上預約�
   await buttonByText(wrapper, '儲存並開放線上預約').trigger('click')
   await flushPromises()
 
-  expect(patch).toHaveBeenCalledWith('/admin/booking-config/yihua', expect.objectContaining({ expected_version: 7, mode: 'slots' }))
+  expect(patch).toHaveBeenCalledWith('/admin/booking-config/yihua', expect.objectContaining({ expected_version: 7, mode: 'slots', message: null }))
+  // 暫停時的說明開放後會拿掉，確認框要先講
+  expect(vi.mocked(ElMessageBox.confirm).mock.calls[0]![0]).toContain('「暫停」會一併拿掉')
 })
 
 it('開放失敗時場次已存好，並列出還缺什麼', async () => {
@@ -97,7 +99,7 @@ it('接待人員只看摘要，沒有修改鈕', async () => {
   expect(wrapper.findAll('button').some(b => b.text() === '修改場次')).toBe(false)
 })
 
-it('開放線上預約時保留原本的 LINE 網址、電話、外部網址與說明', async () => {
+it('開放線上預約時保留原本的 LINE 網址、電話、外部網址，說明拿掉（那是給原本的方式寫的）', async () => {
   const config = { mode: 'line', version: 7, line_url: 'https://lin.ee/abc', phone: '07-1', external_url: null, message: '歡迎來電' }
   vi.spyOn(api, 'get').mockImplementation(async (path: string) => (path.startsWith('/admin/visit-schedule') ? schedule() : config) as never)
   vi.spyOn(api, 'put').mockResolvedValue({ ...schedule(), slot_sync: { created: 10 } } as never)
@@ -107,7 +109,7 @@ it('開放線上預約時保留原本的 LINE 網址、電話、外部網址與�
   await buttonByText(wrapper, '套用常用場次').trigger('click')
   await buttonByText(wrapper, '儲存並開放線上預約').trigger('click')
   await flushPromises()
-  expect(patch.mock.calls[0]![1]).toMatchObject({ mode: 'slots', line_url: 'https://lin.ee/abc', phone: '07-1', external_url: null, message: '歡迎來電' })
+  expect(patch.mock.calls[0]![1]).toMatchObject({ mode: 'slots', line_url: 'https://lin.ee/abc', phone: '07-1', external_url: null, message: null })
 })
 
 it('還沒開放的分校可以只儲存場次，不切換預約方式', async () => {

@@ -26,6 +26,9 @@ from app.common import models as common_models  # noqa: F401
 from app.contact_phrases import models as contact_phrase_models  # noqa: F401
 from app.ad_conversions import models as ad_conversion_models  # noqa: F401
 from app.insights import models as insights_models  # noqa: F401
+from app.facebook import models as facebook_models  # noqa: F401
+from app.meta_ads import models as meta_ads_models  # noqa: F401
+from app.meta_leads import models as meta_leads_models  # noqa: F401
 
 config = context.config
 

@@ -47,6 +47,7 @@ let wantsPlayback = true
 let onScreen = false
 let reduceQuery: MediaQueryList | null = null
 let watcher: IntersectionObserver | null = null
+let coverObserver: MutationObserver | null = null
 let printsObserver: ResizeObserver | null = null
 let printOffsets: number[] = []
 let readingHeight = 1
@@ -114,16 +115,19 @@ function measurePrints() {
 // 序不保證跟真正的播放狀態一致，曾經實測出「畫面顯示暫停鍵、但影片其
 // 實已經真的停格」的假活著狀態。
 function applyFilm() {
+  // 簾幕擦完（useCurtain 設 inert）就完全看不到了，但 clip-path 還留一小條，IntersectionObserver 仍算在畫面裡：
+  // 直接進 /#campuses 時封面與影片都不該下載（2026-12-24，手機白抓約 4 MB）。
+  const covered = Boolean(sectionEl.value?.inert)
   // 簾幕下層在初始幾何已接近首屏；封面也要等讀者捲到內容才下載。
   // 與自動播放偏好分開，減少動態或影片失敗時仍能看到靜態封面。
-  if (onScreen && window.scrollY > 0 && !posterReady.value) {
+  if (onScreen && !covered && window.scrollY > 0 && !posterReady.value) {
     narrowPoster.value = window.matchMedia('(max-width: 760px)').matches
     posterReady.value = true
   }
   const video = videoEl.value
   if (!video || hasFailed.value) return
   // 首頁簾幕的下層幾何可能已碰到 viewport，但尚未真的捲入內容。
-  if (!onScreen || !wantsPlayback || document.hidden || window.scrollY === 0) {
+  if (!onScreen || covered || !wantsPlayback || document.hidden || window.scrollY === 0) {
     video.pause()
     isPlaying.value = false
     return
@@ -140,7 +144,7 @@ function applyFilm() {
   video
     .play()
     .then(() => {
-      const stillWanted = wantsPlayback && onScreen && !document.hidden && window.scrollY > 0
+      const stillWanted = wantsPlayback && onScreen && !sectionEl.value?.inert && !document.hidden && window.scrollY > 0
       if (!stillWanted) video.pause()
       isPlaying.value = stillWanted
     })
@@ -190,6 +194,8 @@ onMounted(() => {
       { threshold: 0, rootMargin: '0px 0px -25% 0px' }
     )
     watcher.observe(sectionEl.value)
+    coverObserver = new MutationObserver(applyFilm)
+    coverObserver.observe(sectionEl.value, { attributes: true, attributeFilter: ['inert'] })
   })
 
   document.addEventListener('visibilitychange', onVisibilityChange)
@@ -211,6 +217,7 @@ onUnmounted(() => {
   document.removeEventListener('visibilitychange', onVisibilityChange)
   reduceQuery?.removeEventListener('change', onReduceMotionChange)
   watcher?.disconnect()
+  coverObserver?.disconnect()
   const video = videoEl.value
   if (video) {
     video.pause()
@@ -256,7 +263,8 @@ onUnmounted(() => {
             <span>{{ day.filmCaption.zh }}</span>
             <span v-if="day.filmCaption.en" lang="en">{{ day.filmCaption.en }}</span>
           </p>
-          <button v-if="showVideo" class="day-film-toggle" type="button" :aria-pressed="isPlaying" @click="toggleFilm">
+          <!-- 名稱本身會變（暫停背景／播放背景），不另外標 aria-pressed：讀屏會念成「暫停背景，已按下」，意思相反（2026-12-24）。 -->
+          <button v-if="showVideo" class="day-film-toggle" type="button" @click="toggleFilm">
             <svg class="icon day-film-mark" aria-hidden="true"><use :href="isPlaying ? '#i-pause' : '#i-play'" /></svg>
             <span class="day-film-state">{{ isPlaying ? '暫停背景' : '播放背景' }}</span>
           </button>

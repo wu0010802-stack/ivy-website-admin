@@ -6,11 +6,10 @@ import { useCampusContent } from '../composables/useCampusContent'
 import { useCampusScope } from '../composables/useCampusScope'
 import type { CampusTourPayload, MediaAssetOut, TourScenePayload } from '../api/types'
 import { websiteAssetUrl } from '../config'
-import { mediaFileUrl } from '../api/client'
+import { api, mediaFileUrl } from '../api/client'
 import { isMediaId, useMediaThumbs } from '../composables/mediaThumbs'
 import ContentEditor from '../components/ContentEditor.vue'
 import { vReadonlyValues } from '../composables/readonlyValues'
-import LengthHint from '../components/LengthHint.vue'
 import { IMAGE_HINTS } from '../composables/contentHints'
 import CampusSelect from '../components/CampusSelect.vue'
 import MediaRefField from '../components/MediaRefField.vue'
@@ -28,8 +27,9 @@ function previewUrl(image: string): string {
 
 const thumbs = useMediaThumbs()
 
-// 熱點是已拿掉的分校頁用的，官網環境頁只用場景名稱、照片、說明（2026-10-04
-// 拿掉熱點編輯）。新場景不帶熱點；舊場景存著的熱點原樣跟著存回去，不顯示。
+// 熱點是已拿掉的分校頁用的，官網環境頁只用場景名稱與照片（2026-10-04
+// 拿掉熱點編輯；場景說明 2026-10-30 起官網不放，2026-12-24 這裡也不列）。新場景不帶熱點、說明留空；
+// 舊場景存著的熱點與說明原樣跟著存回去，不顯示。
 function newScene(): TourScenePayload {
   return {
     key: `scene-${Date.now()}`,
@@ -80,6 +80,30 @@ watch(scenes, (list) => {
   imageBroken.value = false
 })
 
+// 官網把場景照片放進固定的外框裁切（web environment.css 的 .renv-scene）：放大的那張約 4:3，其他約 6:5；
+// 場景是偶數個時，最後一張在手機上橫跨兩欄（2:1）。每一張都可能被點成放大的那張，所以都列。
+const cropPreviews = computed(() => {
+  const list = [{ label: '放大時（約 4:3）', ratio: '4 / 3' }]
+  const i = sceneIndex.value
+  if (i > 0) list.push({ label: '沒放大時（約 6:5）', ratio: '6 / 5' })
+  if (i > 0 && i === scenes.value.length - 1 && scenes.value.length % 2 === 0) list.push({ label: '手機最後一張（2:1）', ratio: '2 / 1' })
+  return list
+})
+// 裁切位置是素材庫的預設焦點，沒設（或讀不到、舊的內建照片）就置中。同一張只查一次。
+const cropPositions = ref<Record<string, string>>({})
+watch(() => currentScene.value?.image ?? '', async (image) => {
+  if (!isMediaId(image) || cropPositions.value[image]) return
+  try {
+    rememberCrop(await api.get<MediaAssetOut>(`/admin/media/${image}`))
+  } catch {
+    /* 讀不到就用置中示範 */
+  }
+}, { immediate: true })
+function rememberCrop(asset: MediaAssetOut | null | undefined) {
+  if (!asset || asset.crop_focus_x == null || asset.crop_focus_y == null) return
+  cropPositions.value = { ...cropPositions.value, [asset.id]: `${Math.round(asset.crop_focus_x * 100)}% ${Math.round(asset.crop_focus_y * 100)}%` }
+}
+
 const sceneName = useTemplateRef<HTMLElement>('sceneName')
 
 // 新場景選起來並聚焦場景名稱，先取名再選照片。
@@ -116,6 +140,7 @@ function selectScene(i: number) {
 // 值本身由 MediaRefField 的 v-model 換好了；這裡只換掉舊的縮圖與讀圖失敗狀態。
 function onPickMedia(asset: MediaAssetOut) {
   thumbs.forget(asset.id)
+  rememberCrop(asset)
   imageBroken.value = false
 }
 </script>
@@ -127,10 +152,10 @@ function onPickMedia(asset: MediaAssetOut) {
     width="wide"
   >
     <template #lead>
-      官網「常春藤環境」頁「五所校園」一章的照片與說明，發布後會整組取代該校原本的內容。
+      官網「常春藤環境」頁「五所校園」一章的場景照片與名稱，發布後會整組取代該校原本的內容。
     </template>
     <template #lead-more>
-      由總部統一管理。每校最多 {{ MAX_SCENES }} 個場景，每個場景一張照片、一個名稱和一段說明；排第一的場景在官網放大顯示。
+      由總部統一管理。每校最多 {{ MAX_SCENES }} 個場景，每個場景一張照片和一個名稱；排第一的場景在官網放大顯示。
     </template>
     <template #toolbar>
       <CampusSelect v-model="campus" :keys="visibleCampusKeys" :disabled="campusLocked" />
@@ -185,7 +210,15 @@ function onPickMedia(asset: MediaAssetOut) {
                 <span v-else>無法載入這張圖片，請重新選擇</span>
               </div>
             </div>
-            <p class="hint tour__stage-hint">官網照這張照片的原比例整張顯示，不裁切。</p>
+            <template v-if="currentScene.image && !imageBroken">
+              <div class="tour__crops" aria-hidden="true">
+                <figure v-for="crop in cropPreviews" :key="crop.label">
+                  <img :src="thumbs.src(currentScene.image)" alt="" :style="{ aspectRatio: crop.ratio, objectPosition: cropPositions[currentScene.image] }" />
+                  <figcaption>{{ crop.label }}</figcaption>
+                </figure>
+              </div>
+              <p class="hint tour__stage-hint">上面是整張原圖，下面是官網裁切後看得到的範圍；要換裁切的位置，到素材庫設定這張照片的預設裁切焦點。</p>
+            </template>
           </div>
 
           <div class="tour__side">
@@ -215,18 +248,14 @@ function onPickMedia(asset: MediaAssetOut) {
                   <template #hint><span class="field-help">{{ IMAGE_HINTS.tour }}</span></template>
                 </MediaRefField>
               </el-form-item>
-              <el-form-item label="場景說明">
-                <el-input v-model="currentScene.intro" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" />
-                <LengthHint :value="currentScene.intro" rule="tourIntro" />
-              </el-form-item>
             </el-form>
           </div>
         </div>
 
         <div class="tour__scene-actions" v-if="scenes.length > 1 && !editor.readOnly.value">
-          <!-- 場景裡有照片和說明，重做很費工：刪除前先問一次（按鈕「先不要／刪除」）。 -->
+          <!-- 場景要重選照片、重新取名：刪除前先問一次（按鈕「先不要／刪除」）。 -->
           <el-popconfirm
-            :title="`刪除「${currentScene.name || `場景 ${sceneIndex + 1}`}」？照片和說明會一起拿掉。`"
+            :title="`刪除「${currentScene.name || `場景 ${sceneIndex + 1}`}」？照片和名稱會一起拿掉。`"
             confirm-button-text="刪除"
             cancel-button-text="先不要"
             confirm-button-type="danger"
@@ -360,6 +389,33 @@ function onPickMedia(asset: MediaAssetOut) {
 
 .tour__stage-hint {
   margin-top: 8px;
+}
+
+.tour__crops {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.tour__crops figure {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+
+.tour__crops img {
+  display: block;
+  width: auto;
+  height: 96px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.tour__crops figcaption {
+  color: var(--ink-3);
+  font-size: var(--text-xs);
 }
 
 .tour__side-title {

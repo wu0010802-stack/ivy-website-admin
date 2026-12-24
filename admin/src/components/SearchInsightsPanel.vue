@@ -234,6 +234,7 @@ const deviceShare = (clicks: number) => (deviceClicks.value ? `${Math.round((cli
                 </table>
               </div>
               <RowsToggle v-model="pagesExpanded" :total="pages.length" :limit="LIST_LIMIT" data-test="search-pages-toggle" />
+              <p v-if="pages.length" class="hint">同一頁的不同網址（有沒有 www、頁內段落）已合併，和 Search Console 逐條網址的數字會不同。</p>
             </div>
           </section>
 

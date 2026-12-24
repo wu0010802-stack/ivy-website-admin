@@ -19,7 +19,9 @@ export function useHomeFooterFade(rootRef: Ref<HTMLElement | null>, footerRef: R
     const viewportRoot = root.querySelector<HTMLElement>('.home-reveal') ?? root
     // 備援進度寫在消息紙上（HomeNewsTransition.vue 在紙上宣告衍生值）：讀者只有紙裡的陰影與 .home-news::after，
     // 變數是繼承型 @property，寫在 .home-page 的話整頁每幀重算。
-    const target = root.querySelector<HTMLElement>('.news-transition-paper') ?? root
+    // 最新消息關閉時沒有那張紙，也就沒有人讀進度：整個關掉（2026-12-24）。原本退回寫 .home-page，舊版 Safari 每幀重算整頁樣式。
+    const paper = () => root.querySelector<HTMLElement>('.news-transition-paper')
+    let target = paper()
     let viewport: MotionViewport
     let disposed = false
     let lastProgress = -1
@@ -33,7 +35,7 @@ export function useHomeFooterFade(rootRef: Ref<HTMLElement | null>, footerRef: R
     }
     function paint() {
       if (disposed || root!.dataset.footerMotion !== 'fallback' || progress < 0) return
-      if (progress !== lastProgress) target.style.setProperty('--home-footer-progress', String(progress))
+      if (progress !== lastProgress) target?.style.setProperty('--home-footer-progress', String(progress))
       lastProgress = progress
     }
     const task: ScrollFrameTask = { read: measureFooter, write: paint }
@@ -49,13 +51,15 @@ export function useHomeFooterFade(rootRef: Ref<HTMLElement | null>, footerRef: R
     function configure() {
       cancelScrollFrame(task)
       progress = -1
-      root!.dataset.footerMotion = reduced.matches || forced.matches ? 'off' : native ? 'native' : 'fallback'
-      target.style.removeProperty('--home-footer-progress')
+      target = paper()
+      root!.dataset.footerMotion = !target || reduced.matches || forced.matches ? 'off' : native ? 'native' : 'fallback'
+      target?.style.removeProperty('--home-footer-progress')
       lastProgress = -1
       measure()
     }
 
-    const observer = new ResizeObserver(measure)
+    // 後台即時預覽會切換最新消息：紙出現或拿掉時（整頁高度一定變）重新設定。
+    const observer = new ResizeObserver(() => { if (paper() === target) measure(); else configure() })
     observer.observe(root)
     observer.observe(footer)
     configure()

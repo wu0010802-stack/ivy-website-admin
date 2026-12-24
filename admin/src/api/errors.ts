@@ -101,8 +101,8 @@ export function isSessionChanged(err: unknown): boolean {
   return err instanceof ApiError && err.status === 403 && err.detail === CSRF_INVALID_DETAIL
 }
 
-// 密碼欄位的長度規則由 pydantic 擋（min_length／max_length），訊息是英文；其他欄位的英文訊息
-// 另有各自頁面的說法，這裡只處理密碼，其他照舊。
+// 密碼欄位的長度規則由 pydantic 擋（min_length／max_length），訊息是英文；密碼寫出是哪一個密碼，
+// 其他欄位走 validationMessage 的中文對照。
 const PASSWORD_FIELD_NAMES: Record<string, string> = { password: '密碼', new_password: '新密碼', current_password: '目前的密碼' }
 
 function passwordLengthMessage(entry: { loc?: unknown; type?: unknown; msg?: unknown }): string | null {
@@ -113,12 +113,15 @@ function passwordLengthMessage(entry: { loc?: unknown; type?: unknown; msg?: unk
   return `${PASSWORD_FIELD_NAMES[field]}${entry.type === 'string_too_short' ? '至少要' : '最多'} ${n} 個字`
 }
 
-// 422 一筆驗證錯誤給人看的文字；pydantic 會在訊息前面加 "Value error, "，對使用者沒有意義。
+// 422 一筆驗證錯誤給人看的文字：後端自己寫的中文照原樣，pydantic 的英文換成中文（2026-12-24，
+// 原本 Email 打錯、天數清空會跳出整句英文）。
 function validationEntryMessage(e: unknown): string {
   if (!e || typeof e !== 'object') return ''
   const entry = e as { loc?: unknown; type?: unknown; msg?: unknown }
   if (!('msg' in entry)) return ''
-  return passwordLengthMessage(entry) ?? String(entry.msg).replace(/^Value error,\s*/, '')
+  const message = passwordLengthMessage(entry) ?? validationMessage(typeof entry.type === 'string' ? entry.type : '', String(entry.msg))
+  // EmailStr 的英文說明只會落到「格式不正確」，寫出是哪一欄。
+  return message === '格式不正確' && Array.isArray(entry.loc) && entry.loc.at(-1) === 'email' ? '請輸入正確的 Email' : message
 }
 
 export function apiErrorMessage(err: unknown, fallback: string): string {

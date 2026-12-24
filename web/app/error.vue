@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { NuxtError } from '#app'
 import { FALLBACK_CAMPUSES } from '~/utils/fallback-campuses'
+import { countWord } from '~/utils/campus-count'
+import { punctuationBreaks } from '~/utils/phrase'
 
 // 全站錯誤頁（2026-09-29 評析：原本掉進 Nuxt 預設的英文 404，沒有品牌也沒有路可走）。
 // 列出五校電話與入口；內容服務本身掛掉（503 等）讀不到發布內容時，用隨程式發布的校名與電話（2026-12-22），不連到同樣打不開的預約頁。
@@ -11,6 +13,10 @@ const notFound = computed(() => props.error.statusCode === 404)
 const { data } = usePublishedSite()
 const content = computed(() => data.value?.content)
 const campuses = computed(() => content.value?.campuses?.length ? content.value.campuses : FALLBACK_CAMPUSES)
+
+const lead = computed(() => notFound.value
+  ? '網址可能打錯了，或這一頁已經搬家。'
+  : '我們正在處理，請稍後重新整理。急著聯絡的話，可以直接打電話給校區。')
 
 // 標題結尾跟著全站（seo.ts 的 TITLE_BRAND）：2026-11-11 全站改成「常春藤幼兒園」時這裡寫死品牌名、漏改。
 useHead({
@@ -33,18 +39,14 @@ const reload = () => { window.location.reload() }
         <CrestPopup v-if="notFound" class="error-crest" />
         <p class="error-code">{{ error.statusCode }}</p>
         <h1>{{ notFound ? '找不到這一頁' : '網站暫時無法顯示' }}</h1>
-        <p class="error-lead">
-          {{ notFound
-            ? '網址可能打錯了，或這一頁已經搬家。'
-            : '我們正在處理，請稍後重新整理。急著聯絡的話，可以直接打電話給校區。' }}
-        </p>
+        <p class="error-lead"><template v-for="(part, k) in punctuationBreaks(lead)" :key="k"><wbr v-if="k">{{ part }}</template></p>
         <div class="error-actions">
           <button class="button primary" type="button" @click="goHome">回到首頁</button>
           <NuxtLink v-if="notFound" class="error-text-link" to="/visit">預約參觀<svg class="icon" aria-hidden="true"><use href="#i-arrow-right" /></svg></NuxtLink>
           <button v-else class="error-text-link" type="button" @click="reload">重新整理</button>
         </div>
         <section class="error-campuses" aria-labelledby="error-campuses-title">
-          <h2 id="error-campuses-title">五所校園</h2>
+          <h2 id="error-campuses-title">{{ countWord(campuses.length) }}所校園</h2>
           <ul>
             <li v-for="campus in campuses" :key="campus.key">
               <!-- 原本是 span 卻畫成連結的樣子、點不動（2026-10-12）；分校頁 10-03 拿掉了，連到該校的預約頁。 -->
@@ -75,7 +77,8 @@ const reload = () => { window.location.reload() }
 .error-code {margin:0 0 12px;color:var(--muted);font-size:var(--fs-sm);letter-spacing:.12em}
 h1 {margin:0;color:var(--green);font:700 clamp(2rem,1.5rem + 2vw,2.75rem)/1.35 var(--font-head);letter-spacing:.02em}
 /* 2026-10-13：說明在手機從詞中間斷（「可以從下／面的校區找起」）。keep-all 讓中文只在標點後換行，
-   一段比一行長時 overflow-wrap:anywhere 才在字中間斷；pretty 避免一兩字的末行。 */
+   一段比一行長時 overflow-wrap:anywhere 才在字中間斷；pretty 避免一兩字的末行。
+   Safari 的 keep-all 不在標點後換行，樣板在標點後另放 <wbr>（2026-12-24）。 */
 .error-lead {max-width:34em;margin:20px 0 0;font-size:var(--fs-md);line-height:1.9;color:var(--muted);text-wrap:pretty;word-break:keep-all;overflow-wrap:anywhere}
 .error-actions {display:flex;flex-wrap:wrap;align-items:center;gap:12px 28px;margin-top:32px}
 /* 「回到首頁」用全站其他主要行動的膠囊（預約鈕、消息頁預約參觀），不是舊 .button 的 2px 方角（2026-10-13）。 */

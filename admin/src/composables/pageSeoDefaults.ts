@@ -2,7 +2,7 @@
 // 內建標題與描述是官網 web/app/utils/seo.ts 各頁函式裡的文字（標題結尾取官網的
 // TITLE_BRAND、創校年份取沿革第一站的內建 1997、隱私權政策標題取內建「隱私權政策」）。
 // 後台只拿來當欄位的提示字（留空就是官網用這句）；__tests__/siteMetaSeo.test.ts 讀官網原始碼逐字比對，
-// 官網那邊改了這裡也要改。api/labels 與 contentFieldLabels 會用到本檔，所以這裡只 import 型別（避免循環）。
+// 官網那邊改了這裡也要改。校數與校名在官網跟著啟用中的校區算（2026-12-24），這裡是五校都啟用時的文字。api/labels 與 contentFieldLabels 會用到本檔，所以這裡只 import 型別（避免循環）。
 
 import type { PageSeoEntryPayload, PageSeoKey } from '../api/types'
 
@@ -23,10 +23,10 @@ export interface PageSeoPage {
 
 export const PAGE_SEO_PAGES: readonly PageSeoPage[] = [
   { key: 'admission', label: '入學資訊', path: '/admission' },
-  { key: 'about', label: '關於常春藤', path: '/about', note: '內建文字裡的創校年份，跟著「關於常春藤頁」沿革第一站的年份。' },
+  { key: 'about', label: '關於常春藤', path: '/about', note: '內建文字裡的創校年份，跟著「關於常春藤頁」沿革第一站的年份；校數與校名跟著啟用中的校區。' },
   { key: 'curriculum', label: '特色教學', path: '/curriculum' },
   { key: 'environment', label: '常春藤環境', path: '/environment' },
-  { key: 'news', label: '最新消息', path: '/news' },
+  { key: 'news', label: '最新消息', path: '/news', note: '內建描述裡的校名與校數，跟著啟用中的校區。' },
   { key: 'anniversary', label: '30 週年', path: '/anniversary' },
   { key: 'privacy', label: '隱私權政策', path: '/privacy', note: '內建標題的頭一段，跟著「隱私權政策」頁的標題。' },
 ]

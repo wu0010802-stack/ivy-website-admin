@@ -12,6 +12,7 @@ import { usePhraseInsert } from '../../composables/useContactPhrases'
 import { notifyError, notifyWarning } from '../../composables/notify'
 import { useNarrowScreen } from '../../composables/useNarrowScreen'
 import { useRequestSequence } from '../../composables/useRequestSequence'
+import { useUnsavedChanges } from '../../composables/useUnsavedChanges'
 import ContactPhraseChips from '../ContactPhraseChips.vue'
 import NextFollowUpPicker from './NextFollowUpPicker.vue'
 
@@ -72,6 +73,8 @@ const missing = computed(() => {
   return items
 })
 const dirty = computed(() => reached.value !== null || note.value.trim().length > 0 || nextChoice.value !== '')
+// 返回鍵、登入逾時也先問或留在原頁（同 ManualVisitDialog，2026-12-24）。
+useUnsavedChanges(computed(() => open.value && dirty.value), computed(() => open.value && pending.value))
 
 // 上一次聯絡：開啟後才背景讀取，失敗或沒有紀錄就不顯示，不擋對話框也不跳錯誤。
 const lastLog = ref<ContactLog | null>(null)
@@ -140,6 +143,11 @@ async function beforeClose(done: () => void) {
   } catch {
     // 留在對話框
   }
+}
+
+// 取消鈕和 X、Esc 走同一個詢問（2026-12-24）。
+function requestClose() {
+  void beforeClose(() => { open.value = false })
 }
 
 async function submit() {
@@ -263,7 +271,7 @@ async function submit() {
       <div class="contact-log__footer">
         <p class="contact-log__missing" aria-live="polite">{{ missing.length ? `還不能記下：還沒${missing.join('、')}` : '' }}</p>
         <div class="contact-log__buttons">
-          <el-button :disabled="pending" @click="open = false">取消</el-button>
+          <el-button :disabled="pending" @click="requestClose">取消</el-button>
           <el-button type="primary" :loading="pending" :disabled="!canSubmit" @click="submit">記下來</el-button>
         </div>
       </div>

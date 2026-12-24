@@ -18,7 +18,9 @@ from app.booking import access_service, history, schedule_service, slot_service,
 from app.booking.history import Actor
 from app.booking.models import OutboxMessage, VisitException, VisitRequest, VisitRequestStatus, VisitSlot
 from app.notifications import line_parent
-from app.booking.outbox import DAY_CLOSED_RESENDABLE, day_closed_dedupe_key, enqueue_day_closed_email
+from app.booking.outbox import (
+    DAY_CLOSED_RESENDABLE, day_closed_dedupe_key, enqueue_day_closed_email, update_day_closed_reason,
+)
 
 CLOSURE_NOTICE_EVENT = "closure_notice"
 
@@ -112,8 +114,8 @@ async def close_day(
             )
         ) or 0
     else:
-        if notify:
-            # 下面逐筆通知會鎖預約列；改期是先鎖預約、再鎖場次。先依 id 鎖住當天的預約
+        if notify or notify_line:
+            # 只推 LINE 時也一樣（2026-12-24）：下面逐筆通知會鎖預約列；改期是先鎖預約、再鎖場次。先依 id 鎖住當天的預約
             # 再讓 add_exception 鎖場次，兩邊同一個順序，同時改約時才不會互鎖成死結。
             await db.execute(
                 select(VisitRequest.id)
@@ -131,6 +133,9 @@ async def close_day(
 
     out.confirmed_requests = len(visits)
     notified_before = await _notified_ids(db, visits, day)
+    if notified_before and not dry_run:
+        # 還沒寄出的停課通知換成這次的原因（2026-12-24）：原因打錯馬上改，家長才不會收到舊的。
+        await update_day_closed_reason(db, sorted(notified_before), day=day, reason=reason)
     linked = (
         await line_parent.linked_visit_ids(db, [visit.id for visit in visits], line_account)
         if line_account is not None

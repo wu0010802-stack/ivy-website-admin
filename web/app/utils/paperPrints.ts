@@ -481,7 +481,9 @@ export function linesOf(el: Element | null): string[] | null {
       range.setEnd(node, offset + ch.length)
       offset += ch.length
       // 行尾被收掉的空白沒有框：留在原本那一行
-      const rect = range.getClientRects()[0]
+      // WebKit 對換行後的第一個字回兩個框，第一個是上一行行尾、寬度 0 的：取第一個有寬度的，不然每行都多吃下一行一個字（2026-12-24）
+      const rects = Array.from(range.getClientRects())
+      const rect = rects.find((box) => box.width > 0) ?? rects[0]
       if (rect && rect.height > 0) {
         measured = true
         if (line && rect.top - top > rect.height / 2) {
@@ -550,6 +552,17 @@ async function waitImage(img: HTMLImageElement): Promise<HTMLImageElement> {
   return img
 }
 
+/**
+ * CSS 版的照片現在顯影到哪（0–1，2026-12-24）：.print-photo 的 opacity 從 .28 走到 1，和 drawDeveloping 同一條對應。
+ * 讀不到（沒有樣式的環境）當作顯影完。
+ */
+export function cssDevelopProgress(img: Element): number {
+  const opacity = Number.parseFloat(getComputedStyle(img).opacity)
+  return Number.isFinite(opacity) ? Math.min(1, Math.max(0, (opacity - 0.28) / 0.72)) : 1
+}
+/** ease 的反函數：顯影到 d 時已經跑了多少時間（0–1）。CSS 與這裡的曲線不同，用進度對、不用時間對，接手那一刻深淺才一樣。 */
+const unease = (d: number) => (d < 0.5 ? Math.cbrt(d / 4) : 1 - Math.cbrt(2 * (1 - d)) / 2)
+
 // ---- 主入口 ----
 
 export async function mountPaper(
@@ -604,6 +617,12 @@ export async function mountPaper(
   // 接手時 setActive 又整張正面重畫重傳一次（手機 DPR3 約 4.6 MB），畫面上只看得到第二次（2026-11-05）。
   let flipped = initial.flipped ?? false
   let revealed = initial.developed ?? false
+  // 顯影的起跑時間（往前推算）：接手時 CSS 版已經顯影到一半就從那裡接著顯影，不從空白重來（2026-12-24）
+  let revealedAt: number | undefined
+  if (revealed) {
+    const d = cssDevelopProgress(img)
+    revealedAt = d > 0.999 ? Number.NEGATIVE_INFINITY : performance.now() - unease(d) * developMs()
+  }
   let active = initial.active ?? false
   let corner: CornerPose = CORNER_REST
   let disposed = false
@@ -1038,7 +1057,7 @@ export async function mountPaper(
       drawTape(ctx, 'back')
     }
 
-    let develop = revealed ? 1 : 0
+    let develop = revealedAt === undefined ? 0 : ease(Math.min(1, (performance.now() - revealedAt) / developMs()))
     drawFrontBase()
     drawPhoto(develop, active)
     drawBack()
@@ -1327,7 +1346,7 @@ export async function mountPaper(
       },
       startDevelop() {
         if (develop >= 1 || developStart) return
-        developStart = performance.now()
+        developStart = revealedAt ?? performance.now()
         kick()
       },
       redrawFront() {
@@ -1397,6 +1416,8 @@ export async function mountPaper(
     const width = front!.offsetWidth
     if (scene && Math.abs(width - lastWidth) < 1) return
     const token = ++buildToken
+    const activeBefore = active
+    const cornerBefore = corner
     const next = await buildScene()
     if (disposed || token !== buildToken) {
       next?.dispose()
@@ -1406,6 +1427,10 @@ export async function mountPaper(
     scene = next
     lastWidth = width
     if (scene) {
+      // 建場等待期間的翻面、停留、紙角只通知到舊場景，換上新場景後補上（2026-12-24：轉橫拿後馬上點，紙會停在錯的那一面）
+      scene.setFlipped(flipped)
+      if (active !== activeBefore) scene.redrawFront()
+      if (corner !== cornerBefore) scene.redrawCorner()
       if (revealed) scene.startDevelop()
       scene.kick()
     }
@@ -1433,6 +1458,7 @@ export async function mountPaper(
     },
     setRevealed() {
       revealed = true
+      revealedAt ??= performance.now()
       scene?.startDevelop()
     },
     setActive(next) {

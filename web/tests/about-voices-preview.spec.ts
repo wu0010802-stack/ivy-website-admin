@@ -64,6 +64,9 @@ describe('關於頁第四章：即時預覽改家長影片時', () => {
     await nextTick()
     expect(playing()).toEqual([false, false, true, false])
     expect(cards()[2]!.querySelector('iframe')!.getAttribute('src')).toContain(`youtube-nocookie.com/embed/${yihua.testimonials![2]!.youtubeId}`)
+    // 2026-12-24：封面被播放器換掉後，鍵盤焦點要在播放器上，不掉回網頁最外層
+    await nextTick()
+    expect(document.activeElement).toBe(cards()[2]!.querySelector('iframe'))
     play(0)
     await nextTick()
     expect(playing()).toEqual([true, false, false, false])

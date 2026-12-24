@@ -7,6 +7,7 @@ import { expectedStartStaffOptions } from '../../api/labels'
 import type { AdminDetailsUpdate, AdminDetailsUpdateOut, VisitRequestFullOut } from '../../api/types'
 import { detailsNotices, emailError, normalizePhoneInput, phoneError, updateVisitDetails } from '../../api/visitDetails'
 import { notifyWarning } from '../../composables/notify'
+import { useUnsavedChanges } from '../../composables/useUnsavedChanges'
 import { BIRTHDAY_PLACEHOLDER, birthdayDisabled, birthdayStart } from '../../utils/birthday'
 import { taipeiDay } from '../../utils/visitSchedule'
 import DateInput from '../DateInput.vue'
@@ -79,6 +80,9 @@ const changes = computed(() => {
   if (t.expected_start !== b.expected_start) out.expected_start = t.expected_start || null
   return out
 })
+
+// 改到一半按返回鍵、登入逾時：先問或留在原頁（同 ManualVisitDialog，2026-12-24）。
+useUnsavedChanges(computed(() => open.value && Object.keys(changes.value).length > 0), computed(() => open.value && submitting.value))
 
 // 只檢查有改的欄位：沒動的欄位送不出去，舊資料格式不合新規則也不該擋住別的修改。
 const errors = computed<Record<FieldName, string>>(() => {

@@ -264,6 +264,22 @@ async def test_campus_profile_blank_name_address_phone_saves_but_cannot_publish(
 
 
 @pytest.mark.asyncio
+async def test_campus_profile_blank_district_cannot_publish(admin_client):
+    """行政區清空也擋發布：官網寫「高雄 · 」「2021 · 」，後面是空的（2026-12-24）。"""
+    draft = await admin_client.post(
+        "/api/website/v1/admin/content-items/campus_profile/revisions?campus_key=yihua",
+        json={"expected_version": 0, "payload": _campus_profile_payload("義華") | {"district": " "}},
+    )
+    assert draft.status_code == 201, draft.text
+    publish = await admin_client.post(
+        "/api/website/v1/admin/content-items/campus_profile/publish?campus_key=yihua",
+        json={"revision_id": draft.json()["latest_revision"]["id"]},
+    )
+    assert publish.status_code == 409, publish.text
+    assert "行政區不能空白" in publish.json()["detail"]["message"]
+
+
+@pytest.mark.asyncio
 async def test_campus_profile_instagram_youtube_published(admin_client, public_client):
     """2026-09-25 新增 IG／YouTube：有值照存照發布；舊版本沒有這兩欄仍可存（上面
     _campus_profile_payload 就沒帶），存下來補成空字串。"""
@@ -464,3 +480,35 @@ async def test_public_site_read_requires_no_auth(public_client, admin_client):
     response = await public_client.get("/api/website/v1/public/site")
     assert response.status_code == 200
     assert "content" in response.json()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("booking_phone", "expected"), [("07-375-7081", "07-375-9999"), ("073757081", "07-375-9999"), ("0800-000-123", "0800-000-123")])
+async def test_changed_campus_phone_follows_into_booking_config(admin_client, public_client, booking_phone, expected):
+    """來電預約的致電鈕讀預約設定的電話：和五校介紹原本同一支就跟著換，刻意填另一支的不動（2026-12-24）。"""
+    api = "/api/website/v1"
+
+    async def publish(version: int, phone: str) -> None:
+        draft = await admin_client.post(
+            f"{api}/admin/content-items/campus_profile/revisions?campus_key=renwu",
+            json={"expected_version": version, "payload": _campus_profile_payload("仁武校") | {"phone": phone}},
+        )
+        assert draft.status_code == 201, draft.text
+        item = draft.json()
+        done = await admin_client.post(
+            f"{api}/admin/content-items/campus_profile/publish?campus_key=renwu",
+            json={"revision_id": item["latest_revision"]["id"], "expected_published_revision_id": item["current_published_revision_id"]},
+        )
+        assert done.status_code == 200, done.text
+
+    await publish(0, "07-375-7081")
+    config = (await admin_client.get(f"{api}/admin/booking-config/renwu")).json()
+    saved = await admin_client.patch(
+        f"{api}/admin/booking-config/renwu",
+        json={"expected_version": config["version"], "mode": "phone", "phone": booking_phone, "line_url": None, "external_url": None, "message": None},
+    )
+    assert saved.status_code == 200, saved.text
+    await publish(1, "07-375-9999")
+    public = (await public_client.get(f"{api}/public/booking-config/renwu")).json()
+    assert public["phone"] == expected
+    assert (public["version"] != saved.json()["version"]) == (expected != booking_phone)

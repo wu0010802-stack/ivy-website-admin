@@ -31,6 +31,8 @@ router = APIRouter(prefix="/api/website/v1", tags=["content"])
 
 # 已結束（發布、失敗、略過、取消）的排程只列最近這麼多筆；還沒到期的全部列。
 FINISHED_JOBS_LIMIT = 50
+# 分校帳號看不到別校的發布：一批濾完不夠就往更早的補，最多往回看這麼多批，避免一次掃太多。
+RELEASE_PAGE_MAX_BATCHES = 10
 
 
 def _visible_condition(user: User):
@@ -176,7 +178,19 @@ async def list_releases(
 ) -> ReleasePageOut:
     """發布紀錄：每次官網內容切換一筆，新的在前，列出和前一次相比換掉了哪些內容。"""
     require_scope(current_user, "content.read")
-    return await _release_page(db, current_user, limit=max(1, min(limit, 100)), before=before)
+    limit = max(1, min(limit, 100))
+    items: list[ReleaseOut] = []
+    for _ in range(RELEASE_PAGE_MAX_BATCHES):
+        # 先取一批再濾掉看不到的，濾完可能一筆都不剩；不補滿的話畫面會說「還沒有任何發布紀錄」（2026-12-24）。
+        page = await _release_page(db, current_user, limit=limit, before=before)
+        items += page.items
+        if len(items) > limit:
+            # 多出來的留給下一頁：從這一頁最後一筆之後接著讀。
+            return ReleasePageOut(items=items[:limit], next_before=items[limit - 1].created_at)
+        before = page.next_before
+        if before is None or len(items) == limit:
+            break
+    return ReleasePageOut(items=items, next_before=before)
 
 
 @router.post("/admin/releases/{release_id}/restore", response_model=ReleaseRestoreOut)

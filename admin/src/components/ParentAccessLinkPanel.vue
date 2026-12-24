@@ -2,7 +2,8 @@
 import { computed, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { notifyError, notifyWarning } from '../composables/notify'
-import { api, ApiError } from '../api/client'
+import { api } from '../api/client'
+import { apiErrorMessage } from '../api/errors'
 import { formatDateTime, parentDeadlineLabel } from '../api/labels'
 import type { ParentAccessLinkCreatedOut } from '../api/types'
 
@@ -21,6 +22,8 @@ const props = defineProps<{
   // 該校有沒有設定寄信（預約設定 parent_email_enabled）。null＝讀不到或還在讀，
   // 文案照「可能會寄」寫，不誤判成沒設定。
   emailEnabled?: boolean | null
+  // 場次已經開始、還沒標到場（2026-12-24）：寄送端一律略過，不能請櫃台按「重寄」、也不能說會寄到信箱。
+  visitStarted?: boolean
 }>()
 const emit = defineEmits<{ changed: [] }>()
 
@@ -30,20 +33,11 @@ const busy = ref(false)
 const sentByMail = computed(() => Boolean(created.value?.emailed) && props.status === 'confirmed')
 // 確定沒設定寄信：不提寄信，請櫃台自己把連結交給家長。
 const mailOff = computed(() => props.emailEnabled === false)
-// 重新產生時會不會順便寄信：已確認、有 Email、沒確定關閉寄信。
-const mailsNewLink = computed(() => props.status === 'confirmed' && Boolean(props.email) && !mailOff.value)
+// 會不會寄信給家長（重寄確認信、重新產生時順便寄）：已確認、有 Email、沒確定關閉寄信、場次還沒開始。
+const mailsNewLink = computed(() => props.status === 'confirmed' && Boolean(props.email) && !mailOff.value && !props.visitStarted)
 
 // 換到另一筆案件時，不能留著上一筆的連結。
 watch(() => props.visitId, () => { created.value = null })
-
-function errorText(err: unknown, fallback: string): string {
-  if (err instanceof ApiError) {
-    const detail = err.detail as { message?: string } | string | null
-    if (detail && typeof detail === 'object' && detail.message) return detail.message
-    if (typeof detail === 'string') return detail
-  }
-  return fallback
-}
 
 async function generate() {
   if (props.accessLink || created.value) {
@@ -63,7 +57,7 @@ async function generate() {
     if (sentByMail.value) ElMessage.success('新連結已寄到家長信箱')
     emit('changed')
   } catch (err) {
-    notifyError(errorText(err, '產生連結失敗'))
+    notifyError(apiErrorMessage(err, '產生連結失敗'))
   } finally {
     busy.value = false
   }
@@ -75,7 +69,7 @@ async function resend() {
     await api.post(`/admin/visit-requests/${props.visitId}/resend-confirmation`)
     ElMessage.success('已排入寄送，約一分鐘內寄到家長信箱')
   } catch (err) {
-    notifyError(errorText(err, '重寄失敗，請稍後再試'))
+    notifyError(apiErrorMessage(err, '重寄失敗，請稍後再試'))
   } finally {
     busy.value = false
   }
@@ -100,7 +94,7 @@ async function revoke() {
     ElMessage.success('已撤銷，舊連結不能再使用')
     emit('changed')
   } catch (err) {
-    notifyError(errorText(err, '撤銷失敗'))
+    notifyError(apiErrorMessage(err, '撤銷失敗'))
   } finally {
     busy.value = false
   }
@@ -126,6 +120,7 @@ async function copy() {
     <!-- 補登的案件家長沒有自己送出過，不寫「家長已收到」；寄信沒設定時也不提信箱。 -->
     <p class="hint">家長可以用這條連結改場次、修改資料或取消（{{ deadlineHours ? `${parentDeadlineLabel(deadlineHours)}截止` : '截止時間依本校預約設定' }}）。</p>
     <p v-if="mailOff" class="hint access__mail-off">尚未設定寄信，請產生連結後用簡訊或 LINE 交給家長。</p>
+    <p v-else-if="visitStarted && email && status === 'confirmed'" class="hint access__mail-off">參觀時間已過，不會再寄信；需要的話請直接把連結交給家長。</p>
 
     <div v-if="created" class="access__created">
       <el-alert type="warning" :closable="false" show-icon title="連結只顯示這一次" description="離開這頁就看不到了；遺失請重新產生，舊連結會同時失效。" />
@@ -143,7 +138,7 @@ async function copy() {
     <p v-else class="hint">還沒有產生連結。</p>
 
     <div v-if="canHandle" class="access__actions">
-      <el-button v-if="status === 'confirmed' && email && !mailOff" :loading="busy" @click="resend">重寄確認信</el-button>
+      <el-button v-if="mailsNewLink" :loading="busy" @click="resend">重寄確認信</el-button>
       <el-button :loading="busy" @click="generate">{{ accessLink || created ? (mailsNewLink ? '重新產生連結並寄出' : '重新產生連結') : '產生連結' }}</el-button>
       <el-button v-if="accessLink || created" text type="danger" :disabled="busy" @click="revoke">撤銷連結</el-button>
     </div>

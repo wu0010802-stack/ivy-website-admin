@@ -238,7 +238,8 @@ td.mine .ap-cell { background: color-mix(in oklch, var(--white) 82%, var(--ap-re
 .ap-keep { text-spacing-trim: space-all; white-space: nowrap; }
 .ap-paren { margin-inline: -.25em; }
 .ap-keep > .ap-paren:first-child { margin-left: -.3em; }
-.ap-bring { margin-top: 20px; }
+/* 前面加 .ap：上面的 .ap fieldset { margin: 0 } 比單一 class 優先，間距原本沒有生效（2026-12-24）。 */
+.ap .ap-bring { margin-top: 20px; }
 .ap-bring legend { margin-bottom: 8px; font: 600 var(--fs-xs)/1.6 var(--font); letter-spacing: .14em; color: var(--muted); }
 .ap-bring label { position: relative; display: grid; grid-template-columns: 26px minmax(0, 1fr) 52px; align-items: center; gap: 12px; min-height: 52px; border-bottom: 1px dashed var(--ap-rule); cursor: pointer; }
 .ap-bring input { position: absolute; width: 26px; height: 26px; margin: 0; opacity: 0; }

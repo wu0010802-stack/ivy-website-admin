@@ -142,6 +142,32 @@ def day_closed_dedupe_key(visit_request_id: uuid.UUID, day: date) -> str:
 DAY_CLOSED_RESENDABLE = (OutboxStatus.SKIPPED.value, OutboxStatus.FAILED.value)
 
 
+async def update_day_closed_reason(
+    db: AsyncSession, visit_request_ids: list[uuid.UUID], *, day: date, reason: str
+) -> None:
+    """把還排著、一次都沒試寄過的停課通知換成新的原因；狀態與排入時間不動。
+    試寄過或已有管道送出的不改：同一把防重複鍵換了內容再寄，Resend 與 LINE 都不會真的再送一次。"""
+    rows = (
+        await db.scalars(
+            select(OutboxMessage)
+            .where(
+                OutboxMessage.dedupe_key.in_([day_closed_dedupe_key(id_, day) for id_ in visit_request_ids]),
+                OutboxMessage.status == OutboxStatus.PENDING.value,
+                OutboxMessage.attempts == 0,
+                ~exists().where(NotificationDelivery.outbox_message_id == OutboxMessage.id),
+                ~exists().where(LinePnpMessage.outbox_message_id == OutboxMessage.id),
+            )
+            .order_by(OutboxMessage.id)
+            # 鎖到才改：剛好被 worker 認領走的會重新比對狀態而略過，讓它照原內容寄完。
+            .with_for_update(of=OutboxMessage)
+            .execution_options(populate_existing=True)
+        )
+    ).all()
+    for message in rows:
+        if (message.payload or {}).get("reason") != reason:
+            message.payload = {**(message.payload or {}), "reason": reason}
+
+
 async def enqueue_day_closed_email(db: AsyncSession, visit_request, *, day: date, reason: str) -> bool:
     """排一封停課通知（呼叫端已確認有 Email）。同一個去重鍵已經排著或寄出就不再排，回傳是否排入。
     之前那一列被略過或寄送失敗（DAY_CLOSED_RESENDABLE）就用這次的原因重新排入同一列（2026-12-22）；

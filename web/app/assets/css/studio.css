@@ -227,6 +227,8 @@ body .header.is-hero-page:not(.is-scrolled) .brand {--brand-chinese:var(--white)
 }
 body .header.is-hero-page :focus-visible,
 .studio-hero :focus-visible {outline-color:var(--paper)}
+/* 首屏影片鈕的焦點框壓在影片上，米白單色有時只有 2.3:1：外面再墊一圈深綠（2026-12-24）。 */
+.studio-hero #video-play:focus-visible {box-shadow:0 0 0 10px var(--deep)}
 body .is-hero-page .nav-inner a[aria-current] {
   color:inherit;
   text-decoration-thickness:2px;
@@ -242,7 +244,8 @@ body .header.is-hero-page.is-scrolled .header-book {
   border-color:transparent;
   color:var(--deep);
 }
-body .header.is-hero-page.is-scrolled .menu-toggle {
+/* 只管頁首那一列：膠囊裡的選單鈕也吃到 6px，滑過時是方角，其他頁都是圓的（2026-12-24）。 */
+body .header.is-hero-page.is-scrolled .header-top .menu-toggle {
   border-color:rgb(var(--ink) / .2);
   border-radius:6px;
 }
@@ -1051,6 +1054,27 @@ html.menu-locked {overflow:hidden}
 @media(min-width:901px) and (max-width:1000px){.nav-inner{gap:14px}}
 /* 2026-10-04 主選單加「30 週年」變五項：1101–1126px 預約鈕會超出視窗 4–25px，這段把選單間距從 32 收到 20 */
 @media(min-width:1101px) and (max-width:1180px){.nav-inner{gap:20px}}
+
+/* 2026-12-24 瀏覽器字級調大（20、24px）時，桌機展開頁首的字與欄寬都跟著 rem 長大，預約鈕被推出視窗右邊。
+   比照手機（2026-09-29），放不下的寬度把上限定在預設字級的數值；16px 時和上面的規則完全相同。
+   1701 以上放得下五項選單（24px 量過），照舊跟著放大。頁面縮放（Ctrl＋）不受影響。 */
+@media(min-width:901px) and (max-width:1700px) {
+  .brand {--brand-type:min(1.875rem,30px);--brand-crest-size:min(3.5rem,56px);gap:min(.875rem,14px)}
+  .header .nav-inner>a {min-inline-size:min(5.5rem,88px);font-size:min(.9375rem,15px)}
+  .header-top .header-en {font-size:min(.75rem,12px)}
+  .header-top .header-book {font-size:min(.875rem,14px)}
+  .header-book .header-label {font-size:min(.9375rem,15px)}
+}
+@media(min-width:901px) and (max-width:1100px) {
+  .brand {--brand-type:min(1.5rem,24px);--brand-crest-size:min(3rem,48px)}
+  .header .nav-inner>a {min-inline-size:min(4.5rem,72px);font-size:min(.875rem,14px)}
+  .header-book .header-label {font-size:min(.875rem,14px)}
+}
+/* 2026-12-24 Windows 高對比：選單圖示的兩條線是背景色，會被換成系統底色、整個看不見。 */
+@media(forced-colors:active) {
+  body .header .header-top .menu-toggle>span,
+  body .header .header-pill .menu-lines span {background:ButtonText}
+}
 
 /* 舊版 Safari（iOS 15）的後備，2026-11-13：只在不支援的瀏覽器成立，其他瀏覽器畫面不變。說明見 styles.css 檔尾、tests/legacy-safari-20261113.spec.ts。 */
 @supports not (overflow:clip){.belief-backdrop{overflow:hidden}}

@@ -3839,7 +3839,7 @@ export interface paths {
         /**
          * Resend Parent Confirmation
          * @description 重寄預約成功信給家長。連結沿用目前有效的那條（寄件時重算），沒有就補發。
-         *     沒設定寄信（SMTP 或 Resend）時回 409 PARENT_EMAIL_DISABLED：不排信、不記稽核，園方改把連結直接交給家長。
+         *     場次已經開始回 409 RESEND_NOT_AVAILABLE；沒設定寄信（SMTP 或 Resend）時回 409 PARENT_EMAIL_DISABLED：不排信、不記稽核，園方改把連結直接交給家長。
          */
         post: operations["resend_parent_confirmation_api_website_v1_admin_visit_requests__visit_request_id__resend_confirmation_post"];
         delete?: never;
@@ -4667,7 +4667,11 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Parent Update Details */
+        /**
+         * Parent Update Details
+         * @description 改掉收過修改連結的 Email（或電話）會作廢舊連結、換發新的（workflow_service）。回應的 link_reissued 讓家長頁
+         *     講清楚；這台裝置原本就記著這一筆的話，記住的連結也換成新的（2026-12-24），「您已預約…」才不會消失。
+         */
         patch: operations["parent_update_details_api_website_v1_public_visit_manage_me_patch"];
         trace?: never;
     };
@@ -11590,6 +11594,16 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Link Emailed
+             * @default false
+             */
+            link_emailed: boolean;
+            /**
+             * Link Reissued
+             * @default false
+             */
+            link_reissued: boolean;
             /** Parent Name */
             parent_name: string;
             /** Party Size */
@@ -12323,6 +12337,11 @@ export interface components {
             /** Message */
             message: string | null;
             mode: components["schemas"]["BookingMode"];
+            /**
+             * Parent Change Deadline Hours
+             * @default 24
+             */
+            parent_change_deadline_hours: number;
             /**
              * Parent Email Enabled
              * @default false
@@ -24314,6 +24333,7 @@ export interface operations {
             path?: never;
             cookie?: {
                 ivy_parent_session?: string | null;
+                ivy_visit_remember?: string | null;
             };
         };
         requestBody: {

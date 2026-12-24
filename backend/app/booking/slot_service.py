@@ -201,6 +201,20 @@ async def count_booked(db: AsyncSession, slot_id: uuid.UUID) -> int:
     return result.scalar_one()
 
 
+async def phone_already_booked(
+    db: AsyncSession, slot_id: uuid.UUID, phone: str, *, exclude_id: uuid.UUID | None = None
+) -> bool:
+    """這支手機在這一場已經有一筆占名額的預約（2026-11-12：同一支手機同一場次只能有一筆）。官網送單、家長自己
+    改期、家長改電話共用（2026-12-24）；呼叫前要已鎖住場次列，同時送出的才看得到彼此。後台補登與園方改期
+    刻意不擋。exclude_id 是正在改的那一筆。"""
+    stmt = select(VisitRequest.id).where(
+        VisitRequest.slot_id == slot_id, VisitRequest.phone == phone, occupying_condition()
+    )
+    if exclude_id is not None:
+        stmt = stmt.where(VisitRequest.id != exclude_id)
+    return await db.scalar(stmt.limit(1)) is not None
+
+
 async def count_booked_by_slot(db: AsyncSession, slot_ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
     """多個時段的已占名額一次查完（沒有占用的時段不在結果裡）。公開時段查詢
     原本每個時段各查一次，匿名者一個請求就能換到上百次查詢。"""

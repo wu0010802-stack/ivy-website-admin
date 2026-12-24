@@ -4,11 +4,18 @@
 
 export interface StampText { x: number; y: number; size: number; spacing: number; text: string }
 export interface StampShape { kind: 'rect' | 'circle' | 'ellipse'; x: number; y: number; w: number; h: number; r: number; stroke: number; dashed?: boolean }
-export interface StampRing { d: string; size: number; length: number; dots: [number, number, number][] }
+export interface StampRing { d: string; size: number; length: number; spacing: number; dots: [number, number, number][] }
 export interface StampLayout { width: number; height: number; shapes: StampShape[]; texts: StampText[]; ring?: StampRing }
 
 const chars = (text: string) => [...text]
 const round1 = (n: number) => Math.round(n * 10) / 10
+
+/**
+ * 環狀字大約的原字寬（em，不含字距）：中文與全形標點 1；半形空格與數字是 LINE Seed Bold 量到的。
+ * 伺服器量不到字寬，用估的；差一點只會讓整圈略長或略短，左右仍然對稱。
+ */
+const HALF_WIDTH: Record<string, number> = { ' ': 0.24 }
+const naturalEm = (text: string) => chars(text).reduce((sum, c) => sum + (HALF_WIDTH[c] ?? (/[\x21-\x7e]/.test(c) ? 0.67 : 1)), 0)
 
 /** 兩個字以下一行；三個字以上從中間拆兩行（前半多一個字），由左到右讀。 */
 export function splitStampText(text: string): string[] {
@@ -18,10 +25,11 @@ export function splitStampText(text: string): string[] {
   return [list.slice(0, half).join(''), list.slice(half).join('')]
 }
 
-/** 方章：外粗框＋內細框，字拆成一到兩行。 */
+/** 方章：外粗框＋內細框，字拆成一到兩行；一行超過兩個字時縮小到放得進內框（四個字的章不變，2026-12-24）。 */
 export function squareLayout(text: string, size: number): StampLayout {
   const rows = splitStampText(text)
-  const fontSize = size * 0.3
+  const longest = Math.max(1, ...rows.map((row) => chars(row).length))
+  const fontSize = Math.min(size * 0.3, (size * 0.68) / (longest * 1.08))
   const gap = fontSize * 1.08
   const top = size / 2 - ((rows.length - 1) * gap) / 2
   return {
@@ -48,10 +56,13 @@ export function roundLayout({ ring = '', lines, mode = 'label', size }: { ring?:
     const pr = r - size * 0.14
     const ringSize = size * 0.085
     const arc = Math.PI * pr * 0.86
+    const length = Math.min(arc, chars(ring).length * ringSize * 1.35)
     ringInfo = {
       d: `M ${round1(r - pr)} ${r} A ${round1(pr)} ${round1(pr)} 0 1 1 ${round1(r + pr)} ${r} A ${round1(pr)} ${round1(pr)} 0 1 1 ${round1(r - pr)} ${r}`,
       size: round1(ringSize),
-      length: round1(Math.min(arc, chars(ring).length * ringSize * 1.35)),
+      length: round1(length),
+      // 字距自己算，不用 SVG 的 textLength：WebKit 先照原字寬置中，再把多出來的字距全往後推，整圈偏右約 13.5°（2026-12-24）
+      spacing: Math.round(((length - naturalEm(ring) * ringSize) / chars(ring).length) * 100) / 100,
       dots: [[round1(r - pr), round1(r + size * 0.02), round1(size * 0.016)], [round1(r + pr), round1(r + size * 0.02), round1(size * 0.016)]]
     }
   }

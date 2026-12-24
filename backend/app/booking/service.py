@@ -20,7 +20,7 @@ from app.booking.models import (
     VisitRequestStatus,
     VisitSlot,
 )
-from app.booking.exceptions import SlotClosed, SlotFull, SlotNotFound
+from app.booking.exceptions import DuplicateBooking, SlotClosed, SlotFull, SlotNotFound
 from app.booking.outbox import PARENT_VISIT_BOOKED, enqueue_outbox, enqueue_parent_email
 from app.booking.schemas import CONTACT_TIME_LABELS
 from app.common.timezones import now_utc
@@ -44,10 +44,6 @@ class BookingUnavailable(Exception):
 
 class IdempotencyConflict(Exception):
     """同一個 idempotency key 但 body 不同——不能悄悄當成同一筆處理。"""
-
-
-class DuplicateBooking(Exception):
-    """對應 409 ALREADY_BOOKED：同校同場次，這支手機已經有一筆占名額的預約。"""
 
 
 class PhoneSubmissionLimit(Exception):
@@ -260,6 +256,13 @@ async def _validate_submission(
     # 預約，否則名額會被永久佔住、也永遠不會有人來。
     if not slot_service.is_publicly_bookable(slot, now, **slot_service.window_for(config)):
         raise slot_service.SlotNotBookable()
+    # 同一支手機不能把同一個場次約兩次（2026-11-12 QA M4／M5）：回應在路上斷掉後重新整理
+    # 再送、成功後按上一頁再送一次，都是新的 Idempotency-Key，重播擋不到，同一家庭就占掉
+    # 兩個名額。只在鎖內（限流與機器人驗證之後）檢查，不放進不上鎖的預檢：預檢在
+    # Turnstile 之前，放在那裡等於讓人免驗證就能試出「這支手機約了哪一場」。
+    # 排在額滿之前（2026-12-24）：名額 1 的場次，占滿的就是家長自己那筆，先回額滿會讓他改約別場、變成兩筆。
+    if lock_slot and await slot_service.phone_already_booked(db, slot.id, payload["phone"]):
+        raise DuplicateBooking()
     booked = await slot_service.count_booked(db, slot.id)
     if booked >= slot.capacity:
         raise SlotFull()
@@ -274,8 +277,9 @@ async def precheck_submission(
     config_version: int,
 ) -> bool:
     """不上鎖的預檢：與上鎖建立同一份檢查、丟同樣的例外。註定失敗的送單
-    （設定已變、時段已滿…）在機器人驗證與上限計數之前就擋掉，
+    （設定已變、時段已關閉…）在機器人驗證與上限計數之前就擋掉，
     不會白白用掉 Turnstile token 或上限額度。上鎖建立時會再驗一次。
+    例外是額滿（SlotFull）：路由會照常走完驗證與上限，到鎖內才分得出占滿的是不是家長自己那筆（2026-12-24）。
 
     回傳這筆送單會不會占用時段名額（slots 模式）。"""
     config = await db.get(BookingConfig, campus_key)
@@ -365,22 +369,6 @@ async def submit_visit_request(
         now=now,
         lock_slot=True,
     )
-    # 同一支手機不能把同一個場次約兩次（2026-11-12 QA M4／M5）：回應在路上斷掉後重新整理
-    # 再送、成功後按上一頁再送一次，都是新的 Idempotency-Key，重播擋不到，同一家庭就占掉
-    # 兩個名額。只在這裡（鎖內、限流與機器人驗證之後）檢查，不放進不上鎖的預檢：預檢在
-    # Turnstile 之前，放在那裡等於讓人免驗證就能試出「這支手機約了哪一場」。
-    duplicate = await db.scalar(
-        select(VisitRequest.id)
-        .where(
-            VisitRequest.campus_key == campus_key,
-            VisitRequest.slot_id == slot.id,
-            VisitRequest.phone == payload["phone"],
-            slot_service.occupying_condition(),
-        )
-        .limit(1)
-    )
-    if duplicate is not None:
-        raise DuplicateBooking()
     if phone_limit is not None:
         max_per_phone, window = phone_limit
         recent = await db.scalar(

@@ -226,7 +226,7 @@
 .visit-field :is(input,select,textarea):focus-visible {outline:3px solid var(--leaf);outline-offset:2px}
 .visit-field [aria-invalid=true] {border-color:var(--error)}
 .visit-field textarea {resize:vertical;min-height:112px}
-.visit-field-hint {display:block;margin-top:7px;font-size:var(--fs-xs);color:var(--visit-muted);line-height:1.75}
+.visit-field-hint {text-wrap:pretty;display:block;margin-top:7px;font-size:var(--fs-xs);color:var(--visit-muted);line-height:1.75}
 .visit-field-error {color:var(--error);font-size:var(--fs-sm);line-height:1.75;margin:7px 0 0}
 .visit-field-error:empty {display:none}
 .visit-submit-error {padding:14px 16px;border:1px solid var(--error);border-radius:12px;font-size:var(--fs-sm);line-height:1.8;color:var(--error);margin-bottom:24px}
@@ -320,6 +320,9 @@ button.visit-inline-link {padding:0;border:0;background:none;font-family:inherit
 }
 @media(min-width:961px) and (min-height:720px) {
   .visit-campus-aside {position:sticky;top:120px}
+  /* 照片以外約 293px 高、再加黏住的 120px：視窗 720–760px 高時整張放不下，最下面的「更換校區」在畫面外（2026-12-24）。
+     照片跟著視窗收，較高的視窗碰不到這個上限。 */
+  .visit-aside-photo {max-height:calc(100vh - 430px)}
 }
 /* 平板以下：側欄收成一條，排在表單上方；選校卡一列三張。 */
 @media(max-width:960px) {

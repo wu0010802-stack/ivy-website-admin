@@ -318,11 +318,12 @@ def _public_site_meta(payload: dict, today: str) -> dict:
     return {**view, "page_seo": page_seo}
 
 
-_CAMPUS_PROFILE_REQUIRED = (("name", "校名"), ("address", "地址"), ("phone", "參觀專線"))
+_CAMPUS_PROFILE_REQUIRED = (("name", "校名"), ("district", "行政區"), ("address", "地址"), ("phone", "參觀專線"))
 
 
 def _campus_profile_publish_blocker(payload: dict) -> str | None:
-    """校名、地址、參觀專線清空後，官網的五校卡、分校頁和預約頁會出現空白。
+    """校名、行政區、地址、參觀專線清空後，官網的五校卡、分校頁和預約頁會出現空白
+    （行政區空白時留下懸空的「·」，2026-12-24 補上）。
     存草稿照常放行，只擋發布（排程到期、還原也走同一個檢查）。"""
     blank = [label for key, label in _CAMPUS_PROFILE_REQUIRED if not str(payload.get(key) or "").strip()]
     if blank:

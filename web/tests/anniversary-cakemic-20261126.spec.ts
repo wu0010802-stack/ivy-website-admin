@@ -229,7 +229,8 @@ describe('cakemic：AnniversaryCake.vue 的「用麥克風吹」', () => {
     gum.forEach((p) => p.resolve(p.stream))
     await vi.waitFor(() => expect(micBtn().textContent).toContain('關掉麥克風'))
     expect(micBtn().disabled).toBe(false)
-    expect(micBtn().getAttribute('aria-pressed')).toBe('true')
+    // 名稱已經會變（用麥克風吹／關掉麥克風），不再另外標 aria-pressed，讀屏才不會念成相反的意思（2026-12-24）
+    expect(micBtn().hasAttribute('aria-pressed')).toBe(false)
 
     app.unmount()
     app = null

@@ -46,7 +46,7 @@ const LAYERS = [
           <ellipse v-else :cx="shape.x" :cy="shape.y" :rx="shape.w" :ry="shape.h" fill="none" stroke="currentColor" :stroke-width="shape.stroke" :stroke-dasharray="shape.dashed ? '3 3' : undefined" />
         </template>
         <template v-if="layout.ring">
-          <text :font-size="layout.ring.size"><textPath :href="`#${ringId}`" startOffset="25%" text-anchor="middle" :textLength="layout.ring.length" lengthAdjust="spacing">{{ ring }}</textPath></text>
+          <text :font-size="layout.ring.size" :letter-spacing="layout.ring.spacing"><textPath :href="`#${ringId}`" startOffset="25%" text-anchor="middle">{{ ring }}</textPath></text>
           <circle v-for="(dot, i) in layout.ring.dots" :key="`dot-${i}`" :cx="dot[0]" :cy="dot[1]" :r="dot[2]" fill="currentColor" />
         </template>
         <text v-for="(line, i) in layout.texts" :key="`t-${i}`" :x="line.x" :y="line.y" text-anchor="middle" dominant-baseline="central" :font-size="line.size" :letter-spacing="line.spacing">{{ line.text }}</text>

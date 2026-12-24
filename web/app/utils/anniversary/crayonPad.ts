@@ -79,7 +79,7 @@ export interface CrayonPad {
 /** 一筆：顏色＋線段（每段 5 個數：起點 x/W、y/H，終點 x/W、y/H，半徑 / min(W,H)） */
 interface Stroke { color: [number, number, number]; segs: number[] }
 
-export async function mountCrayonPad(canvas: HTMLCanvasElement, opts: { color: string; colors?: readonly string[]; guide: boolean; onStrokes?: (n: number) => void }): Promise<CrayonPad | null> {
+export async function mountCrayonPad(canvas: HTMLCanvasElement, opts: { color: string; colors?: readonly string[]; guide: boolean; onStrokes?: (n: number) => void; onLost?: (lost: boolean) => void }): Promise<CrayonPad | null> {
   const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: true, premultipliedAlpha: true })
   if (!gl) return null
   const box = canvas.parentElement!
@@ -91,46 +91,50 @@ export async function mountCrayonPad(canvas: HTMLCanvasElement, opts: { color: s
   const palette = new Map<string, [number, number, number]>(forcedColorsActive() ? [] : (opts.colors ?? []).map((c) => [c, cssColorRGB(c)] as const))
   const rgbOf = (c: string) => (forcedColorsActive() ? undefined : palette.get(c)) ?? cssColorRGB(c)
   let color = rgbOf(opts.color)
+  // 畫圖要用的程式、頂點、紙紋。WebGL 被系統收走再還回來時全部要重建（2026-12-24），所以包成一個函式。
   // 紙紋在 worker 解碼（同 paperGL 的貼圖），上傳後就釋放
-  const paperImg = await loadTexImage(ANNI_MEDIA.paper)
+  const build = (paperImg: Awaited<ReturnType<typeof loadTexImage>>) => {
+    const compile = (vs: string, fs: string, attrs: string[]) => {
+      const sh = (t: number, s: string) => { const x = gl.createShader(t)!; gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x) ?? ''); return x }
+      const p = gl.createProgram()!
+      gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs))
+      attrs.forEach((a, i) => gl.bindAttribLocation(p, i, a))
+      gl.linkProgram(p)
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? '')
+      const u = (n: string) => gl.getUniformLocation(p, n)
+      return { p, u }
+    }
+    const segP = compile(SEG_VS, SEG_FS, ['aPos', 'aSeg', 'aR'])
+    const depP = compile(QUAD_VS, DEPOSIT_FS, ['aP'])
+    const showP = compile(QUAD_VS, SHOW_FS, ['aP'])
 
-  const compile = (vs: string, fs: string, attrs: string[]) => {
-    const sh = (t: number, s: string) => { const x = gl.createShader(t)!; gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x) ?? ''); return x }
-    const p = gl.createProgram()!
-    gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs))
-    attrs.forEach((a, i) => gl.bindAttribLocation(p, i, a))
-    gl.linkProgram(p)
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? '')
-    const u = (n: string) => gl.getUniformLocation(p, n)
-    return { p, u }
+    const quad = gl.createVertexArray()!
+    gl.bindVertexArray(quad)
+    const qb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, qb)
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW)
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
+    const segVao = gl.createVertexArray()!
+    gl.bindVertexArray(segVao)
+    const sb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, sb)
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 28, 0)
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 28, 8)
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 28, 24)
+    gl.bindVertexArray(null)
+
+    const paperTex = gl.createTexture()!
+    gl.bindTexture(gl.TEXTURE_2D, paperTex)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, paperImg)
+    releaseTexImage(paperImg)
+    gl.generateMipmap(gl.TEXTURE_2D)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+    return { segP, depP, showP, quad, segVao, sb, paperTex }
   }
-  const segP = compile(SEG_VS, SEG_FS, ['aPos', 'aSeg', 'aR'])
-  const depP = compile(QUAD_VS, DEPOSIT_FS, ['aP'])
-  const showP = compile(QUAD_VS, SHOW_FS, ['aP'])
-
-  const quad = gl.createVertexArray()!
-  gl.bindVertexArray(quad)
-  const qb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, qb)
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW)
-  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
-  const segVao = gl.createVertexArray()!
-  gl.bindVertexArray(segVao)
-  const sb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, sb)
-  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 28, 0)
-  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 28, 8)
-  gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 28, 24)
-  gl.bindVertexArray(null)
-
-  const paperTex = gl.createTexture()!
-  gl.bindTexture(gl.TEXTURE_2D, paperTex)
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, paperImg)
-  releaseTexImage(paperImg)
-  gl.generateMipmap(gl.TEXTURE_2D)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+  let res = build(await loadTexImage(ANNI_MEDIA.paper))
 
   let W = 0, H = 0, dpr = 1
   let paint: Target | null = null, stroke: Target | null = null
+  let lost = false, destroyed = false, stopReplay: (() => void) | null = null
   const target = (w: number, h: number): Target => {
     const tex = gl.createTexture()!
     gl.bindTexture(gl.TEXTURE_2D, tex)
@@ -148,6 +152,7 @@ export async function mountCrayonPad(canvas: HTMLCanvasElement, opts: { color: s
 
   // 尺寸改變時保留已經畫好的內容：複製舊的顏料層並縮放
   const resize = () => {
+    if (lost) return
     const nd = Math.min(devicePixelRatio || 1, 2)
     const nw = Math.max(2, Math.round(box.clientWidth * nd)), nh = Math.max(2, Math.round(box.clientHeight * nd))
     if (nw === W && nh === H) return
@@ -167,33 +172,35 @@ export async function mountCrayonPad(canvas: HTMLCanvasElement, opts: { color: s
     show()
   }
 
-  const fullQuad = () => { gl.bindVertexArray(quad); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4) }
-  const deposit = (to: WebGLFramebuffer | null) => {
-    gl.useProgram(depP.p)
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, stroke!.tex); gl.uniform1i(depP.u('uStroke'), 0)
-    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, paperTex); gl.uniform1i(depP.u('uPaper'), 1)
-    gl.uniform3fv(depP.u('uColor'), color)
-    gl.uniform2f(depP.u('uRes'), W, H)
+  const fullQuad = () => { gl.bindVertexArray(res.quad); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4) }
+  const deposit = (to: WebGLFramebuffer | null, rgb = color) => {
+    gl.useProgram(res.depP.p)
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, stroke!.tex); gl.uniform1i(res.depP.u('uStroke'), 0)
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, res.paperTex); gl.uniform1i(res.depP.u('uPaper'), 1)
+    gl.uniform3fv(res.depP.u('uColor'), rgb)
+    gl.uniform2f(res.depP.u('uRes'), W, H)
     gl.bindFramebuffer(gl.FRAMEBUFFER, to)
     gl.viewport(0, 0, W, H)
     gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
     fullQuad()
     gl.disable(gl.BLEND)
   }
-  const show = (withStroke = drawing) => {
+  const show = (withStroke = drawing, rgb = color) => {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     gl.viewport(0, 0, W, H)
-    gl.useProgram(showP.p)
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, paint!.tex); gl.uniform1i(showP.u('uPaint'), 0)
-    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, paperTex); gl.uniform1i(showP.u('uPaper'), 1)
-    gl.uniform3fv(showP.u('uPaperCol'), paperCol)
-    gl.uniform2f(showP.u('uRes'), W, H)
+    gl.useProgram(res.showP.p)
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, paint!.tex); gl.uniform1i(res.showP.u('uPaint'), 0)
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, res.paperTex); gl.uniform1i(res.showP.u('uPaper'), 1)
+    gl.uniform3fv(res.showP.u('uPaperCol'), paperCol)
+    gl.uniform2f(res.showP.u('uRes'), W, H)
     fullQuad()
-    if (withStroke) deposit(null)
+    if (withStroke) deposit(null, rgb)
   }
 
   // ── 筆畫 ──
   let drawing = false, last: [number, number, number] | null = null, pending: number[] = [], raf = 0
+  /** 正在畫的那一指：第二指、手掌碰到畫紙都不收，不然兩邊的位置會接成一條線（2026-12-24） */
+  let drawingId = -1
   let replaying = false, cur: Stroke | null = null, lastMove = 0
   const log: Stroke[] = []
   const baseR = () => Math.max(3, Math.min(W, H) * 0.0105)
@@ -225,10 +232,10 @@ export async function mountCrayonPad(canvas: HTMLCanvasElement, opts: { color: s
     if (!pending.length || !stroke) return false
     gl.bindFramebuffer(gl.FRAMEBUFFER, stroke.fbo)
     gl.viewport(0, 0, W, H)
-    gl.useProgram(segP.p)
-    gl.uniform2f(segP.u('uRes'), W, H)
-    gl.bindVertexArray(segVao)
-    gl.bindBuffer(gl.ARRAY_BUFFER, sb)
+    gl.useProgram(res.segP.p)
+    gl.uniform2f(res.segP.u('uRes'), W, H)
+    gl.bindVertexArray(res.segVao)
+    gl.bindBuffer(gl.ARRAY_BUFFER, res.sb)
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pending), gl.DYNAMIC_DRAW)
     gl.enable(gl.BLEND); gl.blendEquation(gl.MAX)
     gl.drawArrays(gl.TRIANGLES, 0, pending.length / 7)
@@ -243,7 +250,9 @@ export async function mountCrayonPad(canvas: HTMLCanvasElement, opts: { color: s
     return [(e.clientX - r.left) * W / r.width, (r.bottom - e.clientY) * H / r.height, p]
   }
   const down = (e: PointerEvent) => {
-    if (e.button > 0 || replaying) return
+    if (e.button > 0 || replaying || lost || (drawing && e.pointerId !== drawingId)) return
+    up()
+    drawingId = e.pointerId
     canvas.setPointerCapture(e.pointerId)
     drawing = true
     cur = { color: [...color] as [number, number, number], segs: [] }
@@ -253,7 +262,7 @@ export async function mountCrayonPad(canvas: HTMLCanvasElement, opts: { color: s
     e.preventDefault()
   }
   const move = (e: PointerEvent) => {
-    if (!drawing || !last) return
+    if (!drawing || !last || e.pointerId !== drawingId) return
     const evs = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [e]
     let dist = 0
     for (const ev of evs.length ? evs : [e]) {
@@ -270,8 +279,8 @@ export async function mountCrayonPad(canvas: HTMLCanvasElement, opts: { color: s
     lastMove = e.timeStamp
     scratch(Math.min(1, dist / dt / 1.6))
   }
-  const up = () => {
-    if (!drawing) return
+  const up = (e?: PointerEvent) => {
+    if (!drawing || (e && e.pointerId !== drawingId)) return
     flush()
     drawing = false
     last = null
@@ -285,15 +294,12 @@ export async function mountCrayonPad(canvas: HTMLCanvasElement, opts: { color: s
   /** 依記錄從空白重畫（復原用）：每一筆照原本的顏色沉積到顏料層 */
   const rebuild = () => {
     clearTarget(paint)
-    const keep = color
     for (const st of log) {
       clearTarget(stroke)
       pushLogged(st.segs, 0, st.segs.length / 5)
       rasterize()
-      color = st.color
-      deposit(paint!.fbo)
+      deposit(paint!.fbo, st.color)
     }
-    color = keep
     clearTarget(stroke)
     show(false)
   }
@@ -322,8 +328,39 @@ export async function mountCrayonPad(canvas: HTMLCanvasElement, opts: { color: s
   ro.observe(box)
   resize()
 
+  // ── WebGL 被系統收走、又還回來（2026-12-24） ──
+  // 筆畫都在 log：收走時先停手，還回來就重建資源、照記錄重畫。還沒還回來（或重建失敗）時由頁面停用按鈕並說明。
+  const onContextLost = (e: Event) => {
+    e.preventDefault() // 不擋掉預設行為，瀏覽器就不會再還回來
+    if (lost) return
+    lost = true
+    cancelAnimationFrame(raf); raf = 0
+    pending = []
+    if (cur?.segs.length) { log.push(cur); opts.onStrokes?.(log.length) }
+    drawing = false; last = null; cur = null
+    stopScratch()
+    stopReplay?.()
+    opts.onLost?.(true)
+  }
+  const onContextRestored = async () => {
+    try {
+      const paperImg = await loadTexImage(ANNI_MEDIA.paper)
+      if (destroyed || gl.isContextLost()) { releaseTexImage(paperImg); return }
+      res = build(paperImg)
+      paint = stroke = null
+      W = H = 0
+      lost = false
+      resize()
+      rebuild()
+      opts.onLost?.(false)
+    } catch (e) { lost = true; console.error(e) }
+  }
+  canvas.addEventListener('webglcontextlost', onContextLost)
+  canvas.addEventListener('webglcontextrestored', onContextRestored)
+
   /** 存成 PNG：底下加一條紙邊印上「常春藤 30 週年」 */
   const saveBlob = (): Promise<Blob | null> => {
+    if (lost) return Promise.resolve(null)
     up()
     show(false)
     const foot = Math.round(H * 0.12)
@@ -354,7 +391,7 @@ export async function mountCrayonPad(canvas: HTMLCanvasElement, opts: { color: s
     },
     undo() {
       up()
-      if (replaying || !log.length) return false
+      if (replaying || lost || !log.length) return false
       log.pop()
       rebuild()
       opts.onStrokes?.(log.length)
@@ -362,28 +399,29 @@ export async function mountCrayonPad(canvas: HTMLCanvasElement, opts: { color: s
     },
     replay() {
       up()
-      if (replaying || !log.length) return Promise.resolve()
+      if (replaying || lost || !log.length) return Promise.resolve()
       replaying = true
       const total = log.reduce((n, st) => n + st.segs.length / 5, 0)
       const duration = Math.min(6000, Math.max(2000, total * 7))
       clearTarget(paint); clearTarget(stroke); show(false)
-      const keep = color
       let si = 0, ki = 0, t0 = performance.now(), done = 0
       return new Promise<void>((resolve) => {
+        stopReplay = () => { stopReplay = null; replaying = false; resolve() }
         const step = (now: number) => {
+          if (!replaying) return
           const target = Math.min(total, Math.ceil(total * (now - t0) / duration))
           while (done < target && si < log.length) {
             const st = log[si]!, n = st.segs.length / 5
             const take = Math.min(n - ki, target - done)
             pushLogged(st.segs, ki, ki + take)
             rasterize()
-            color = st.color
             ki += take; done += take
-            if (ki >= n) { deposit(paint!.fbo); clearTarget(stroke); si++; ki = 0 }
+            if (ki >= n) { deposit(paint!.fbo, st.color); clearTarget(stroke); si++; ki = 0 }
           }
-          show(si < log.length && ki > 0)
+          // 重播用每一筆自己的顏色，不借用目前選的那支：途中換蠟筆才不會被蓋回去（2026-12-24）
+          show(si < log.length && ki > 0, log[si]?.color)
           if (si < log.length) requestAnimationFrame(step)
-          else { color = keep; replaying = false; show(false); resolve() }
+          else { stopReplay = null; replaying = false; show(false); resolve() }
         }
         requestAnimationFrame(step)
       })
@@ -397,6 +435,11 @@ export async function mountCrayonPad(canvas: HTMLCanvasElement, opts: { color: s
       return lastUrl
     },
     destroy() {
+      destroyed = true
+      stopReplay?.()
+      // 下面會主動收掉 WebGL，那不是「被系統收走」
+      canvas.removeEventListener('webglcontextlost', onContextLost)
+      canvas.removeEventListener('webglcontextrestored', onContextRestored)
       ro.disconnect()
       canvas.removeEventListener('pointerdown', down)
       canvas.removeEventListener('pointermove', move)

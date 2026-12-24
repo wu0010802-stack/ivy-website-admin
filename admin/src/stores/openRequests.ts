@@ -20,6 +20,8 @@ export const useOpenRequestsStore = defineStore('openRequests', () => {
   let inflight: Promise<OpenRequestCounts> | null = null
   // 登出（reset）後才回來的舊請求不能算數：數字與總覽彙總（含家長姓名）屬於上一位使用者。
   let session = 0
+  // 最後送出的那一次讀取：先送出、較晚回來的舊回應改用它的結果。
+  let latest: Promise<OpenRequestCounts> | null = null
 
   function apply(counts: OpenRequestCounts): void {
     myNotices.value = counts.my_unread_notifications ?? 0
@@ -28,21 +30,30 @@ export const useOpenRequestsStore = defineStore('openRequests', () => {
 
   // 讀一次完整的總覽彙總並更新側欄數字；已經有請求在路上就等同一個。
   // 讀取失敗會往上拋，總覽要把錯誤顯示出來（側欄的 refresh 自己吞掉）。
-  function loadSummary<T extends OpenRequestCounts>(): Promise<T> {
-    if (!inflight) {
+  // fresh：剛寫入（標記到場、取消…）之後的重讀，不沿用寫入前就送出的請求（2026-12-24）：那份回應沒有剛才的修改，
+  // 名單會像沒標成功。被取代的舊請求回來時也改交出新的那份，不會倒退。
+  function loadSummary<T extends OpenRequestCounts>(options: { fresh?: boolean } = {}): Promise<T> {
+    if (!inflight || options.fresh) {
       const started = session
-      const request = api.get<T>('/admin/dashboard')
-        .then((summary) => { if (started === session) apply(summary); return summary })
+      const request: Promise<T> = api.get<T>('/admin/dashboard')
+        .then((summary) => {
+          if (started !== session) return summary
+          if (latest && latest !== request) return (latest as Promise<T>).catch(() => summary)
+          apply(summary)
+          return summary
+        })
         .finally(() => { if (inflight === request) inflight = null })
       inflight = request
+      latest = request
     }
     return inflight as Promise<T>
   }
 
+  // force：案件剛被改過，一定要重新讀。
   async function refresh(force = false): Promise<void> {
     if (!inflight && !force && Date.now() - fetchedAt < STALE_MS) return
     try {
-      await loadSummary()
+      await loadSummary({ fresh: force })
     } catch {
       // 數字只是提醒，讀不到就維持上一次的值，不打斷操作。
     }
@@ -54,7 +65,13 @@ export const useOpenRequestsStore = defineStore('openRequests', () => {
     // 下一位登入的人要重新讀，不接上一個人還在路上的請求。
     session += 1
     inflight = null
+    latest = null
   }
 
-  return { myNotices, apply, loadSummary, refresh, reset }
+  /** 在發布紀錄頁標了已讀：頁首的未讀數當場跟著減（'all' 歸零），不等下次重讀（2026-12-24）。 */
+  function noticesRead(count: number | 'all'): void {
+    myNotices.value = count === 'all' ? 0 : Math.max(0, myNotices.value - count)
+  }
+
+  return { myNotices, noticesRead, apply, loadSummary, refresh, reset }
 })

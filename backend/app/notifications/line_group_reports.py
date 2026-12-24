@@ -13,17 +13,18 @@ import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import Date, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.admissions import facts, follow_up
 from app.admissions.models import RecruitmentVisit
 from app.booking import exclusion, pending_kinds, slot_service
 from app.booking.attention import needs_attention_condition
-from app.booking.models import BookingConfig, VisitException, VisitRequest, VisitRequestStatus, VisitSlot
+from app.booking.models import BookingConfig, VisitException, VisitRequest, VisitRequestEvent, VisitRequestStatus, VisitSlot
 from app.campuses.models import CAMPUS_KEYS, Campus
 from app.common.timezones import OPERATING_TZ, local_day_bounds_utc, now_utc, today_local
 from app.config import Settings
+from app.content import service as content_service
 from app.notifications import line_accounts
 from app.notifications.line_flex import DEPOSIT_NOTE, FollowUpRow
 from app.operations import booking_outcomes_service
@@ -53,7 +54,13 @@ def ordered(keys: list[str]) -> list[str]:
 
 
 async def campus_names(db: AsyncSession) -> dict[str, str]:
-    return {key: name for key, name in (await db.execute(select(Campus.key, Campus.name))).all()}
+    """校區 → 校名：先讀已發布的「五校介紹」，和官網、確認信同一個來源（2026-12-24；campuses.name 只在初始化時寫入，
+    後台改校名不會動到它），沒發布過才用它。"""
+    names = {key: name for key, name in (await db.execute(select(Campus.key, Campus.name))).all()}
+    for key in names:
+        profile = await content_service.published_payload(db, "campus_profile", key) or {}
+        names[key] = str(profile.get("name") or "").strip() or names[key]
+    return names
 
 
 def _md(day: date) -> str:
@@ -344,19 +351,35 @@ def _rate_text(completed: int, no_show: int) -> str:
     return "—" if marked == 0 else f"{round(completed * 100 / marked)}%"
 
 
+def _visited_on():
+    """參觀日，同後台案件列表（booking/admin_visit_routes.py `_visited_on_column`）：有場次用場次日期；提早到場、
+    場次已釋出的已完成案件改取最後一筆 completed 歷程的台北日期。"""
+    completed_on = (
+        select(func.max(cast(func.timezone(OPERATING_TZ.key, VisitRequestEvent.created_at), Date)))
+        .where(
+            VisitRequestEvent.visit_request_id == VisitRequest.id,
+            VisitRequestEvent.event_type == "completed",
+            VisitRequest.status == VisitRequestStatus.COMPLETED.value,
+        )
+        .correlate(VisitRequest)
+        .scalar_subquery()
+    )
+    return func.coalesce(VisitSlot.slot_date, completed_on)
+
+
 async def visited_counts(db: AsyncSession, campuses: list[str], start: date, end: date) -> dict[str, dict[str, int]]:
-    """場次日期在 [start, end] 的參觀裡，已到場／未到場各幾筆（依參觀日；排除測試／重複案件）。"""
+    """參觀日在 [start, end] 的參觀裡，已到場／未到場各幾筆（排除測試／重複案件）。提早到場、場次已釋出的
+    算在標記到場那天（2026-12-24；原本只看場次日期，這些家長整個漏算）。"""
     counts = {key: {"completed": 0, "no_show": 0} for key in campuses}
     if not campuses:
         return counts
     rows = await db.execute(
         select(VisitRequest.campus_key, VisitRequest.status, func.count())
-        .join(VisitSlot, VisitRequest.slot_id == VisitSlot.id)
+        .outerjoin(VisitSlot, VisitRequest.slot_id == VisitSlot.id)
         .where(
             VisitRequest.campus_key.in_(campuses),
             VisitRequest.status.in_((VisitRequestStatus.COMPLETED.value, VisitRequestStatus.NO_SHOW.value)),
-            VisitSlot.slot_date >= start,
-            VisitSlot.slot_date <= end,
+            _visited_on().between(start, end),
             exclusion.not_excluded(),
         )
         .group_by(VisitRequest.campus_key, VisitRequest.status)

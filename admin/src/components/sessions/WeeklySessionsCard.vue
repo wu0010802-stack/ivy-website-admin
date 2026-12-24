@@ -119,7 +119,8 @@ async function save(options: { open?: boolean } = {}) {
   const open = (options.open ?? true) && opensBooking.value
   if (open) {
     try {
-      await ElMessageBox.confirm('家長從現在起可以在官網預約這些場次。', '儲存並開放線上預約？', { confirmButtonText: '儲存並開放', cancelButtonText: '先不要', type: 'info' })
+      const note = bookingConfig.value?.message?.trim()
+      await ElMessageBox.confirm(`家長從現在起可以在官網預約這些場次。${note ? `官網目前的說明「${note}」會一併拿掉；要另外寫說明，之後到「各校預約方式」填。` : ''}`, '儲存並開放線上預約？', { confirmButtonText: '儲存並開放', cancelButtonText: '先不要', type: 'info' })
     } catch { return }
   }
   saving.value = true
@@ -162,14 +163,15 @@ async function save(options: { open?: boolean } = {}) {
 async function openBooking() {
   try {
     const config = await api.get<BookingConfig>(`/admin/booking-config/${props.campusKey}`)
-    // 後端一律寫入這四個欄位，沒帶的會被清成空：把原值帶回去，只改預約方式。
+    // 後端一律寫入這四個欄位，沒帶的會被清成空：聯絡方式把原值帶回去。
+    // 說明不帶：那是給原本的方式寫的（「線上預約即將開放，歡迎來電洽詢」），開放後留著，家長會以為還不能約（2026-12-24）。
     bookingConfig.value = await api.patch<BookingConfig>(`/admin/booking-config/${props.campusKey}`, {
       expected_version: config.version,
       mode: 'slots',
       line_url: config.line_url ?? null,
       phone: config.phone ?? null,
       external_url: config.external_url ?? null,
-      message: config.message ?? null,
+      message: config.mode === 'slots' ? config.message ?? null : null,
     })
     ElMessage.success('已開放線上預約')
   } catch (err) {

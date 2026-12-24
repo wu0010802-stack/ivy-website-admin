@@ -151,6 +151,11 @@ def _require_same_visit_request(visit_request: VisitRequest, expected_id: uuid.U
         )
 
 
+def _already_booked(message: str) -> HTTPException:
+    """同一支手機同一場次只能有一筆有效預約（2026-12-24 起家長改期、改電話也擋，代碼同官網送單）。"""
+    return _conflict("ALREADY_BOOKED", message)
+
+
 async def _parent_output(db: AsyncSession, visit_request: VisitRequest) -> ParentVisitRequestOut:
     campus = await db.get(Campus, visit_request.campus_key)
     config = await db.get(BookingConfig, visit_request.campus_key)
@@ -410,6 +415,9 @@ async def parent_reschedule(
     except workflow_service.SlotFull as exc:
         await db.rollback()
         raise _conflict("SLOT_FULL", "這個場次剛好額滿了，請選擇其他場次") from exc
+    except workflow_service.DuplicateBooking as exc:
+        await db.rollback()
+        raise _already_booked("這支手機在這個場次已經有另一筆預約，請選擇其他場次，或直接聯絡園所") from exc
     except slot_service.SlotNotBookable as exc:
         await db.rollback()
         raise _conflict("SLOT_NOT_BOOKABLE", "這個場次目前無法預約") from exc
@@ -432,8 +440,11 @@ async def parent_update_details(
     response: Response,
     request: Request,
     session_token: str | None = Cookie(default=None, alias=PARENT_SESSION_COOKIE),
+    remembered: str | None = Cookie(default=None, alias=remember.REMEMBER_COOKIE),
     db: AsyncSession = Depends(get_db_session),
 ) -> ParentVisitRequestOut:
+    """改掉收過修改連結的 Email（或電話）會作廢舊連結、換發新的（workflow_service）。回應的 link_reissued 讓家長頁
+    講清楚；這台裝置原本就記著這一筆的話，記住的連結也換成新的（2026-12-24），「您已預約…」才不會消失。"""
     response.headers["Cache-Control"] = "private, no-store"
     visit_request = await _require_parent_session(db, session_token)
     _require_same_visit_request(visit_request, payload.visit_request_id)
@@ -445,13 +456,18 @@ async def parent_update_details(
     visit_request_id = visit_request.id
     await require_case_quota(request, PARENT_EDIT_PER_CASE, visit_request_id)
     await require_change_window(db, visit_request, locked=True, session_token=session_token)
+    settings = request.app.state.settings
+    link_before = await access_service.active_access_token(db, visit_request_id)
+    # 只換「本來就記著這一筆」的裝置：從信裡開連結的共用電腦、記著另一筆預約的裝置都不動。
+    remembered_visit = await access_service.visit_request_for_token(db, remembered) if remembered else None
+    remembers_this = remembered_visit is not None and remembered_visit.id == visit_request_id
     try:
         changed = await workflow_service.update_details_by_parent(
             db,
             visit_request,
             payload.changes(),
             expected_version=payload.expected_version,
-            access_secret=request.app.state.settings.session_secret,
+            access_secret=settings.session_secret,
             keep_session_id=access_service.session_id_of(session_token),
         )
     except workflow_service.InvalidTransition as exc:
@@ -464,6 +480,11 @@ async def parent_update_details(
             "這筆預約剛被修改過，請重新載入後再改",
             current_version=exc.current_version,
         ) from exc
+    except workflow_service.DuplicateBooking as exc:
+        await db.rollback()
+        # 這裡也記一次：否則拿著修改連結的人可以一支一支手機試出誰約了同一場。
+        await count_case_change(request, PARENT_EDIT_PER_CASE, visit_request_id)
+        raise _already_booked("這支手機在這個場次已經有另一筆預約，不能改成這支；需要協助請直接聯絡園所") from exc
     except workflow_service.ParentEditLimitReached as exc:
         await db.rollback()
         raise HTTPException(
@@ -471,11 +492,23 @@ async def parent_update_details(
             detail={"code": "RATE_LIMITED", "message": "這筆預約今天已經修改很多次了，請明天再試，或直接聯絡園所"},
             headers={"Retry-After": str(PARENT_EDIT_PER_CASE.window_seconds)},
         ) from exc
+    link_after = await access_service.active_access_token(db, visit_request_id)
+    link_reissued = link_before is not None and link_after is not None and link_after.id != link_before.id
+    new_access = (
+        await access_service.current_access(db, visit_request_id, secret=settings.session_secret)
+        if link_reissued
+        else None
+    )
     await db.commit()
     if changed:
         # 沒有實際變更時什麼都沒寫、也不寄信，不吃額度。
         await count_case_change(request, PARENT_EDIT_PER_CASE, visit_request_id)
-    return await _parent_output(db, visit_request)
+    if new_access is not None and remembers_this:
+        remember.set_cookie(response, settings, *new_access)
+    output = await _parent_output(db, visit_request)
+    output.link_reissued = link_reissued
+    output.link_emailed = link_reissued and bool(visit_request.email) and parent_email_enabled(request)
+    return output
 
 
 # ---------------------------------------------------------------------------
@@ -499,6 +532,10 @@ async def _lock_with_current_slot(db: AsyncSession, visit_request: VisitRequest)
     loaded_slot_id = visit_request.slot.id if visit_request.slot is not None else None
     if loaded_slot_id != visit_request.slot_id:
         await db.refresh(visit_request, attribute_names=["slot"])
+
+
+def _visit_started(visit_request: VisitRequest) -> bool:
+    return visit_request.slot is not None and slot_service.has_started(visit_request.slot)
 
 
 @router.post("/admin/visit-requests/{visit_request_id}/access-link", response_model=ParentAccessLinkCreatedOut)
@@ -542,7 +579,9 @@ async def create_parent_access_link(
     # 重新產生是為了切斷外流的連結：拿外流連結綁了 LINE 的人也要一起切斷，否則新連結照樣推到他的 LINE
     # （2026-11-16 審查）。家長要用 LINE 收，拿到新連結後再綁一次。
     await line_parent.unlink(db, visit_request_id)
-    mail_parent = bool(visit_request.email)
+    # 場次已經開始的，寄送端一律略過（notifications/service._dispatch_parent_email）：不排，emailed 回 False，
+    # 後台才會請園方直接把連結交給家長（2026-12-24）。
+    mail_parent = bool(visit_request.email) and not _visit_started(visit_request)
     if mail_parent:
         # 沒設定寄信也照排，但下一輪背景工作會把這封標成略過（notifications/service._dispatch_parent_email：
         # 沒有寄信管道就回 False），之後才設好寄信也不會補寄；所以 emailed 在沒設定寄信時是 False，
@@ -590,7 +629,7 @@ async def resend_parent_confirmation(
     db: AsyncSession = Depends(get_db_session),
 ) -> ResendConfirmationOut:
     """重寄預約成功信給家長。連結沿用目前有效的那條（寄件時重算），沒有就補發。
-    沒設定寄信（SMTP 或 Resend）時回 409 PARENT_EMAIL_DISABLED：不排信、不記稽核，園方改把連結直接交給家長。"""
+    場次已經開始回 409 RESEND_NOT_AVAILABLE；沒設定寄信（SMTP 或 Resend）時回 409 PARENT_EMAIL_DISABLED：不排信、不記稽核，園方改把連結直接交給家長。"""
     result = await db.execute(
         select(VisitRequest).options(selectinload(VisitRequest.slot)).where(VisitRequest.id == visit_request_id)
     )
@@ -604,6 +643,9 @@ async def resend_parent_confirmation(
             status_code=status.HTTP_409_CONFLICT,
             detail={"code": "RESEND_NOT_AVAILABLE", "message": "只有已排入場次、有 Email 的預約可以重寄確認信"},
         )
+    if _visit_started(visit_request):
+        # 寄送端會略過，不能回「已排入寄送」（2026-12-24）。
+        raise _conflict("RESEND_NOT_AVAILABLE", "參觀時間已過，不會再寄確認信；需要的話請直接把連結交給家長")
     if not parent_email_enabled(request):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

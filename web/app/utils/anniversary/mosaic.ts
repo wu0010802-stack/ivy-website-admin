@@ -7,7 +7,8 @@ import { responsiveImage } from '~/utils/responsive-image'
 import { loadImage } from './paperGL'
 
 interface MosaicOptions {
-  reduce: boolean
+  /** 每一幀現讀：頁面開著時切換也算（呼叫端給 getter） */
+  readonly reduce: boolean
   onHover: (art: number) => void
   onPick: (art: number) => void
   active: () => number
@@ -100,6 +101,7 @@ export async function mountMosaic(canvas: HTMLCanvasElement, opts: MosaicOptions
     const t = start < 0 ? 0 : (now - start) / 1000
     const dt = Math.min(0.05, lastNow ? (now - lastNow) / 1000 : 0.016)
     lastNow = now
+    if (opts.reduce) for (const a of [ox, oy, vx, vy]) a.fill(0)
     let animating = !opts.reduce && physics(dt)
     for (let i = 0; i < cells.length; i++) {
       const c = cells[i]!

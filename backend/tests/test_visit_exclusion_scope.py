@@ -101,7 +101,7 @@ async def test_include_restores_the_counts(admin_client, db_session):
 @pytest.mark.asyncio
 async def test_week_campuses_still_count_excluded_cases(admin_client, db_session):
     """計畫裁定 P10（排除規格 §3.3「本週五校」，使用者 10-16 確認）：已約／可約講的是名額，排除不扣。"""
-    slot_id = await create_slot(admin_client, days_ahead=1, capacity=3)
+    slot_id = await create_slot(admin_client, days_ahead=2, capacity=3)  # 離開場 24 小時以上，官網才給約
     assert (await set_booking_mode(admin_client, "yihua", mode="slots")).status_code == 200
     await legacy_request(db_session, status="confirmed", slot_id=slot_id, phone="0912000111")
     await _exclude(db_session, await legacy_request(db_session, status="confirmed", slot_id=slot_id, phone="0912000112"))

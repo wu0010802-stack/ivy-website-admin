@@ -22,6 +22,8 @@ export interface CakeController {
   startMic(): Promise<MicResult>
   stopMic(): void
   relightAll(): void
+  /** 頁面開著時切換「減少動態」 */
+  setReduce(on: boolean): void
   destroy(): void
 }
 
@@ -32,6 +34,7 @@ interface Smoke { x: number; y: number; s: number; t0: number; ph: number }
 interface Bit { x: number; y: number; vx: number; vy: number; rot: number; vr: number; c: number; len: number; curl: number; ph: number }
 
 export async function mountCake(stage: HTMLElement, opts: CakeOptions): Promise<CakeController> {
+  let reduce = opts.reduce
   const svg = stage.querySelector<SVGSVGElement>('svg.anni-cake-art')!
   const canvas = stage.querySelector<HTMLCanvasElement>('canvas.anni-cake-fx')!
   const css = getComputedStyle(stage)
@@ -127,10 +130,10 @@ export async function mountCake(stage: HTMLElement, opts: CakeOptions): Promise<
 
   const flame = (c: Candle, t: number, i: number) => {
     const [x, y] = tipOf(c)
-    const flick = opts.reduce ? 1 : 1 + 0.08 * Math.sin(t * 11 + i * 1.9) + 0.05 * Math.sin(t * 23.7 + i * 0.7)
+    const flick = reduce ? 1 : 1 + 0.08 * Math.sin(t * 11 + i * 1.9) + 0.05 * Math.sin(t * 23.7 + i * 0.7)
     const h = 30 * c.s * flick * (0.45 + 0.55 * c.heat)
     const w = 11 * c.s * (0.8 + 0.2 * c.heat)
-    const sway = opts.reduce ? 0 : Math.sin(t * 1.8 + i) * 0.05
+    const sway = reduce ? 0 : Math.sin(t * 1.8 + i) * 0.05
     // 光暈
     const halo = g.createRadialGradient(x, y - h * 0.45, 0, x, y - h * 0.45, 40 * c.s)
     halo.addColorStop(0, `rgb(${sunRGB} / ${0.34 * c.heat})`)
@@ -249,7 +252,7 @@ export async function mountCake(stage: HTMLElement, opts: CakeOptions): Promise<
   let pending: number[] = []
   const windOf = (c: Candle): Wind => {
     const t = performance.now() / 1000
-    let x = opts.reduce ? 0 : Math.sin(t * 1.7 + c.x * 0.05) * 0.05, strength = 0
+    let x = reduce ? 0 : Math.sin(t * 1.7 + c.x * 0.05) * 0.05, strength = 0
     const base = Math.max(holdLevel, micLevel * 1.15)
     if (base > 0.01) { const w = blowWind(c, base, t); x += w.x; strength += w.strength }
     if (ptr && performance.now() - ptr.t < 120) { const w = swipeWind(c, ptr.x, ptr.y, ptr.vx, ptr.vy); x += w.x; strength += w.strength }
@@ -271,7 +274,7 @@ export async function mountCake(stage: HTMLElement, opts: CakeOptions): Promise<
     for (const i of out) {
       const c = candles[i]!
       const [x, y] = tipOf(c)
-      if (!opts.reduce) smokes.push({ x, y, s: c.s, t0: now, ph: i * 1.3 })
+      if (!reduce) smokes.push({ x, y, s: c.s, t0: now, ph: i * 1.3 })
       puff(0.6 + 0.4 * c.s)
     }
     if (out.length) opts.onChange(litCount(candles))
@@ -280,7 +283,7 @@ export async function mountCake(stage: HTMLElement, opts: CakeOptions): Promise<
     if (lit === 0 && out.length && !wasAll) { wasAll = true; celebrateAt = now + 650; stopMic(); opts.onAllOut() }
     if (celebrateAt > 0 && now >= celebrateAt) {
       celebrateAt = -1
-      if (!opts.reduce) for (let k = 0; k < 130; k++) {
+      if (!reduce) for (let k = 0; k < 130; k++) {
         bits.push({ x: Math.random() * CAKE_W, y: -20 - Math.random() * 160, vx: (Math.random() - 0.5) * 120, vy: Math.random() * 80, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 9,
           c: k % crayonCols.length, len: 4 + Math.random() * 5, curl: 0.8 + Math.random() * 1.4, ph: Math.random() * 6 })
       }
@@ -302,7 +305,7 @@ export async function mountCake(stage: HTMLElement, opts: CakeOptions): Promise<
     drawBits(dt)
     // 火焰閃爍只在還有點著的蠟燭時要每幀畫（2026-11-05）：原本沒開減少動態就恆為真，30 支吹熄、彩帶落完後仍每幀清一張空畫布。
     // 停下前的最後一格已經是空白；再點一次、按住、劃過、麥克風、IO／RO 都會 kick 回來。
-    const busy = (!opts.reduce && lit > 0) || smokes.length || bits.length || sparks.length || hold || holdLevel > 0.01 || mic || (ptr && now - ptr.t < 200) || celebrateAt > 0 || pending.length
+    const busy = (!reduce && lit > 0) || smokes.length || bits.length || sparks.length || hold || holdLevel > 0.01 || mic || (ptr && now - ptr.t < 200) || celebrateAt > 0 || pending.length
     if (visible && busy) raf = requestAnimationFrame(frame)
   }
   const kick = () => { if (!raf && visible) { last = performance.now(); raf = requestAnimationFrame(frame) } }
@@ -313,7 +316,7 @@ export async function mountCake(stage: HTMLElement, opts: CakeOptions): Promise<
     clearInterval(lightTimer)
     pending = all.slice()
     for (const i of pending) { candles[i]!.lit = false; candles[i]!.outAt = -1 }
-    if (opts.reduce) { for (const i of pending) relight(candles[i]!); pending = []; opts.onChange(litCount(candles)); kick(); return }
+    if (reduce) { for (const i of pending) relight(candles[i]!); pending = []; opts.onChange(litCount(candles)); kick(); return }
     lightTimer = window.setInterval(() => {
       const i = pending.shift()
       if (i === undefined) { clearInterval(lightTimer); return }
@@ -357,6 +360,17 @@ export async function mountCake(stage: HTMLElement, opts: CakeOptions): Promise<
       return req
     },
     stopMic,
+    setReduce(on) {
+      if (destroyed || on === reduce) return
+      reduce = on
+      if (on) {
+        // 立刻停：煙、火花、彩帶收掉，還在依序點的一次點完（2026-12-24）
+        smokes.length = bits.length = sparks.length = 0
+        clearInterval(lightTimer)
+        if (pending.length) { for (const i of pending) relight(candles[i]!); pending = []; opts.onChange(litCount(candles)) }
+      }
+      kick()
+    },
     relightAll() { wasAll = false; bits.length = 0; lightSequence(sequence()) },
     destroy() {
       // visible、raf 一起歸零：之後就算有晚到的 kick()（按住、劃過、麥克風）也不會在離開的頁面上重新開始畫

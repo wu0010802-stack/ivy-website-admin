@@ -35,3 +35,7 @@ def slot_unavailable(exc: SlotFull, *, subject: str = "這個時段", suffix: st
         status_code=status.HTTP_409_CONFLICT,
         detail={"code": code, "message": f"{message}{suffix}"},
     )
+
+
+class DuplicateBooking(Exception):
+    """對應 409 ALREADY_BOOKED：同校同場次，這支手機已經有一筆占名額的預約。"""

@@ -34,6 +34,8 @@ const SHARED = new RegExp([
   '^/favicon',
   '^/apple-touch-icon',
   '^/release\\.json$',
+  // Nuxt 畫錯誤頁的內部請求（帶著原本的 Host）；轉走的話 API 換版時的 502 會變成快取一小時的 301（2026-12-24）。
+  '^/__nuxt_error$',
   '^/api/website/v1/+(?:public|line|health)(?:/|$)',
   '^/api/(?:published-site|client-errors|telemetry)(?:/|$)'
 ].join('|'))

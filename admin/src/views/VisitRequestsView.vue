@@ -173,6 +173,8 @@ function clearFilters() {
   createdRange.value = null
   attentionOnly.value = false
   hideExcluded.value = false
+  // 標籤列把排序也列成一個條件，清除時一起回預設，不然只改了排序時按了沒反應（2026-12-24）。
+  order.value = 'visit'
 }
 
 // 常用篩選（2026-11-27）：存的就是網址上那一包條件（含頁籤與排序），不含搜尋字與頁數。
@@ -422,7 +424,13 @@ function selectAll(on: boolean) {
 function toggleSelected(row: VisitRequestDetailOut, on: boolean) {
   selected.value = on ? [...selected.value, row] : selected.value.filter(item => item.id !== row.id)
 }
-watch(requests, () => { selected.value = [] })
+// 背景重讀（切回分頁超過 60 秒、換日）換掉清單時，還在清單上而且仍可標記的保持勾選，換成新的那一列（2026-12-24）；
+// 剛被別人標過、已經離開清單的自然拿掉。換條件、翻頁走 loading，照舊清空。
+watch(requests, (rows) => {
+  if (!selected.value.length) return
+  const ids = new Set(selected.value.map(item => item.id))
+  selected.value = rows.filter(row => ids.has(row.id) && showAttendance(row))
+})
 watch(loading, (on) => { if (on) selected.value = [] })
 watch(attendanceOnly, () => { batchFailures.value = [] })
 
@@ -437,6 +445,8 @@ async function markSelected(kind: BatchMarkKind) {
   batch.value = { done: 0, total: rows.length, kind }
   const { succeeded, failures } = await markInOrder(rows, kind, (done) => { batch.value = { done, total: rows.length, kind } })
   batch.value = null
+  // 這一批處理完就重新勾，沒成功的列在清單上方。
+  selected.value = []
   batchFailures.value = failures
   if (succeeded) ElMessage.success(kind === 'arrived' ? `已標記 ${succeeded} 位已到場${withAdmissions ? '，招生訪視已建立' : ''}` : `已標記 ${succeeded} 位沒來`)
   if (failures.length) notifyWarning(`有 ${failures.length} 筆沒有標記成功，原因列在清單上方`)

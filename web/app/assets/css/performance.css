@@ -47,6 +47,19 @@
   [data-ivy-motion] .day-reveal:not([data-motion]) .news-transition {
     margin-top: calc(-1 * var(--reveal-height, 100svh));
   }
+  /* 五校底部的停留距離（HomeNewsTransition.vue，數值要一致）也要先留：原本掛載後才長出來，直接開 /#latest-news
+     或在頁尾重新整理時，瀏覽器照矮的版面捲完就停錯位置（2026-12-24）。強制色彩時不做轉場，下面歸零。 */
+  [data-ivy-motion] .news-transition:not([data-news-motion]) .campus-panorama {
+    padding-bottom: calc(60px + var(--news-dwell, 25svh));
+  }
+  @media (max-width: 760px) {
+    [data-ivy-motion] .news-transition:not([data-news-motion]) .campus-panorama {
+      padding-bottom: calc(40px + var(--news-dwell, 32svh));
+    }
+  }
+  @media (forced-colors: active) {
+    [data-ivy-motion] .news-transition { --news-dwell: 0px; }
+  }
   /* 後台關掉最新消息時（2026-11-11）沒有換頁層，下一段就是五校區塊本身（studio.css 的
      `.day-reveal[data-motion="on"] .campus-panorama`）：一樣在量測前先疊到同一位置。 */
   [data-ivy-motion] .day-reveal:not([data-motion]) > .campus-panorama {

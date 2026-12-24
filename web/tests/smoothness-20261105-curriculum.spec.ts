@@ -512,6 +512,19 @@ describe('轉場遮罩（F4a 網址到暈開那一步才寫、F4b 跨頁快取�
     expect(root.style.getPropertyValue('--cur-enter-s')).toMatch(/px$/)
   })
 
+  it('上一頁／下一頁（守衛執行時網址已經是 /curriculum）不暈開，也不必等 popstate 事件；點連結照播（2026-12-24）', async () => {
+    const page = mount(undefined)
+    await settle(page.idle)
+    const before = location.href
+    history.replaceState(null, '', '/curriculum')
+    try {
+      expect(page.navigate()).toBeUndefined()
+      expect(page.transitions).toHaveLength(0)
+    } finally { history.replaceState(null, '', before) }
+    page.navigate()
+    expect(page.transitions).toHaveLength(1)
+  })
+
   it('入口照舊是閒置：閒置之前就算快取全中也不暈開；沒命中時第一張就在那次閒置裡畫、一次閒置只畫一張', async () => {
     const { api } = fakeCaches()
     const page = mount(api)

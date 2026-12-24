@@ -4,7 +4,7 @@ export interface ChapterAnchor {
   id: string
   /** 前一道簾幕的 track：錨點落在它擦完之前時，補捲到擦完的位置 */
   after?: string
-  /** 章節本身包在下一道簾幕的 sticky 裡（#campuses 在最新消息簾幕下）：簾幕在動時 scrollIntoView 量到的是釘住後的位置 */
+  /** 章節本身包在下一道簾幕的 sticky 裡（#campuses 在最新消息簾幕下、#life 在通往五校的簾幕裡）：簾幕在動時 scrollIntoView 量到的是釘住後的位置 */
   pinned?: boolean
 }
 

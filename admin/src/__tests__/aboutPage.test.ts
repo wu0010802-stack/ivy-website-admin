@@ -249,7 +249,7 @@ describe('關於常春藤頁：段落導覽、清單定位、素材用途標籤'
   const source = readFileSync(resolve(__dirname, '../views/AboutPageView.vue'), 'utf8')
   it('每個段落標題有 id、data-section-anchor、tabindex，並傳 sections', () => {
     expect(source).toMatch(/<ContentEditor :editor="editor" :sections="navSections">/)
-    for (const k of ['hero', 'chapters', 'story', 'whole', 'hope', 'outro']) {
+    for (const k of ['hero', 'chapters', 'story', 'whole', 'hope']) {
       expect(source).toContain(`id="section-about-${k}" class="sub-title" data-section-anchor tabindex="-1"`)
     }
   })
@@ -266,9 +266,11 @@ describe('關於常春藤頁：段落導覽、清單定位、素材用途標籤'
     expect(mediaFieldPathLabel('directions[2].photo.media_id')).toBe('課程方向第 3 項的照片')
   })
   it('欄位名與表單標籤一致', () => {
-    const labels = ['首屏大標', '首屏介紹', '首屏照片上的一句話', '一路走來的標題', '一路走來的說明', '全人教育的標題', '全人教育的說明', '全人教育的補充', '全人教育的出處', '我們的期許的標題', '五所校園的標題', '五所校園的說明', '首屏照片', '我們的期許的照片']
+    const labels = ['首屏大標', '首屏介紹', '首屏照片上的一句話', '一路走來的標題', '一路走來的說明', '全人教育的標題', '全人教育的說明', '全人教育的補充', '全人教育的出處', '我們的期許的標題', '首屏照片', '我們的期許的照片']
     for (const label of labels) expect(source).toContain(`label="${label}"`)
     expect(source).not.toContain('label="首屏後排照片"')
+    // 2026-10-30 官網拿掉「結尾：五所校園」，後台 2026-12-24 起不列（值照原樣存回）。
+    expect(source).not.toMatch(/label="五所校園的|section-about-outro/)
     const kindLabels = new Set(['hero_title', 'hero_lede', 'hero_caption', 'hero_photo', 'hero_back_photo', 'story_title', 'story_text', 'whole_title', 'whole_text', 'whole_fine', 'whole_fine_source', 'hope_title', 'hope_photo', 'outro_title', 'outro_text'].map((k) => contentFieldLabelFor('about_page', k)))
     for (const label of labels) expect(kindLabels.has(label)).toBe(true)
   })

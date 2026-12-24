@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { VISIT_REMEMBERED_HINT } from '~/utils/visit-remembered'
+import { VISIT_REMEMBERED_HINT, bookedInTab, clearBookedInTab } from '~/utils/visit-remembered'
 import { shortDateLabel } from '~/utils/visit-month'
 import { slotRange } from '~/utils/visit-session'
 
@@ -7,12 +7,17 @@ import { slotRange } from '~/utils/visit-session'
 // token 放進 HttpOnly cookie（backend/app/booking/remember.py）。沒留 Email 的家長關掉結果頁後，回到預約頁還能
 // 從這裡修改或取消。只顯示日期、場次與校區；共用裝置的人要看姓名電話得按進去（換的是 2 小時的家長 session）。
 // cookie 前端讀不到：plugins/visit-remembered.server.ts 在伺服器渲染時記下請求有沒有帶它，沒帶就完全不打 API；
-// 這次造訪剛預約成功（VisitForm 送單成功）也會設成有。
+// 這次造訪剛預約成功（VisitForm 送單成功）也會設成有；沒有往返快取的瀏覽器按上一頁拿到的是預約前的 HTML，
+// 靠分頁裡的旗標（bookedInTab，2026-12-24）補查。
 const API = '/api/website/v1/public/visit-remembered'
 
 interface RememberedVisit { campus_key: string; campus_name: string; slot_date: string; start_time: string; end_time: string }
 
 const props = defineProps<{ campusName?: (key: string) => string | undefined }>()
+/** 按「不是我的預約」後整塊收起來：由外層把焦點接走（2026-12-24），鍵盤才不會掉回網頁最上面 */
+const emit = defineEmits<{ dismissed: [] }>()
+const openButton = ref<HTMLButtonElement | null>(null)
+const expiredNote = ref<HTMLElement | null>(null)
 const hinted = useState(VISIT_REMEMBERED_HINT, () => false)
 const visit = ref<RememberedVisit | null>(null)
 const busy = ref(false)
@@ -28,12 +33,15 @@ function isVisit(value: unknown): value is RememberedVisit {
 }
 
 async function load() {
-  if (!hinted.value) return
+  if (!hinted.value && !bookedInTab()) return
   try {
     const result = await $fetch<unknown>(API, { headers: { 'X-Ivy-Parent': '1' } })
     visit.value = isVisit(result) ? result : null
     // 已失效（後端回 204 並清掉 cookie）：這次造訪之後不再查。
-    if (!visit.value) hinted.value = false
+    if (!visit.value) {
+      hinted.value = false
+      clearBookedInTab()
+    }
   } catch {
     visit.value = null
   }
@@ -66,6 +74,9 @@ async function open() {
     } else {
       failure.value = 'retry'
     }
+    // 開啟中按鈕是停用的、連結失效時整塊換掉，焦點都會掉（2026-12-24）：交給說明或同一顆按鈕。
+    await nextTick()
+    ;(expiredNote.value ?? openButton.value)?.focus()
   }
 }
 
@@ -74,7 +85,10 @@ async function forget() {
   try { await $fetch(API, { method: 'DELETE', headers: { 'X-Ivy-Parent': '1' } }) } catch { /* 清不掉也先收起來，下次進來再試 */ }
   visit.value = null
   hinted.value = false
+  clearBookedInTab()
   busy.value = false
+  await nextTick()
+  emit('dismissed')
 }
 </script>
 
@@ -82,12 +96,12 @@ async function forget() {
   <div v-if="visit" class="visit-remembered" role="status">
     <p class="visit-remembered-text"><span>您已預約{{ name }}參觀</span><strong>{{ when }}</strong></p>
     <div class="visit-remembered-actions">
-      <button class="visit-remembered-open" type="button" :disabled="busy" @click="open">修改或取消預約</button>
+      <button ref="openButton" class="visit-remembered-open" type="button" :disabled="busy" @click="open">修改或取消預約</button>
       <button class="visit-remembered-forget" type="button" :disabled="busy" @click="forget">不是我的預約</button>
     </div>
     <p v-if="failure === 'retry'" class="visit-remembered-retry">現在打不開，請稍後再按一次</p>
   </div>
-  <p v-else-if="failure === 'expired'" class="visit-remembered-failed" role="status">這筆預約的連結已失效，請直接來電洽詢園所</p>
+  <p v-else-if="failure === 'expired'" ref="expiredNote" tabindex="-1" class="visit-remembered-failed" role="status">這筆預約的連結已失效，請直接來電洽詢園所</p>
 </template>
 
 <style scoped>

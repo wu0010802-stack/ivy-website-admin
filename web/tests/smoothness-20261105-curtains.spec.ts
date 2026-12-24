@@ -188,6 +188,17 @@ describe('頁尾進場 JS 備援：進度寫在消息紙上，不寫整頁', () 
     expect(paper.style.getPropertyValue('--home-footer-progress')).toBe('')
   })
 
+  it('最新消息關閉（沒有那張紙）就整個關掉，每幀不寫也不排程（2026-12-24）', () => {
+    supported = false
+    document.body.innerHTML = '<div class="home-page"><div class="home-footer"></div></div>'
+    const root = document.querySelector<HTMLElement>('.home-page')!
+    mountWith(() => useHomeFooterFade(ref(root), ref(document.querySelector<HTMLElement>('.home-footer')!)))
+    expect(root.dataset.footerMotion).toBe('off')
+    scroll()
+    expect(frames.size).toBe(0)
+    expect(root.style.getPropertyValue('--home-footer-progress')).toBe('')
+  })
+
   it('原生路徑完全不寫', () => {
     const { root, paper, state } = mountFooter()
     expect(root.dataset.footerMotion).toBe('native')
