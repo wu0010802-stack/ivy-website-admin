@@ -479,7 +479,7 @@ describe('30 週年蛋糕：中途切換減少動態', () => {
 describe('30 週年頁（AnniversaryContent）', () => {
   const campuses = (fixture as unknown as { campuses: Array<{ key: string }> }).campuses
   const components = () => ({
-    AnniversaryIntro: stub('div'), AnniversaryMapSprite: stub('div'), AnniversaryCake: stub('div'), AnniversarySoundToggle: stub('div'), BookingCta: stub('a'),
+    AnniversaryFilm: stub('div'), AnniversaryMapSprite: stub('div'), AnniversaryCake: stub('div'), AnniversarySoundToggle: stub('div'), BookingCta: stub('a'),
     AnniversaryMap: defineComponent({ setup: (_p, { expose }) => { expose({ setYear() {} }); return () => h('div') } }),
     ClientOnly: stub('div'), NuxtLink: stub('a'), ResponsivePicture: stub('img')
   })
@@ -513,7 +513,7 @@ describe('30 週年頁（AnniversaryContent）', () => {
     expect(four).toContain('第五所校園，')
   })
 
-  it('蠟筆顏色是一組原生單選；翻面鈕、開場聲音、麥克風的名稱會變，不再另標 aria-pressed', async () => {
+  it('蠟筆顏色是一組原生單選；翻面鈕、麥克風的名稱會變，不再另標 aria-pressed，放映區也不標', async () => {
     const html = await renderToString(await create(true))
     const radios = html.match(/<input type="radio"[^>]*>/g)!
     expect(radios).toHaveLength(6)
@@ -521,7 +521,8 @@ describe('30 週年頁（AnniversaryContent）', () => {
     expect(radios.filter((r) => / checked/.test(r))).toHaveLength(1)
     expect(html).not.toContain('role="radio"')
     expect(/<button[^>]*class="text-link"[^>]*>/.exec(html)![0]).not.toContain('aria-pressed')
-    expect(read('../app/components/AnniversaryIntro.vue')).not.toContain('aria-pressed')
+    // 30 秒開場動畫（AnniversaryIntro.vue）換成首屏的放映區
+    expect(read('../app/components/AnniversaryFilm.vue')).not.toContain('aria-pressed')
     expect(read('../app/components/AnniversaryCake.vue')).not.toContain(":aria-pressed=\"mic === 'on'\"")
   })
 
