@@ -43,7 +43,7 @@ from app.media.schemas import (
     MediaReplaceReferencesRequest,
     MediaReplacedItemOut,
 )
-from app.content.registry import CONTENT_KIND_REGISTRY, MediaRef, managed_as_shared, set_at_path
+from app.content.registry import CONTENT_KIND_REGISTRY, FieldProblem, MediaRef, managed_as_shared, set_at_path
 from app.media import service as media_service
 from app.operations import audit_service
 from app.content.schemas import (
@@ -291,7 +291,7 @@ async def create_content_revision(
 
     item = await _get_or_create_item(db, kind, campus_key)
     _require_shared_or_scope(current_user, item)
-    await _save_draft(db, config, kind, item, payload.payload, payload.expected_version, current_user)
+    await _save_draft(db, config, kind, item, payload.payload, payload.expected_version, current_user, edited=True)
     await db.commit()
     item, latest = await _get_item_with_latest_revision(db, item.id)
     return _item_out(item, latest)
@@ -305,9 +305,12 @@ async def _save_draft(
     raw_payload: dict,
     expected_version: int,
     current_user: User,
+    *,
+    edited: bool = False,
 ) -> ContentRevision:
     """新存草稿與「還原舊版成草稿」共用同一條路：一樣過目前的 schema 驗證、
-    素材引用驗證、樂觀鎖與素材引用同步，還原不能繞過任何一道檢查。"""
+    素材引用驗證、樂觀鎖與素材引用同步，還原不能繞過任何一道檢查。
+    edited＝有人在編輯頁改的：另外檢查這次改到的欄位（registry 的 check_edit）。"""
     try:
         typed_payload = config.payload_model.model_validate(raw_payload)
     except ValidationError as exc:
@@ -320,7 +323,16 @@ async def _save_draft(
 
     dumped_payload = typed_payload.model_dump()
     _, previous = await _get_item_with_latest_revision(db, item.id)
-    dumped_payload = config.before_save(dumped_payload, previous.payload if previous else None)
+    previous_payload = previous.payload if previous else None
+    if edited:
+        try:
+            dumped_payload = config.check_edit(dumped_payload, previous_payload)
+        except FieldProblem as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=[{"loc": [exc.field_name], "msg": str(exc), "type": "value_error"}],
+            ) from exc
+    dumped_payload = config.before_save(dumped_payload, previous_payload)
     media_refs = config.extract_media_refs(dumped_payload)
     await _validate_media_references(db, media_refs, item.campus_key)
     try:

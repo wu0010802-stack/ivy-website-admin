@@ -3,14 +3,14 @@ import { computed, ref, watch } from 'vue'
 import { api, ApiError } from '../../api/client'
 import { apiErrorMessage } from '../../api/errors'
 import { campusLabel, formatDate } from '../../api/labels'
-import type { HolidayApplyCampusOut, HolidayApplyOut, HolidayCalendarOut } from '../../api/types'
+import type { BookingReadinessOut, HolidayApplyCampusOut, HolidayApplyOut, HolidayCalendarOut } from '../../api/types'
 import { taipeiToday } from '../../admissions/academic'
 import { useRequestSequence } from '../../composables/useRequestSequence'
 
 // 匯入國定假日（2026-10-14 規格 §2）：人事行政總處每年公布的「行政機關辦公日曆表」。
 // 先從政府資料開放平台下載（連不到就上傳同一份 CSV），預覽後勾選要套用的日子與校區，
-// 套用後這些日子變成休假日，不會開出參觀場次。星期一到五的假日一律建；週末的節日只有那校
-// 每週固定場次有那一天才建；已經是休假日的不動。已約在這些日子的預約不會自動取消。
+// 套用後這些日子變成休假日，不會開出參觀場次。不論平日週末、有沒有場次都建，之後才加週末
+// 場次也不會開在節日；已經是休假日的不動。已約在這些日子的預約不會自動取消。
 const props = defineProps<{ campusKeys: readonly string[]; defaultCampus: string }>()
 const open = defineModel<boolean>({ required: true })
 const emit = defineEmits<{ done: [result: HolidayApplyOut] }>()
@@ -19,7 +19,22 @@ const thisYear = Number(taipeiToday().slice(0, 4))
 const YEARS = [thisYear, thisYear + 1]
 const WEEKDAYS = '一二三四五六日'
 
-const year = ref(thisYear + 1)
+// 隔年的辦公日曆通常 6 月才公布：上半年先選今年；7 月起選明年，這一校今年還沒匯入過的話仍先選今年。
+const firstHalf = Number(taipeiToday().slice(5, 7)) <= 6
+const year = ref(firstHalf ? thisYear : thisYear + 1)
+const yearTouched = ref(false)
+async function pickYear() {
+  year.value = firstHalf ? thisYear : thisYear + 1
+  yearTouched.value = false
+  const campus = props.defaultCampus || props.campusKeys[0]
+  if (firstHalf || !campus) return
+  try {
+    const readiness = await api.get<BookingReadinessOut>(`/admin/booking-config/${encodeURIComponent(campus)}/readiness`)
+    if (!yearTouched.value && !calendar.value && !loadingSource.value && readiness?.holidays?.years_not_imported?.includes(thisYear)) year.value = thisYear
+  } catch {
+    // 讀不到就照月份的預設，年份本來就能改。
+  }
+}
 const calendar = ref<HolidayCalendarOut | null>(null)
 const loadError = ref('')
 const loadingSource = ref<'open_data' | 'upload' | null>(null)
@@ -43,6 +58,7 @@ watch(open, value => {
   applyError.value = ''
   selectedDates.value = []
   campuses.value = props.defaultCampus ? [props.defaultCampus] : props.campusKeys.slice(0, 1)
+  void pickYear()
 }, { immediate: true })
 
 const today = computed(() => taipeiToday())
@@ -72,7 +88,7 @@ async function fetchOpenData() {
     const unreachable = err instanceof ApiError && err.status === 502
     loadError.value = unreachable
       ? '連不到政府資料開放平台。請到「政府資料開放平台」搜尋「行政機關辦公日曆表」，下載那一年的 CSV（不是 Google 行事曆專用的那份），再按「上傳 CSV」。'
-      : apiErrorMessage(err, '下載失敗，請再試一次，或改用上傳 CSV。')
+      : apiErrorMessage(err, '下載失敗，請再試一次，或改用上傳 CSV。') + (err instanceof ApiError && err.status === 404 && year.value > thisYear ? `。要匯入今年的，請把上面的年份改選 ${thisYear} 年` : '')
   } finally {
     loadingSource.value = null
   }
@@ -127,7 +143,6 @@ watch([selectedDates, campuses, calendar], () => { if (open.value && calendar.va
 function campusLine(row: HolidayApplyCampusOut, done: boolean): string {
   const parts = [row.created ? `${done ? '新增' : '會新增'} ${row.created} 天休假日` : done ? '沒有新增' : '不會新增']
   if (row.skipped_existing) parts.push(`${row.skipped_existing} 天原本就是休假日`)
-  if (row.skipped_weekend) parts.push(`${row.skipped_weekend} 個週末節日這校沒有場次，略過`)
   if (row.affected_requests) parts.push(`${row.affected_dates.map(d => formatDate(d)).join('、')} 已有 ${row.affected_requests} 組預約，要通知家長改約`)
   return parts.join('；')
 }
@@ -176,7 +191,7 @@ async function apply() {
       <section class="holiday__source" aria-labelledby="holiday-source-title">
         <h3 id="holiday-source-title">1. 取得辦公日曆</h3>
         <div class="holiday__source-row">
-          <el-select v-model="year" aria-label="年份" class="holiday__year" :disabled="Boolean(loadingSource)">
+          <el-select v-model="year" aria-label="年份" class="holiday__year" :disabled="Boolean(loadingSource)" @change="yearTouched = true">
             <el-option v-for="y in YEARS" :key="y" :value="y" :label="`${y} 年（民國 ${rocYear(y)} 年）`" />
           </el-select>
           <el-button type="primary" :loading="loadingSource === 'open_data'" :disabled="Boolean(loadingSource)" data-test="holiday-fetch" @click="fetchOpenData">從政府資料開放平台下載</el-button>

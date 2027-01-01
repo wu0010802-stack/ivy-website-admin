@@ -454,6 +454,19 @@ async def public_media_fingerprint(db: AsyncSession, media_ids: set[uuid.UUID] |
     return (await db.execute(_PUBLIC_MEDIA_FINGERPRINT_SQL, {"ids": sorted(media_ids)})).scalar_one()
 
 
+def display_size(asset: MediaAsset) -> tuple[int | None, int | None]:
+    """素材實際顯示的寬高。2026-12-31 以前上傳的直拍影片，寬高存的是轉正前的；
+    封面與轉檔版一定是轉正後的，方向和它相反就對調。封面也看：影片夠小、沿用原檔時沒有轉檔版。"""
+    width, height = asset.width, asset.height
+    if asset.kind == MediaKind.VIDEO and width and height:
+        for variant in asset.variants:
+            if variant.width and variant.height:
+                if (width - height) * (variant.width - variant.height) < 0:
+                    return height, width
+                break
+    return width, height
+
+
 async def public_media(db: AsyncSession, media_ids: set[uuid.UUID]) -> dict[str, PublicMediaOut]:
     """公開內容引用到的素材資訊，只給處理完成、沒被刪除的（其他的官網照樣
     只拿得到 404，不必替它組 srcset）。"""
@@ -470,12 +483,13 @@ async def public_media(db: AsyncSession, media_ids: set[uuid.UUID]) -> dict[str,
     )
     out: dict[str, PublicMediaOut] = {}
     for asset in result.scalars():
+        width, height = display_size(asset)
         out[str(asset.id)] = PublicMediaOut(
             id=asset.id,
             kind=asset.kind,
             content_type=asset.content_type,
-            width=asset.width,
-            height=asset.height,
+            width=width,
+            height=height,
             alt_text=asset.alt_text,
             focus_x=_percent(asset.crop_focus_x),
             focus_y=_percent(asset.crop_focus_y),

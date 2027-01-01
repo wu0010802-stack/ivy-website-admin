@@ -23,7 +23,7 @@ from app.booking.outbox import (
 )
 from app.common.timezones import today_local
 from app.operations import analytics_service
-from app.operations.models import AnalyticsEventType
+from app.operations.models import CANCEL_REASON_PARENT, AnalyticsEventType
 
 __all__ = ["PARENT", "SYSTEM", "Actor", "DuplicateBooking", "InvalidTransition", "SlotClosed", "SlotFull", "SlotNotFound"]
 
@@ -91,9 +91,16 @@ def _by_parent(actor: Actor | None) -> bool:
 
 
 async def cancel(
-    db: AsyncSession, visit_request: VisitRequest, *, actor: Actor | None = None, reason: str | None = None
+    db: AsyncSession,
+    visit_request: VisitRequest,
+    *,
+    actor: Actor | None = None,
+    reason: str | None = None,
+    requested_by_parent: bool = False,
 ) -> VisitRequest:
-    """取消是冪等的：已經是 cancelled 就直接回傳，不重複寫事件、
+    """requested_by_parent：家長來電說不來、由同仁代按。取消原因記家長；操作者仍是同仁。
+
+    取消是冪等的：已經是 cancelled 就直接回傳，不重複寫事件、
     不會因為重試而「重複釋放」名額（名額本來就是即時算出來的，
     不是可變計數器）。"""
     await _lock_status(db, visit_request)
@@ -105,7 +112,7 @@ async def cancel(
     before = await history.state_of(db, visit_request)
     visit_request.status = VisitRequestStatus.CANCELLED.value
     visit_request.cancelled_at = datetime.now(timezone.utc)
-    reason_code = analytics_service.cancel_reason(actor)
+    reason_code = CANCEL_REASON_PARENT if requested_by_parent else analytics_service.cancel_reason(actor)
     visit_request.cancel_reason = reason_code
     await _close(db, visit_request, "cancelled", before=before, actor=actor, reason=reason)
     enqueue_outbox(
@@ -114,7 +121,9 @@ async def cancel(
         "visit_request_cancelled",
         {"campus_key": visit_request.campus_key, "receipt_id": str(visit_request.id)},
     )
-    if visit_request.slot_id is not None:
+    slot = await history.load_slot(db, visit_request.slot_id)
+    # 場次已經開始才補按取消的，是園方在整理紀錄，不再寄信給家長。
+    if slot is not None and not slot_service.has_started(slot):
         await enqueue_parent_email(db, visit_request, PARENT_VISIT_CANCELLED, by_parent=_by_parent(actor))
     await analytics_service.record_cancelled(db, visit_request, reason=reason_code)
     await db.flush()

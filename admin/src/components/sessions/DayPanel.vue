@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, h, nextTick, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, ArrowRight } from '@element-plus/icons-vue'
 import { notifyError, notifyWarning } from '../../composables/notify'
@@ -11,6 +11,7 @@ import { formatDate, formatTime, formatWeekday, manualSourceLabel, slotClosedLab
 import StatusTag from '../StatusTag.vue'
 import { attendanceDue, type AttendanceKind } from '../../composables/visitAttendance'
 import { slotEnded, type CalendarSlot, type CalendarVisit } from '../../utils/calendarChips'
+import type { NotifiedVisitOut, VisitExceptionRemovedOut } from '../../api/types'
 import { SESSION_STARTS, freeStart, sessionName } from '../../utils/sessions'
 
 // canHandle：能處理案件的人（含接待）可以直接標「到了／沒來」、把家長補登到這天的場次；
@@ -69,6 +70,7 @@ const find = (selector: string) => root.value?.querySelector(selector)
 watch(() => props.day, () => {
   now.value = Date.now()
   adding.value = false
+  toCall.value = []
   if (root.value) root.value.scrollTop = 0
 })
 
@@ -158,15 +160,40 @@ async function setHoliday() {
   }
 }
 
+// 停課通知寄出後收不回，系統也不會再寄「照常參觀」：取消休假前先列出要去電的家長，取消後名單留在面板上照著打。
+const toCall = ref<NotifiedVisitOut[]>([])
+watch(() => props.campusKey, () => { toCall.value = [] })
+const notifiedLine = (visit: NotifiedVisitOut) => [
+  `${formatTime(visit.start_time)} ${visit.parent_name} `,
+  h('a', { href: `tel:${visit.phone}`, class: 'num' }, visit.phone),
+]
 async function cancelHoliday() {
-  if (!props.holiday) return
+  if (!props.holiday || holidayBusy.value) return
+  const { campusKey, holiday, day } = props
+  const base = '取消休假後，這天的固定場次會重新開放。'
+  holidayBusy.value = true
+  const notified = await api.get<NotifiedVisitOut[]>(`/admin/visit-schedule/${campusKey}/exceptions/${holiday.id}/notified-visits`)
+    .then((list) => (Array.isArray(list) ? list : []), () => null)
+  holidayBusy.value = false
+  // 讀取期間已換到別天或別校：這次不問。
+  if (props.holiday?.id !== holiday.id || props.day !== day) return
+  const message = notified === null
+    ? `${base}讀不到哪些家長已收到停課通知；有寄過的話，取消後請逐一來電說明照常參觀。`
+    : notified.length
+      ? h('div', { class: 'publish-diff' }, [
+          h('p', null, base),
+          h('p', null, `這 ${notified.length} 組家長已收到停課通知，系統不會再寄信更正，請來電說明照常參觀：`),
+          h('ul', { class: 'switch-impact' }, notified.map((visit) => h('li', { key: visit.id }, notifiedLine(visit)))),
+        ])
+      : base
   try {
-    await ElMessageBox.confirm('取消休假後，這天的固定場次會重新開放。', '取消休假？', { confirmButtonText: '取消休假', cancelButtonText: '先不要' })
+    await ElMessageBox.confirm(message, '取消休假？', { confirmButtonText: '取消休假', cancelButtonText: '先不要' })
   } catch { return }
   handOver = '[data-focus="holiday"]'
   holidayBusy.value = true
   try {
-    await api.delete(`/admin/visit-schedule/${props.campusKey}/exceptions/${props.holiday.id}`)
+    const result = await api.delete<VisitExceptionRemovedOut>(`/admin/visit-schedule/${campusKey}/exceptions/${holiday.id}`)
+    if (props.day === day && props.campusKey === campusKey) toCall.value = result?.notified_visits ?? []
     ElMessage.success('已取消休假')
     emit('changed')
   } catch (err) {
@@ -231,6 +258,9 @@ async function addSlot() {
         <el-button data-focus="holiday" :loading="holidayBusy" @click="cancelHoliday">取消休假</el-button>
       </span>
     </div>
+    <el-alert v-if="toCall.length && !holiday" type="warning" :closable="false" show-icon class="day-panel__call" :title="`已取消休假，請來電告訴這 ${toCall.length} 組家長照常參觀`" data-test="day-call-list">
+      <ul><li v-for="visit in toCall" :key="visit.id">{{ formatTime(visit.start_time) }} {{ visit.parent_name }} <a class="num" :href="`tel:${visit.phone}`">{{ visit.phone }}</a></li></ul>
+    </el-alert>
     <p v-if="unread" class="hint day-panel__empty" role="status">正在讀取場次…</p>
     <p v-else-if="!sorted.length && !holiday" class="hint day-panel__empty">{{ opensUntil ? `這天的場次還沒開放，目前開放到 ${formatDate(opensUntil)}。` : '這天沒有場次。' }}</p>
     <div v-for="slot in sorted" :key="slot.id" class="calendar__slot" :class="{ 'is-ended': slotEnded(slot, now) }" :data-slot="slot.id">
@@ -290,6 +320,9 @@ async function addSlot() {
 </template>
 
 <style scoped>
+.day-panel__call { margin: 12px 16px; width: auto; }
+.day-panel__call ul { margin: 4px 0 0; padding-left: 18px; }
+.day-panel__call li { line-height: 1.8; overflow-wrap: anywhere; }
 /* 一天一張面板，場次之間用線分開，不再一場一張卡。面板寬度差很多（桌機在月曆右側 360px、窄螢幕在月曆下方滿版），
    名單的排法看面板自己的寬度（容器查詢），不看視窗。 */
 .day-panel { container: day-panel / inline-size; }

@@ -10,14 +10,15 @@ import uuid
 from dataclasses import dataclass
 from datetime import date
 
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.booking import access_service, history, schedule_service, slot_service, workflow_service
 from app.booking.history import Actor
-from app.booking.models import OutboxMessage, VisitException, VisitRequest, VisitRequestStatus, VisitSlot
+from app.booking.models import OutboxMessage, OutboxStatus, VisitException, VisitRequest, VisitRequestStatus, VisitSlot
 from app.notifications import line_parent
+from app.notifications.models import NotificationDelivery
 from app.booking.outbox import (
     DAY_CLOSED_RESENDABLE, day_closed_dedupe_key, enqueue_day_closed_email, update_day_closed_reason,
 )
@@ -76,6 +77,30 @@ async def _notified_ids(db: AsyncSession, visits: list[VisitRequest], day: date)
         )
     )
     return {keys[key] for key in result.scalars()}
+
+
+async def notified_visits(db: AsyncSession, campus_key: str, day: date) -> list[VisitRequest]:
+    """家長已經收到那天的停課通知、預約仍是已確認的案件（依場次時間）。還排著沒寄出的不算：取消休假後
+    送出前會再查一次休假，那封不會寄。有一個管道送到就算收到。"""
+    visits = await _confirmed_visits(db, campus_key, day)
+    if not visits:
+        return []
+    keys = {day_closed_dedupe_key(visit.id, day): visit.id for visit in visits}
+    sent = {
+        keys[key]
+        for key in await db.scalars(
+            select(OutboxMessage.dedupe_key).where(
+                OutboxMessage.dedupe_key.in_(list(keys)),
+                or_(
+                    OutboxMessage.status == OutboxStatus.SENT.value,
+                    exists().where(NotificationDelivery.outbox_message_id == OutboxMessage.id),
+                ),
+            )
+        )
+    }
+    return sorted(
+        (visit for visit in visits if visit.id in sent), key=lambda visit: (visit.slot.start_time, visit.created_at)
+    )
 
 
 async def close_day(

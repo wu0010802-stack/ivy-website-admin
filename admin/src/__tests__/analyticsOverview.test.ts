@@ -66,7 +66,7 @@ describe('總覽的算法', () => {
     const rows = topSources(engagementSummary())
     expect(rows.map((row) => [row.name, row.sessions, row.booked])).toEqual([['直接進站', 100, 4], ['搜尋引擎', 60, 3], ['Facebook', 40, 0]])
     expect(rows[0]!.share).toBe(0.5)
-    const many = ['direct', 'search', 'facebook', 'instagram', 'line', 'ads', 'ai', 'referral'].map((source, index) => ({ source, sessions: 40 - index, booked_sessions: 1, booked_rate: 0 }))
+    const many = ['direct', 'search', 'facebook', 'instagram', 'line', 'ads', 'ai', 'referral'].map((source, index) => ({ source, sessions: 40 - index, booked_sessions: 1, booked_rate: 0, phone_sessions: 0, line_sessions: 0 }))
     const top = topSources({ sources: many, totals: engagementSummary().totals })
     expect(top).toHaveLength(7)
     expect(top.at(-1)).toMatchObject({ key: 'rest', name: '其他 2 種', sessions: 34 + 33, booked: 2 })
@@ -91,7 +91,7 @@ describe('總覽的算法', () => {
   })
 
   it('貼文帶來的造訪大半沒有代碼才提醒；代碼太多（後端只回 30 組）時算不出來，不提', () => {
-    const facebook = (sessions: number) => ({ source: 'facebook', sessions, booked_sessions: 0, booked_rate: 0 })
+    const facebook = (sessions: number) => ({ source: 'facebook', sessions, booked_sessions: 0, booked_rate: 0, phone_sessions: 0, line_sessions: 0 })
     expect(uncodedPosts({ sources: [facebook(100)], campaigns: engagementSummary().campaigns })).toEqual({ names: 'Facebook', sessions: 100, uncoded: 75 })
     expect(uncodedPosts({ sources: [facebook(40)], campaigns: engagementSummary().campaigns })).toBeNull()
     expect(uncodedPosts({ sources: [facebook(100)], campaigns: Array.from({ length: 30 }, () => engagementSummary().campaigns[0]!) })).toBeNull()

@@ -7,8 +7,8 @@ from __future__ import annotations
 import contextlib
 import logging
 import uuid
-from datetime import date, timedelta
-from typing import Literal
+from datetime import timedelta
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import func, select
@@ -25,6 +25,7 @@ from app.booking import (
     slot_usage,
 )
 from app.common import ratelimit
+from app.common.dates import InputDate
 from app.common.timezones import now_utc, slot_start_utc, today_local
 from app.operations import audit_service
 from app.booking.models import (
@@ -91,8 +92,8 @@ def _slot_out(slot: VisitSlot, booked: int) -> VisitSlotOut:
 @router.get("/admin/slots", response_model=list[VisitSlotOut])
 async def list_admin_slots(
     campus_key: str,
-    date_from: date = Query(...),
-    date_to: date = Query(...),
+    date_from: Annotated[InputDate, Query()],
+    date_to: Annotated[InputDate, Query()],
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ) -> list[VisitSlotOut]:
@@ -253,8 +254,8 @@ _CALENDAR_STATUSES = (
 
 @router.get("/admin/visit-calendar", response_model=list[CalendarSlotOut])
 async def get_visit_calendar(
-    date_from: date = Query(...),
-    date_to: date = Query(...),
+    date_from: Annotated[InputDate, Query()],
+    date_to: Annotated[InputDate, Query()],
     campus_key: str | None = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
@@ -350,8 +351,8 @@ async def get_visit_slot_usage(
 async def list_public_slots(
     campus_key: str,
     request: Request,
-    date_from: date = Query(...),
-    date_to: date = Query(...),
+    date_from: Annotated[InputDate, Query()],
+    date_to: Annotated[InputDate, Query()],
     purpose: Literal["new_booking"] | None = Query(default=None),
     db: AsyncSession = Depends(get_db_session),
 ) -> list[PublicVisitSlotOut]:

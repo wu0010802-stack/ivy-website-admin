@@ -246,6 +246,7 @@ def _out(
     )
     # 沒有 created_by（系統匯入）或帳號已刪除時兩個都是 None。
     creator_email, creator_name = (creators or {}).get(asset.created_by, (None, None))
+    width, height = service.display_size(asset)
     return MediaAssetOut(
         id=asset.id,
         campus_key=asset.campus_key,
@@ -254,8 +255,8 @@ def _out(
         original_filename=asset.original_filename,
         content_type=asset.content_type,
         size_bytes=asset.size_bytes,
-        width=asset.width,
-        height=asset.height,
+        width=width,
+        height=height,
         duration_seconds=asset.duration_seconds,
         created_at=asset.created_at,
         created_by_email=creator_email,

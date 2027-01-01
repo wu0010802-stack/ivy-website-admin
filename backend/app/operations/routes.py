@@ -28,6 +28,7 @@ from app.booking import admissions_filled, remembered_stats
 from app.campuses.models import CAMPUS_KEYS, Campus
 from app.common import ratelimit
 from app.common.search_header import SEARCH_HEADER, SEARCH_HEADER_DESCRIPTION, search_term_list
+from app.common.dates import InputDate
 from app.common.timezones import local_day_bounds_utc, now_utc, today_local
 from app.notifications import error_alerts
 from app.notifications.email_adapter import EmailNotConfigured
@@ -495,6 +496,9 @@ class EngagementCampaignOut(BaseModel):
     sessions: int
     booked_sessions: int
     booked_rate: float | None
+    # 按過電話、LINE 的造訪數（不算預約，和送出預約分開列）。
+    phone_sessions: int = 0
+    line_sessions: int = 0
 
 
 class EngagementFormStepOut(BaseModel):
@@ -651,6 +655,9 @@ class EngagementSourceOut(BaseModel):
     sessions: int
     booked_sessions: int
     booked_rate: float | None
+    # 按過電話、LINE 的造訪數（不算預約，和送出預約分開列）。
+    phone_sessions: int = 0
+    line_sessions: int = 0
 
 
 class EngagementConversionOut(BaseModel):
@@ -834,8 +841,8 @@ def _validate_range(date_from: date | None, date_to: date | None) -> None:
 @router.get("/admin/analytics/funnel", response_model=AnalyticsFunnelOut)
 async def get_analytics_funnel(
     campus_key: str,
-    date_from: date | None = Query(None, alias="from", description="台北日期（含），省略＝不限"),
-    date_to: date | None = Query(None, alias="to", description="台北日期（含），省略＝不限"),
+    date_from: InputDate | None = Query(None, alias="from", description="台北日期（含），省略＝不限"),
+    date_to: InputDate | None = Query(None, alias="to", description="台北日期（含），省略＝不限"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ) -> dict:
@@ -902,8 +909,8 @@ class BookingOutcomesOut(BaseModel):
 
 @router.get("/admin/analytics/booking-outcomes", response_model=BookingOutcomesOut)
 async def get_booking_outcomes(
-    date_from: date | None = Query(None, alias="from", description="送出日期起（台北，含），省略＝不限"),
-    date_to: date | None = Query(None, alias="to", description="送出日期迄（台北，含），省略＝不限"),
+    date_from: InputDate | None = Query(None, alias="from", description="送出日期起（台北，含），省略＝不限"),
+    date_to: InputDate | None = Query(None, alias="to", description="送出日期迄（台北，含），省略＝不限"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ) -> dict:
@@ -1007,8 +1014,8 @@ class BookingAttributionOut(BaseModel):
 
 @router.get("/admin/analytics/booking-attribution", response_model=BookingAttributionOut)
 async def get_booking_attribution(
-    date_from: date | None = Query(None, alias="from", description="送出日期起（台北，含），省略＝不限"),
-    date_to: date | None = Query(None, alias="to", description="送出日期迄（台北，含），省略＝不限"),
+    date_from: InputDate | None = Query(None, alias="from", description="送出日期起（台北，含），省略＝不限"),
+    date_to: InputDate | None = Query(None, alias="to", description="送出日期迄（台北，含），省略＝不限"),
     touch: Literal["first", "last"] = Query("last", description="first＝第一次進站；last＝預約前最後一次不是直接進站"),
     campus_key: str | None = Query(None, description="只看一校；省略＝授權範圍內的全部校區"),
     current_user: User = Depends(get_current_user),
@@ -1051,8 +1058,8 @@ class EventTrendOut(BaseModel):
 @router.get("/admin/analytics/event-trend", response_model=EventTrendOut)
 async def get_event_trend(
     campus_key: str,
-    date_from: date | None = Query(None, alias="from", description="台北日期（含），省略＝從第一筆事件"),
-    date_to: date | None = Query(None, alias="to", description="台北日期（含），省略＝今天"),
+    date_from: InputDate | None = Query(None, alias="from", description="台北日期（含），省略＝從第一筆事件"),
+    date_to: InputDate | None = Query(None, alias="to", description="台北日期（含），省略＝今天"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ) -> dict:
@@ -1091,8 +1098,8 @@ class ClassDistributionOut(BaseModel):
 async def get_class_distribution(
     campus_key: str,
     school_year: int = Query(ge=SCHOOL_YEAR_MIN, le=SCHOOL_YEAR_MAX, description="換算用的民國學年度"),
-    date_from: date | None = Query(None, alias="from", description="送出日期起（台北，含）"),
-    date_to: date | None = Query(None, alias="to", description="送出日期迄（台北，含）"),
+    date_from: InputDate | None = Query(None, alias="from", description="送出日期起（台北，含）"),
+    date_to: InputDate | None = Query(None, alias="to", description="送出日期迄（台北，含）"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ) -> dict:
@@ -1203,8 +1210,8 @@ async def get_audit_log(
     before: datetime | None = Query(None, description="上一頁最後一筆的 created_at；和 before_id 一起傳，讀更早的紀錄"),
     before_id: uuid.UUID | None = Query(None, description="上一頁最後一筆的 id"),
     exclude_login: bool = Query(False, description="不列例行的登入登出（登入失敗、帳號鎖定照列）"),
-    created_from: date | None = Query(None, description="紀錄日期起（含），台灣日期"),
-    created_to: date | None = Query(None, description="紀錄日期迄（含），台灣日期"),
+    created_from: InputDate | None = Query(None, description="紀錄日期起（含），台灣日期"),
+    created_to: InputDate | None = Query(None, description="紀錄日期迄（含），台灣日期"),
     limit: int = Query(100, ge=1, le=500, description="一次幾筆；後台匯出時用 500 減少來回"),
     actor: str | None = Query(None, description="只看某個操作者：帳號 id，或 system（排程等沒有操作者的紀錄）"),
     q: list[str] = Query(

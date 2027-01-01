@@ -154,6 +154,12 @@ async def _day_moment_labels(db: AsyncSession) -> dict[str, str]:
     }
 
 
+def _clicked_contact(channel: str):
+    """這次造訪有沒有按過任一校的電話或 LINE。"""
+    keys = [key for key in ENGAGEMENT_CONTACT_ACTIONS if key.startswith(f"contact_{channel}_")]
+    return func.bool_or(EngagementVisit.actions.has_any(array(keys)))
+
+
 def _sessions_subquery(condition, name: str):
     V = EngagementVisit
     return (
@@ -163,6 +169,7 @@ def _sessions_subquery(condition, name: str):
             func.count().label("page_visits"),
             func.bool_or(V.actions.has_key(ENGAGEMENT_BOOKED_ACTION)).label("booked"),  # noqa: W601
             func.sum(V.active_ms).label("active_ms"),
+            _clicked_contact("phone").label("phone"), _clicked_contact("line").label("line"),
         ).where(*condition).group_by(V.session_id).subquery(name)
     )
 
@@ -548,23 +555,26 @@ async def get_engagement_summary(
     if has_previous:
         previous = await _session_totals(db, _sessions_subquery(previous_scope, "previous_sessions"))
 
+    # 按電話、LINE 不算預約，另外列：只能用電話或 LINE 聯絡的學校，廣告帶來的家長才看得到。
+    contact_counts = (func.count().filter(sessions.c.phone), func.count().filter(sessions.c.line))
     source_rows = (await db.execute(
-        select(sessions.c.source, func.count(), func.sum(booked_int)).group_by(sessions.c.source)
+        select(sessions.c.source, func.count(), func.sum(booked_int), *contact_counts).group_by(sessions.c.source)
     )).all()
     sources = sorted(
         (
             {
                 "source": source, "sessions": int(count), "booked_sessions": int(booked or 0),
                 "booked_rate": _rate(int(booked or 0), int(count)),
+                "phone_sessions": int(phone), "line_sessions": int(line),
             }
-            for source, count, booked in source_rows
+            for source, count, booked, phone, line in source_rows
         ),
         key=lambda row: (-row["sessions"], row["source"]),
     )
 
     # 活動代碼：園方在連結上自己設的 utm_campaign，看是哪一則貼文或廣告帶來的造訪。
     campaign_rows = (await db.execute(
-        select(sessions.c.campaign, sessions.c.source, func.count(), func.sum(booked_int))
+        select(sessions.c.campaign, sessions.c.source, func.count(), func.sum(booked_int), *contact_counts)
         .where(sessions.c.campaign.is_not(None))
         .group_by(sessions.c.campaign, sessions.c.source)
         .order_by(func.count().desc(), sessions.c.campaign, sessions.c.source)
@@ -574,8 +584,9 @@ async def get_engagement_summary(
         {
             "campaign": campaign, "source": source, "sessions": int(count), "booked_sessions": int(booked or 0),
             "booked_rate": _rate(int(booked or 0), int(count)),
+            "phone_sessions": int(phone), "line_sessions": int(line),
         }
-        for campaign, source, count, booked in campaign_rows
+        for campaign, source, count, booked, phone, line in campaign_rows
     ]
 
     # 看過哪些內容的造訪比較會預約：以造訪為單位，一個造訪看過同一頁／同一區塊只算一次。

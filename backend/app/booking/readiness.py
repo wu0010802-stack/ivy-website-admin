@@ -52,6 +52,10 @@ EXTERNAL_URL_REQUIRED = NotReadyReason("EXTERNAL_URL_REQUIRED", "啟用外部預
 PAUSED_MESSAGE_REQUIRED = NotReadyReason(
     "PAUSED_MESSAGE_REQUIRED", "暫停預約時請填寫給家長看的暫停說明，例如何時恢復、可以怎麼聯絡"
 )
+# 代碼和上面同一個：對後台來說都是「暫停說明要重寫」。
+PAUSED_MESSAGE_STALE = NotReadyReason(
+    "PAUSED_MESSAGE_REQUIRED", "目前的說明是開放線上預約時寫的，請改寫成給家長看的暫停說明，例如何時恢復、可以怎麼聯絡"
+)
 NO_SLOTS_OR_RULES = NotReadyReason(
     "NO_SLOTS_OR_RULES", "目前沒有官網可預約的場次，也沒有每週開放規則，請先到「參觀場次」新增場次或規則"
 )

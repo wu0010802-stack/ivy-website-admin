@@ -212,7 +212,7 @@ async def test_campus_profile_cover_line_art_and_placement_focus(admin_client):
     cover = await _upload(admin_client, campus_key="yihua")
     other_campus = await _upload(admin_client, campus_key="minghua")
     base = {
-        "name": "義華校", "district": "鳳山區", "address": "地址", "phone": "07",
+        "name": "義華校", "district": "鳳山區", "address": "地址", "phone": "07-000-0000",
         "facebook": "", "line": "",
     }
     saved = await _save(
@@ -504,7 +504,7 @@ def test_campus_profile_old_payload_still_valid():
     """舊版本沒有素材欄位，照常通過驗證（留空＝官網沿用內建）。舊版本帶的 intro／
     description／fb_note（2026-10-08 拿掉）也照收，但 model_dump 不再帶它們。"""
     payload = CampusProfilePayload.model_validate({
-        "name": "義華校", "district": "鳳山區", "address": "地址", "phone": "07", "intro": "簡介",
+        "name": "義華校", "district": "鳳山區", "address": "地址", "phone": "07-000-0000", "intro": "簡介",
         "description": "介紹", "facebook": "", "fb_note": "粉專", "line": "", "hero_focus": {"x": 85, "y": 16},
     })
     assert payload.cover is None and payload.card_focus is None and payload.line_art is None
@@ -521,7 +521,7 @@ async def test_public_site_drops_hero_focus_from_old_published_campus_profile(pu
     from app.content import service as content_service
 
     payload = {
-        "name": "義華校", "district": "鳳山區", "address": "地址", "phone": "07", "facebook": "", "line": "",
+        "name": "義華校", "district": "鳳山區", "address": "地址", "phone": "07-000-0000", "facebook": "", "line": "",
         "card_focus": {"x": 50, "y": 36}, "hero_focus": {"x": 85, "y": 16},
     }
     item = await content_service.get_or_create_content_item(db_session, "campus_profile", "yihua")

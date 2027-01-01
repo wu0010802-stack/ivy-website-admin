@@ -67,6 +67,14 @@ def status_label(value: str) -> str:
     return STATUS_LABELS.get(value, value)
 
 
+# 參觀時間過了還沒標記的，狀態仍是「已確認」；寫「預約正常」會看不出還有事要做（用字同案件列表）。
+AWAITING_ATTENDANCE_LABEL = "還沒標記到場"
+
+
+def visit_status_label(value: str, *, unmarked: bool) -> str:
+    return AWAITING_ATTENDANCE_LABEL if unmarked else status_label(value)
+
+
 def source_label(value: str) -> str:
     return SOURCE_LABELS.get(value, value)
 

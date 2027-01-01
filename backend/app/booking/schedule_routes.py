@@ -18,6 +18,7 @@ from app.booking.schemas import (
     HolidayCalendarFetchIn,
     HolidayCalendarOut,
     HolidayOut,
+    NotifiedVisitOut,
     VisitClosureCampusOut,
     VisitClosureIn,
     VisitClosureOut,
@@ -180,6 +181,42 @@ async def add_visit_exception(
     )
 
 
+async def _notified_visits(db: AsyncSession, campus_key: str, exception_id: uuid.UUID) -> list[NotifiedVisitOut]:
+    record = await schedule_service.get_exception(db, campus_key, exception_id)
+    if record is None:
+        raise ScopeDenied()
+    # 已經過去的日子不用再說明照常參觀。
+    if record.exception_date < today_local():
+        return []
+    return [
+        NotifiedVisitOut(
+            id=visit.id,
+            parent_name=visit.parent_name,
+            phone=visit.phone,
+            slot_date=visit.slot.slot_date,
+            start_time=visit.slot.start_time,
+            end_time=visit.slot.end_time,
+        )
+        for visit in await closure_service.notified_visits(db, campus_key, record.exception_date)
+    ]
+
+
+@router.get(
+    "/admin/visit-schedule/{campus_key}/exceptions/{exception_id}/notified-visits",
+    response_model=list[NotifiedVisitOut],
+)
+async def list_notified_visits(
+    campus_key: str,
+    exception_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+) -> list[NotifiedVisitOut]:
+    """取消休假前的試算：哪些家長已收到那天的停課通知，取消後要去電說明照常參觀。"""
+    require_scope(current_user, "booking.manage", campus_keys=[campus_key])
+    await _campus_or_404(db, campus_key)
+    return await _notified_visits(db, campus_key, exception_id)
+
+
 @router.delete(
     "/admin/visit-schedule/{campus_key}/exceptions/{exception_id}",
     response_model=VisitExceptionRemovedOut,
@@ -190,9 +227,11 @@ async def remove_visit_exception(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ) -> VisitExceptionRemovedOut:
-    """取消休假：重開因休假關閉的時段、依規則補上當天場次；手動關閉的不動。"""
+    """取消休假：重開因休假關閉的時段、依規則補上當天場次；手動關閉的不動。
+    已經寄出的停課通知收不回，回應列出要去電說明的家長。"""
     require_scope(current_user, "booking.manage", campus_keys=[campus_key])
     await _campus_or_404(db, campus_key)
+    notified = await _notified_visits(db, campus_key, exception_id)
     result = await schedule_service.remove_exception(db, campus_key, exception_id, current_user.id)
     if result is None:
         raise ScopeDenied()
@@ -206,7 +245,7 @@ async def remove_visit_exception(
         metadata=result,
     )
     await db.commit()
-    return VisitExceptionRemovedOut(**result)
+    return VisitExceptionRemovedOut(**result, notified_visits=notified)
 
 
 # ---------------------------------------------------------------------------
@@ -310,7 +349,6 @@ async def apply_holiday_calendar(
                 metadata={
                     "created": result.created,
                     "skipped_existing": result.skipped_existing,
-                    "skipped_weekend": result.skipped_weekend,
                     "affected_requests": result.affected_requests,
                     "date_from": upcoming[0].day.isoformat() if upcoming else None,
                     "date_to": upcoming[-1].day.isoformat() if upcoming else None,
@@ -321,7 +359,7 @@ async def apply_holiday_calendar(
                 campus_key=campus_key,
                 created=result.created,
                 skipped_existing=result.skipped_existing,
-                skipped_weekend=result.skipped_weekend,
+                skipped_weekend=0,
                 affected_requests=result.affected_requests,
                 affected_dates=result.affected_dates,
             )
