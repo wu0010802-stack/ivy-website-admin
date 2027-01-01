@@ -101,6 +101,16 @@ describe('沒有登入時用這台裝置記住的預約（#6）', () => {
     expect(host.textContent).not.toContain('這一頁要從園所傳給您的')
     expect(button('修改或取消預約')).toBeTruthy()
   })
+  it('重新開啟時連結已失效：不再說按下面的按鈕，改說怎麼辦', async () => {
+    hinted.value = true
+    answers['GET /visit-manage/me'] = fail(http(401))
+    answers['POST /visit-remembered/open'] = fail(http(401))
+    await open()
+    await press('修改或取消預約')
+    expect(host.textContent).toContain('這筆預約的連結已失效')
+    expect(host.textContent).not.toContain('這台裝置記得您的預約')
+    expect(host.textContent).toContain('請直接聯絡園所')
+  })
   it('沒有記住的預約：說明連結從哪來，不打記住預約的 API', async () => {
     answers['GET /visit-manage/me'] = fail(http(401))
     await open()
@@ -221,6 +231,18 @@ describe('沒收到結果的事，重新整理後也記得', () => {
     answers['GET /visit-manage/me'] = fail(http(401))
     await open()
     expect(host.textContent).toContain('很可能已經取消')
+  })
+  it('取消其實沒送到、登入又過期：預約還在就叫家長重新開啟再取消，不只說很可能已經取消', async () => {
+    hinted.value = true
+    answers['POST /visit-manage/cancel'] = fail(offline)
+    await open()
+    await press('取消預約')
+    await press('確認取消預約')
+    answers['POST /visit-manage/cancel'] = fail(http(401))
+    await press('確認取消預約')
+    expect(host.textContent).toContain('您已預約義華校參觀')
+    expect(host.textContent).toContain('表示還沒有取消成功')
+    expect(host.textContent).not.toContain('按下面的按鈕就能重新開啟')
   })
   it('取消被伺服器明確擋下：不留記號', async () => {
     answers['POST /visit-manage/cancel'] = fail(http(429))

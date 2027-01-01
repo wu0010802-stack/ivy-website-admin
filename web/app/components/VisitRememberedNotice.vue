@@ -85,6 +85,7 @@ async function open() {
     if ((error as { response?: { status?: number } })?.response?.status === 401) {
       failure.value = 'expired'
       visit.value = null
+      emit('resolved', false)
     } else {
       failure.value = 'retry'
     }

@@ -4,7 +4,7 @@ import { changeDeadlineRule, earliestChildBirthdate, errorSummary, expectedStart
 import { slotRange, slotWhen } from '~/utils/visit-session'
 import { shortDateLabel, slotCountsByDate } from '~/utils/visit-month'
 import { editBaseFrom, editedChanges, rebaseEdit, validateEdit, type EditForm } from '~/utils/visit-edit'
-import { parentVisitCampus } from '~/utils/parent-visit'
+import { manageUnsettled, parentVisitCampus } from '~/utils/parent-visit'
 
 const { data } = await usePublishedSite()
 const route = useRoute()
@@ -16,7 +16,12 @@ const {
 // 沒有登入時，這台裝置有沒有記住預約（VisitRememberedNotice 查完才知道）。有就放重新開啟的按鈕，不叫家長找連結。
 const remembered = ref<boolean | null>(null)
 const ended = ref(false)
-watch(unavailable, () => { remembered.value = null })
+// 取消沒收到結果：取消成功會讓記住的預約一起失效，還查得到的那一筆就是沒取消成。
+const cancelUnsettled = ref(false)
+watch(unavailable, () => {
+  remembered.value = null
+  cancelUnsettled.value = manageUnsettled() === 'cancel'
+})
 const showCancel = ref(false)
 const showReschedule = ref(false)
 const showEdit = ref(false)
@@ -278,7 +283,7 @@ async function submitEdit() {
           </div>
           <div v-if="unavailable && !ended" class="parent-visit-reopen">
             <p v-if="remembered === null" role="status">正在讀取您的預約…</p>
-            <p v-else-if="remembered" class="parent-visit-muted">這台裝置記得您的預約，按下面的按鈕就能重新開啟。</p>
+            <p v-else-if="remembered" class="parent-visit-muted">{{ cancelUnsettled ? '如果下面就是這一筆，表示還沒有取消成功，請重新開啟再取消一次。' : '這台裝置記得您的預約，按下面的按鈕就能重新開啟。' }}</p>
             <VisitRememberedNotice @resolved="remembered = $event" @dismissed="forgotten" />
           </div>
           <template v-if="visit">
