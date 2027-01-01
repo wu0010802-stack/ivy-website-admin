@@ -149,7 +149,7 @@ describe('斷線與伺服器暫時出錯：留在按下去的地方（#20）', (
       await press('確認取消預約')
       const panel = host.querySelector('section.parent-visit-confirm')!
       expect(panel.querySelector('[role="alert"]')!.textContent).toContain('請直接再按一次')
-      expect(panel.querySelector('a[href="tel:07-3928366"]')).not.toBeNull()
+      expect(panel.querySelector('a[href="tel:073928366"]')).not.toBeNull()
       expect(document.activeElement).toBe(button('確認取消預約'))
       expect(host.textContent).not.toContain('重新載入確認')
     }
@@ -323,7 +323,7 @@ describe('「您已預約」提示列', () => {
     await mount(Notice)
     expect(button('查看預約')).toBeTruthy()
     expect(button('修改或取消預約')).toBeUndefined()
-    expect(host.querySelector('a[href="tel:07-3928366"]')).not.toBeNull()
+    expect(host.querySelector('a[href="tel:073928366"]')).not.toBeNull()
   })
   it('舊版 API 沒有新欄位：照原本顯示', async () => {
     const { day_closed: _closed, can_modify: _modify, campus_phone: _phone, ...old } = booked

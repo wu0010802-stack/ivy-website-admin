@@ -366,7 +366,7 @@ describe('沒有適合的時間', () => {
     await mountForm(null)
     const note = host.querySelector('.visit-other-time')!
     expect(note.textContent).toBe('沒有適合的時間？請來電 07-392-8366 另約。')
-    expect(note.querySelector('a')!.getAttribute('href')).toBe('tel:07-392-8366')
+    expect(note.querySelector('a')!.getAttribute('href')).toBe('tel:073928366')
     app!.unmount()
     answers['/public/slots'] = async () => []
     await mountForm(null)
