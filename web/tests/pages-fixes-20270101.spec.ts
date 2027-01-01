@@ -253,6 +253,12 @@ describe('30 週年吹蠟燭的焦點（AnniversaryCake.vue）', () => {
     expect(ctl.setHold).not.toHaveBeenCalled()
   })
 
+  it('麥克風按鈕旁說明聲音怎麼處理，並掛在按鈕的說明上', async () => {
+    await mount()
+    const mic = [...host.querySelectorAll('button')].find((button) => button.textContent === '用麥克風吹')!
+    expect(document.getElementById(mic.getAttribute('aria-describedby')!)!.textContent).toBe('聲音只在您的手機或電腦上判斷，不會錄音或上傳。')
+  })
+
   it('單欄時畫紙緊接在蠟筆後面，工具按鈕排到畫紙後面', () => {
     const css = read('../app/assets/css/anniversary.css')
     const narrow = css.slice(css.indexOf('@media (max-width: 900px)'), css.indexOf('@media (max-width: 760px)'))
