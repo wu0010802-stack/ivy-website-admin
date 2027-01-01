@@ -205,7 +205,7 @@ describe('修改期限（BUG-069）', () => {
     const result = host.querySelector('#booking-result')!
     expect(result.textContent).not.toContain('就能改場次')
     expect(result.textContent).toContain('已過線上修改期限')
-    expect(result.querySelector('.visit-result-next .button.primary')!.getAttribute('href')).toBe('tel:07-392-8366')
+    expect(result.querySelector('.visit-result-next .button.primary')!.getAttribute('href')).toBe('tel:073928366')
     expect(result.querySelector('a[href^="/visit/manage"]')!.textContent).toBe('查看預約')
   })
   it('結果文案：過了期限不再叫家長從連結改', () => {

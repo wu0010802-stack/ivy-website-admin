@@ -33,8 +33,9 @@ export const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(
 export const easeOut = (t: number) => 1 - Math.pow(1 - t, 3)
 
 /** 釘住的條件（不用範圍寫法：Safari 16.4 以前不認得） */
-export const PIN_QUERY = '(min-width: 1100px) and (min-height: 600px)'
-export const MOTION_QUERY = '(prefers-reduced-motion: no-preference)'
+// 列印時不算（screen）：動態與釘住一起關掉，印出來是完成的一般版面（2027-01-01）
+export const PIN_QUERY = 'screen and (min-width: 1100px) and (min-height: 600px)'
+export const MOTION_QUERY = 'screen and (prefers-reduced-motion: no-preference)'
 
 /**
  * 首屏：標題收了多少（t，0→1）與捲動進度（w，0→1）→ 還沒打開多少（qt：標題、q：拱窗；1＝起始、0＝完成）。
@@ -523,7 +524,8 @@ export function createEnvironmentWindows(root: HTMLElement, options: Environment
     // 每次重量都重新找元素（很便宜）：後台即時預覽換內容後，標題的行、清單裡的項目可能是新的元素
     el = collect()
     if (tracks[HEARTS]!.armed) el.hearts?.classList.add('is-armed')
-    HH = header?.offsetHeight ?? 0
+    // 草稿預覽的頁首讓到預覽列底下（pages/preview.vue），要連那一段一起算；正式頁的 top 是 0
+    HH = (header?.offsetHeight ?? 0) + (header ? parseFloat(getComputedStyle(header).top) || 0 : 0)
     SH = Math.max(1, innerHeight - HH)
     isWide = innerWidth > 900
     heroTravel = Math.max(1, (el.hero?.offsetHeight ?? 0) - (el.heroStage?.offsetHeight ?? 0))

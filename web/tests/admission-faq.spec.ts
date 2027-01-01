@@ -89,7 +89,7 @@ describe('入學頁常見問題（AdmissionContent.vue）', () => {
     expect(html).toMatch(/<details id="faq-transfer" open/)
     const transfer = html.slice(html.indexOf('id="faq-transfer"'), html.indexOf('id="faq-age"'))
     expect(transfer).toContain('ap-faq-phones')
-    for (const campus of site.campuses) expect(transfer).toContain(`href="tel:${campus.phone}"`)
+    for (const campus of site.campuses) expect(transfer).toContain(`href="tel:${campus.phone.replace(/-/g, '')}"`)
     expect(html.indexOf('id="faq-transfer"')).toBeLessThan(html.indexOf('id="faq-age"'))
     // 11-03 上線的 #faq-midterm 舊連結落到轉園題
     expect(read('../app/components/AdmissionContent.vue')).toContain("const FAQ_ALIASES: Record<string, string> = { 'faq-midterm': 'faq-transfer' }")
@@ -122,7 +122,7 @@ describe('入學頁常見問題（AdmissionContent.vue）', () => {
 
   it('「怎麼預約參觀」列各校電話（可直接撥），沒有往 /visit 的連結', async () => {
     const html = await render(site.admission, site.campuses)
-    for (const campus of site.campuses) expect(html).toContain(`href="tel:${campus.phone}"`)
+    for (const campus of site.campuses) expect(html).toContain(`href="tel:${campus.phone.replace(/-/g, '')}"`)
     expect(html).not.toMatch(/href="\/visit/)
     const bare = await render(site.admission)
     expect(bare).not.toContain('ap-faq-phones')

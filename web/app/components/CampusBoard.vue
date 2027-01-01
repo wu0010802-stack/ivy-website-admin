@@ -10,6 +10,7 @@ import type { Campus, CampusBoardContent } from '~/types/site-content'
 import { loadCampusBooking } from '~/composables/useCampusBooking'
 import { campusVisitCta, resolveBookingAction, type BookingAction } from '~/utils/booking-action'
 import { cancelScrollFrame, requestScrollFrame, type ScrollFrameTask } from '~/utils/scrollFrame'
+import { telHref } from '~/utils/tel-href'
 
 const props = defineProps<{ board: CampusBoardContent; campuses: Campus[] }>()
 const orderedCampuses = computed(() => props.board.campusOrder
@@ -656,7 +657,7 @@ onBeforeUnmount(() => { dispose(); clock.destroy(); stopUncovered(); develop?.ca
           <svg class="icon" aria-hidden="true"><use href="#i-map-pin" /></svg>
           <a :href="campusMapUrl(current)" :data-track-action="`map_${current.key}`" :aria-label="`${current.address}，在 Google 地圖開啟（另開分頁）`" target="_blank" rel="noopener noreferrer">{{ current.address }}</a>
         </div>
-        <div class="contact-row"><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg><a class="phone" :href="`tel:${current.phone}`">{{ current.phone }}</a></div>
+        <div class="contact-row"><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg><a class="phone" :href="telHref(current.phone)">{{ current.phone }}</a></div>
         <!-- 沒有的社群不出現（2026-11-04 TA 檢視）：原本缺 LINE 時寫「LINE · 待園方提供」，是上線前給審稿的字，
              10-29 選單已拿掉同樣的字。後台填了 LINE 網址就會出現「Line」（2026-11-12 使用者要求由「LINE 好友」改短）；不要拿義華的 LINE 代填。 -->
         <div class="social-slot">

@@ -2,6 +2,7 @@
 import type { SiteContent } from '~/types/site-content'
 import { siteLink } from '~/utils/site-links'
 import { footerPrivacyEntry } from '~/utils/privacy-policy'
+import { telHref } from '~/utils/tel-href'
 
 const props = defineProps<{ content: SiteContent }>()
 const campuses = computed(() => props.content.campuses)
@@ -41,7 +42,7 @@ const privacyEntry = computed(() => footerPrivacyEntry(Boolean(props.content.pri
           <li v-for="c in campuses" :key="c.key" :data-campus-key="c.key">
             <span class="footer-campus-name">{{ c.name }}</span>
             <span class="footer-campus-area">{{ c.district }}</span>
-            <a v-if="c.phone" class="footer-campus-phone" :href="`tel:${c.phone}`" :aria-label="`撥打${c.name}電話 ${c.phone}`">{{ c.phone }}</a>
+            <a v-if="c.phone" class="footer-campus-phone" :href="telHref(c.phone)" :aria-label="`撥打${c.name}電話 ${c.phone}`">{{ c.phone }}</a>
           </li>
         </ul>
       </div>

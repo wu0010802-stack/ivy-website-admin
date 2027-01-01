@@ -260,6 +260,11 @@ html[data-ivy-motion] .anni-finale-stage { min-height: max(100svh, 560px); }
 @media (max-width: 900px) {
   .anni-hero-grid, .anni-art-grid, .anni-draw-grid { grid-template-columns: 1fr; }
   .anni-hero { padding-top: 112px; }
+  /* 單欄時畫紙緊接在蠟筆下面，工具按鈕排到畫紙後面（2027-01-01）：原本中間隔三列按鈕，換顏色要上下捲。
+     左欄攤平後不能再當容器，工具列改看整個格線的寬。 */
+  .anni-draw-grid { gap: 20px; container-type: inline-size; }
+  .anni-draw-copy { display: contents; container-type: normal; }
+  .anni-draw-tools, .anni-draw-note { order: 1; }
   .anni-print { justify-self: center; width: min(100%, 640px); }
 }
 @media (max-width: 760px) {

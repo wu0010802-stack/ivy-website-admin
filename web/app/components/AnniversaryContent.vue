@@ -6,6 +6,7 @@ import { countWord } from '~/utils/campus-count'
 import { campusMapUrl } from '~/utils/site-links'
 import { ANNI_ARTWORKS } from '~/utils/anniversary/gallery'
 import { responsiveImage } from '~/utils/responsive-image'
+import { telHref } from '~/utils/tel-href'
 import type { CrayonPad } from '~/utils/anniversary/crayonPad'
 
 // 30 週年分頁：開場影片 → 首屏海報 → 1997–2027 時間軸（旁邊的高雄地圖跟著長）→ 線畫成 30、校徽印進 0
@@ -31,7 +32,6 @@ const campusTotal = computed(() => countWord(campusNames.value.length))
 const heroLead = computed(() => nobr(`1997 年，第一間常春藤在高雄三民區義華路成立，到 2027 年滿 30 年。現在高雄有${campusTotal.value}所常春藤：`))
 // 門牌和「號」不拆開（2026-10-13；原本斷成「明華一路176／號」）。地址是後台內容，只把最後一段「數字＋號」包成不換行，字不變。
 const addressParts = (a: string): [string, string] => { const m = /^(.*?)(\d+(?:[-之]\d+)?號.*)$/.exec(a); return m ? [m[1]!, m[2]!] : [a, ''] }
-const telHref = (phone: string) => `tel:${phone.replace(/[^\d+]/g, '')}`
 const photoOf = (c: Campus | undefined) => (c ? responsiveImage(c.image, '(max-width: 760px) 92vw, 520px') : undefined)
 const artThumbs = ANNI_ARTWORKS.map((a) => ({ ...a, img: responsiveImage(a.image, '(max-width: 760px) 22vw, 120px') }))
 

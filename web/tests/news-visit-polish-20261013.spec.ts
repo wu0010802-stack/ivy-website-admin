@@ -92,7 +92,7 @@ describe('預約頁', () => {
   })
 
   it('沒有場次只給寫出號碼的致電主要按鈕；讀取失敗才有「重新載入場次」，說明放進淡色底塊', () => {
-    expect(form).toContain('<a v-if="selectedCampus.phone" class="button primary" :href="`tel:${selectedCampus.phone}`"><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg>致電{{ selectedCampus.name }}<span class="visit-call-number">')
+    expect(form).toContain('<a v-if="telHref(selectedCampus.phone)" class="button primary" :href="telHref(selectedCampus.phone)"><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg>致電{{ selectedCampus.name }}<span class="visit-call-number">')
     expect(form).toContain('<button v-if="slotsError" type="button" class="button"')
     expect(css).toMatch(/\.visit-slots-empty>p \{[^}]*background:var\(--visit-soft\)/)
   })

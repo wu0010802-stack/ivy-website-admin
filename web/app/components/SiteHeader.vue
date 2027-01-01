@@ -4,6 +4,7 @@ import { getCampusSocials } from '~/utils/campus-socials'
 import { isPlainLeftClick } from '~/utils/campusPhotoMorph'
 import { httpsUrl, siteLink } from '~/utils/site-links'
 import { cancelScrollFrame, requestScrollFrame, type ScrollFrameTask } from '~/utils/scrollFrame'
+import { telHref } from '~/utils/tel-href'
 
 // hero：這一頁有首頁全幅影片（.studio-hero，首頁與 /preview 預覽首頁時）。頁首的透明疊字版與膠囊規則掛在
 // header 自己的 class 上（studio.css 的 `.is-hero-page`／`.is-pill-nav`），不再用 `body:has(.studio-hero)`：
@@ -419,7 +420,7 @@ function onCampusPointerEnter(event: PointerEvent, key: string) {
       </div>
       <div v-if="menuPhone.number || (contactCampus && campusSocialLinks.length)" class="menu-foot">
         <!-- 沒有號碼、沒有社群帳號的就不出現（2026-10-29）：原本寫「待園方提供」「待提供」，是上線前給審稿的字。 -->
-        <a v-if="menuPhone.number" :data-campus-key="contactCampus?.key" class="menu-phone" :href="`tel:${menuPhone.number}`">
+        <a v-if="menuPhone.number" :data-campus-key="contactCampus?.key" class="menu-phone" :href="telHref(menuPhone.number)">
           <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-phone" /></svg>
           <span><small>{{ menuPhone.note }}</small><strong>{{ menuPhone.number }}</strong></span>
           <svg class="icon menu-phone-arrow" aria-hidden="true" focusable="false"><use href="#i-arrow-up-right" /></svg>

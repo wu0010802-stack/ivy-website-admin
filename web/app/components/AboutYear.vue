@@ -28,4 +28,5 @@ const digits = computed(() => yearDigits(props.value))
 @media (prefers-reduced-motion:no-preference){
   .aby-strip{transition:transform 1s cubic-bezier(.16,1,.3,1) calc(var(--i) * 70ms)}
 }
+@media print{.aby-strip{transition:none}}
 </style>

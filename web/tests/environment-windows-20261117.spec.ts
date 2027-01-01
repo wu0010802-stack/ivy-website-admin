@@ -287,9 +287,9 @@ describe('版面規則（environment.css）', () => {
   it('預設就是完成的畫面：首屏的進度變數預設 0（打開完成），桌機的起始畫面由媒體查詢直接成立、不等腳本', () => {
     expect(rules).toContain('.renv-hero-stage{--q:0;--qt:0;position:relative;display:flex;flex-direction:column;justify-content:center;width:var(--renv-cw);min-height:var(--renv-sh);margin-inline:auto;padding:26px 0}')
     // 釘住的條件：寬 ≥1100、高 ≥600、沒開減少動態（和腳本的 PIN_QUERY／MOTION_QUERY 同一組數字）
-    const pin = rules.match(/@media \(min-width:1100px\) and \(min-height:600px\) and \(prefers-reduced-motion:no-preference\)\{([\s\S]*?)\n\}/)?.[1] ?? ''
-    expect(PIN_QUERY).toBe('(min-width: 1100px) and (min-height: 600px)')
-    expect(MOTION_QUERY).toBe('(prefers-reduced-motion: no-preference)')
+    const pin = rules.match(/@media screen and \(min-width:1100px\) and \(min-height:600px\) and \(prefers-reduced-motion:no-preference\)\{([\s\S]*?)\n\}/)?.[1] ?? ''
+    expect(PIN_QUERY).toBe('screen and (min-width: 1100px) and (min-height: 600px)')
+    expect(MOTION_QUERY).toBe('screen and (prefers-reduced-motion: no-preference)')
     expect(pin).toMatch(/\.renv:not\(\.renv-still\) \.renv-hero-stage\{\s*--q:1;--qt:1;/)
     expect(pin).toContain('position:sticky;top:var(--renv-hh);height:var(--renv-sh);min-height:0;')
     // 起始畫面的每一條規則都不靠腳本加的 class（html.renv-*）
@@ -369,7 +369,7 @@ describe('版面規則（environment.css）', () => {
     expect(rules).toContain('--renv-sh:calc(100vh - var(--renv-hh));')
     expect(rules).toContain('@supports (height:100svh){.renv{--renv-sh:calc(100svh - var(--renv-hh))}}')
     expect(rules).toMatch(/@supports not \(grid-template-rows:subgrid\)\{\s*\.renv-ci\{display:block\}\s*html:not\(\.renv-pin\) \.renv-stop\{display:block\}\s*\}/)
-    // :has() 只有 body:has(.renv)（15.4 起支援），以及菜單按鈕與書的懸停連動（每條獨立一個選擇器，不認得的瀏覽器只丟掉這條）；
+    // :has() 只有 body:has(.renv)（15.4 起支援）、列印時藏頁首（2027-01-01），以及菜單按鈕與書的懸停連動（每條獨立一個選擇器，不認得的瀏覽器只丟掉這條）；
     // clip-path:path() 由腳本判斷支援與否
     const hasRules = rules.match(/[^{}]*:has\([^{}]*\{/g) ?? []
     const linked = hasRules.filter((rule) => rule.trim().startsWith('.renv-meals-top:has('))
@@ -377,7 +377,7 @@ describe('版面規則（environment.css）', () => {
     const topLevel = (rule: string) => { let r = rule; while (/\([^()]*\)/.test(r)) r = r.replace(/\([^()]*\)/g, ''); return r }
     expect(linked.length).toBeGreaterThan(0)
     expect(linked.every((rule) => !topLevel(rule).includes(','))).toBe(true)
-    expect(rules.match(/:has\(/g)).toHaveLength(1 + linked.length)
+    expect(rules.match(/:has\(/g)).toHaveLength(2 + linked.length)
     expect(moduleSource).toContain("CSS.supports?.('clip-path', \"path('M0 0L1 0L1 1Z')\")")
   })
 })

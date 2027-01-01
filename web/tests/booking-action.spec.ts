@@ -67,7 +67,8 @@ describe('分校預約入口', () => {
       phone: '07-392-8366'
     })
     expect(action.kind).toBe('phone')
-    expect(action.href).toBe('tel:07-392-8366')
+    expect(action.href).toBe('tel:073928366')
+    expect(action.phone).toBe('07-392-8366')
   })
 
   it('external 模式用傳入的網址', () => {
@@ -108,12 +109,12 @@ describe('campusVisitCta（首頁五校卡的參觀入口）', () => {
 
   it('暫停線上預約：改成致電，附上園方的說明，不再寫「預約參觀」連到約不了的預約頁', () => {
     const cta = campusVisitCta(minghua, resolveBookingAction('minghua', { mode: 'paused', version: 3, message: '線上預約即將開放，歡迎來電洽詢。' }))
-    expect(cta).toEqual({ kind: 'phone', href: 'tel:07-556-6796', label: '致電明華校預約參觀', note: '線上預約即將開放，歡迎來電洽詢。' })
+    expect(cta).toEqual({ kind: 'phone', href: 'tel:075566796', phone: '07-556-6796', label: '致電明華校預約參觀', note: '線上預約即將開放，歡迎來電洽詢。' })
   })
 
   it('來電模式：預約設定有號碼時用設定的號碼', () => {
     const cta = campusVisitCta(minghua, resolveBookingAction('minghua', { mode: 'phone', version: 1, phone: '07-000-0000' }))
-    expect(cta.href).toBe('tel:07-000-0000')
+    expect(cta.href).toBe('tel:070000000')
   })
 
   it('LINE／外部網站：照設定的連結；設定缺連結時退回致電', () => {
