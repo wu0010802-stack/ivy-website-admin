@@ -85,6 +85,11 @@ async def _close(
     )
 
 
+def _details_change(link_reset: bool) -> dict:
+    """改資料的變更信要寫什麼（outbox.enqueue_parent_email 的 change）。"""
+    return {"details": True, **({"new_link": True} if link_reset else {})}
+
+
 def _by_parent(actor: Actor | None) -> bool:
     """家長自己的動作（官網修改頁、LINE 一對一）：家長通知的通知型訊息要套每案每日上限（outbox.enqueue_parent_email）。"""
     return actor is not None and actor.source in (PARENT.source, Actor.line_parent().source)
@@ -284,12 +289,17 @@ async def reschedule(
         after={"status": visit_request.status, "slot": history.slot_brief(new_slot)},
         reason=reason,
     )
-    payload: dict = {"campus_key": visit_request.campus_key, "receipt_id": str(visit_request.id)}
+    previous_slot = history.slot_brief(locked_slots[old_slot_id])
+    payload: dict = {
+        "campus_key": visit_request.campus_key, "receipt_id": str(visit_request.id), "previous_slot": previous_slot
+    }
     if actor is not None:
         # 一筆案件可以改期好幾次，誰改的只能跟著這一則通知記（站內通知「家長改期／園方改期」，2026-12-22）。
         payload["by_parent"] = _by_parent(actor)
     enqueue_outbox(db, visit_request.id, "visit_request_rescheduled", payload)
-    await enqueue_parent_email(db, visit_request, PARENT_VISIT_CHANGED, by_parent=_by_parent(actor))
+    await enqueue_parent_email(
+        db, visit_request, PARENT_VISIT_CHANGED, by_parent=_by_parent(actor), change={"previous_slot": previous_slot}
+    )
     await db.flush()
     return visit_request
 
@@ -496,8 +506,9 @@ async def update_details_by_parent(
     for field in changed:
         setattr(visit_request, field, changes[field])
     history.record_event(db, visit_request.id, "details_updated", actor=PARENT, after={"fields": changed})
+    link_reset = False
     if ("email" in changed and old_email) or phone_carried_link:
-        await _reset_access_after_contact_change(
+        link_reset = await _reset_access_after_contact_change(
             db,
             visit_request,
             actor=PARENT,
@@ -512,7 +523,9 @@ async def update_details_by_parent(
         # （見 update_details_by_staff），那是在更正打錯的信箱。
         if "email" in changed and old_email and old_email.casefold() != (visit_request.email or "").casefold():
             enqueue_email_changed_notice(db, visit_request, old_email)
-    await enqueue_parent_email(db, visit_request, PARENT_VISIT_CHANGED, by_parent=True)
+    await enqueue_parent_email(
+        db, visit_request, PARENT_VISIT_CHANGED, by_parent=True, change=_details_change(link_reset)
+    )
     await db.flush()
     return changed
 
@@ -607,7 +620,9 @@ async def update_details_by_staff(
             db, visit_request, actor=actor, secret=access_secret, slot=slot, reissue=notify
         )
     if notify:
-        await enqueue_parent_email(db, visit_request, PARENT_VISIT_CHANGED)
+        await enqueue_parent_email(
+            db, visit_request, PARENT_VISIT_CHANGED, change=_details_change(result.access_link_reset)
+        )
         result.email_notified = True
     if admissions_enabled and any(f in changed for f in _ADMISSIONS_SOURCE_FIELDS):
         new = {f: getattr(visit_request, f) for f in _ADMISSIONS_SOURCE_FIELDS}

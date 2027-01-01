@@ -33,6 +33,8 @@ KIND_STYLE: dict[str, tuple[str, str]] = {
     "visit_request_cancelled": ("#B3261E", "#B3261E"),
 }
 CANCELLED_KIND = "visit_request_cancelled"
+# 停課日還沒改約的參觀：名單上的狀態，也是「即將參觀」提醒遇到停課時改用的標題。
+DAY_CLOSED_LABEL = "停課，尚未改約"
 # 取消卡片的「取消方」（visit_requests.cancel_reason；值同 operations.models.CANCEL_REASONS）。
 CANCEL_SIDE_LABELS = {"parent": "家長取消", "staff": "園方取消", "hold_expired": "占位逾期"}
 SITE_LABEL = "常春藤官網"
@@ -120,13 +122,16 @@ def staff_card(
     attend_buttons: bool = False,
     party_size: int | None = None,
     cancel_reason: str | None = None,
+    previous_when: str | None = None,
 ) -> dict:
-    """園方群組推播。parent_name 已經過 service.line_parent_name 清理（拿掉網址、限 20 字）。
+    """園方群組推播。previous_when：改期前的時段（改期卡片才有）。parent_name 已經過 service.line_parent_name 清理（拿掉網址、限 20 字）。
     沒有後台連結（沒設 admin_origin）時改放案件編號，讓群組裡的人還能自己找。
     2026-11-25 起多帶參觀人數與取消卡片的「取消方」（都不是個資；altText 不變）。"""
     rows = [_row("校區", campus_name)]
+    if previous_when:
+        rows.append(_row("原時段", previous_when))
     if when:
-        rows.append(_row("參觀時段", when))
+        rows.append(_row("改為" if previous_when else "參觀時段", when))
     if parent_name:
         rows.append(_row("家長", parent_name))
     if party_size:
@@ -263,6 +268,8 @@ class VisitRow:
     # 2026-11-25：參觀人數、家長在 LINE 參觀提醒按了「會準時到」（場次對得上才算）。
     party_size: int | None = None
     attendance_confirmed: bool = False
+    # 這天停課、家長還沒改約：不給到場按鈕。
+    day_closed: bool = False
 
 
 def _hbox(contents: list[dict]) -> dict:
@@ -273,16 +280,18 @@ CONTACT_ROW_LABEL = "昨天官網"
 
 
 def visit_list_message(title: str, rows: list[VisitRow], *, empty_text: str, contact: str | None = None) -> dict:
-    """第一張總覽（標題、各校筆數），之後每筆一張（confirmed 才有已到場／未到場）。
+    """第一張總覽（標題、各校筆數），之後每筆一張（confirmed 才有已到場／未到場，停課日的沒有）。
     LINE carousel 上限 12 張：超過 11 筆時第 12 張寫「另有 N 筆」。altText 只放標題與筆數。"""
     if not rows:
         return text_message(empty_text)
     counts: dict[str, int] = {}
     for row in rows:
         counts[row.campus_name] = counts.get(row.campus_name, 0) + 1
+    closed = sum(row.day_closed for row in rows)
     summary = _bubble(
         GROUP_LIST_EYEBROW, title,
         [_row("合計", f"{len(rows)} 筆")] + [_row(name, f"{n} 筆") for name, n in counts.items()]
+        + ([_row("停課未改約", f"{closed} 筆")] if closed else [])
         # 每日摘要才帶（2026-11-26）：昨天官網上按電話、LINE 鈕的次數。
         + ([{"type": "separator", "margin": "md"}, _row(CONTACT_ROW_LABEL, contact)] if contact else []),
         [],
@@ -297,11 +306,13 @@ def visit_list_message(title: str, rows: list[VisitRow], *, empty_text: str, con
             body.append(_row("家長", row.parent_name))
         if row.party_size:
             body.append(_row("參觀人數", f"{row.party_size} 位"))
-        if row.attendance_confirmed:
+        if row.day_closed:
+            body.append(_row("狀態", DAY_CLOSED_LABEL))
+        elif row.attendance_confirmed:
             body.append(_row("家長回覆", ATTENDANCE_CONFIRMED_TEXT))
         last = overflow and i == len(shown) - 1
         buttons = []
-        if row.status == "confirmed" and not last:
+        if row.status == "confirmed" and not last and not row.day_closed:
             buttons = [
                 _postback_button("已到場", encode(ATTEND_ASK, row.receipt_id)),
                 _postback_button("未到場", encode(NOSHOW_ASK, row.receipt_id)),

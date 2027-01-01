@@ -4,7 +4,8 @@ import asyncio
 import logging
 import re
 import uuid
-from datetime import date, datetime, timedelta, timezone
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta, timezone
 
 import httpx
 from sqlalchemy import select, update
@@ -14,7 +15,7 @@ from sqlalchemy.orm import selectinload
 from app.auth.models import User
 from app.auth.permissions import covers_campus, roles_with
 from app.booking import access_service, exclusion
-from app.booking.models import OutboxMessage, OutboxStatus, VisitRequest, VisitRequestStatus, VisitSlot
+from app.booking.models import BookingConfig, BookingMode, OutboxMessage, OutboxStatus, VisitRequest, VisitRequestStatus, VisitSlot
 from app.booking.outbox import (
     PARENT_EMAIL_CHANGED,
     PARENT_KINDS,
@@ -196,6 +197,36 @@ async def _campus_active(db: AsyncSession, campus_key: str) -> bool:
     return active is not False
 
 
+async def _reschedule_open(db: AsyncSession, campus_key: str) -> bool:
+    """家長能不能自己在線上選場次（改期、重新預約），同 access_service.validate_parent_reschedule。"""
+    config = await db.get(BookingConfig, campus_key)
+    return config is not None and config.mode == BookingMode.SLOTS and await _campus_active(db, campus_key)
+
+
+@dataclass(frozen=True)
+class _PreviousSlot:
+    """改期前的場次，只有日期時間（排通知時記在 payload 的 previous_slot，格式同 history.slot_brief）。"""
+
+    slot_date: date
+    start_time: time
+    end_time: time
+
+
+def _previous_slot(payload: dict, current: VisitSlot | None) -> _PreviousSlot | None:
+    """舊格式的通知沒有；寄出前又改回原場次的也不算改期。"""
+    previous = payload.get("previous_slot")
+    if not isinstance(previous, dict) or current is None or str(previous.get("id")) == str(current.id):
+        return None
+    try:
+        return _PreviousSlot(
+            date.fromisoformat(previous["slot_date"]),
+            time.fromisoformat(previous["start_time"]),
+            time.fromisoformat(previous["end_time"]),
+        )
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def admin_visit_url(
     admin_origin: str | None, receipt_id: str | None, *, external_browser: bool = False
 ) -> str | None:
@@ -230,6 +261,7 @@ def staff_line_message(
     attend_buttons: bool = False,
     party_size: int | None = None,
     cancel_reason: str | None = None,
+    previous_slot: _PreviousSlot | None = None,
 ) -> dict:
     """園方群組的卡片訊息（2026-11-16 起取代原本的純文字＋網址）：同樣只帶類型、校區、家長稱呼，
     多了參觀時段；後台連結做成「開啟案件」按鈕。2026-11-25 起多帶參觀人數與取消方。"""
@@ -244,6 +276,7 @@ def staff_line_message(
         attend_buttons=attend_buttons,
         party_size=party_size,
         cancel_reason=cancel_reason,
+        previous_when=push_slot_text(previous_slot) if previous_slot is not None else None,
     )
 
 
@@ -290,7 +323,7 @@ def parent_salutation(parent_name: str | None) -> str:
     return f"{surname}{title}"
 
 
-def slot_text(slot: VisitSlot) -> str:
+def slot_text(slot: VisitSlot | _PreviousSlot) -> str:
     """2026/09/26（週六）10:00–11:00，和後台案件頁的寫法一致。"""
     day = slot.slot_date
     return (
@@ -322,10 +355,12 @@ async def email_content(
     campus_key: str,
     receipt_id: str | None,
     admin_origin: str | None,
+    kind: str | None = None,
+    payload: dict | None = None,
 ) -> tuple[str, str]:
     """(主旨, 內文)。收件人都是有這校案件權限的園方人員，但信件仍只放校名、
     家長稱呼、參觀時段與後台連結，不放手機、Email 或孩子資料。內容在寄出
-    當下讀案件，時段是寄信時的最新狀態。"""
+    當下讀案件，時段是寄信時的最新狀態；改期信另寫原時段，取消信寫是誰取消的。"""
     campus_name = await _campus_name(db, campus_key)
     visit_request = await _load_visit_request(db, receipt_id)
     anonymized = visit_request is not None and visit_request.anonymized_at is not None
@@ -336,7 +371,15 @@ async def email_content(
         f"家長：{parent_salutation(None if visit_request is None or anonymized else visit_request.parent_name)}",
     ]
     if visit_request is not None and visit_request.slot is not None:
-        lines.append(f"參觀時段：{slot_text(visit_request.slot)}")
+        previous = _previous_slot(payload or {}, visit_request.slot) if kind == "visit_request_rescheduled" else None
+        if previous is not None:
+            lines.append(f"原時段：{slot_text(previous)}")
+        lines.append(f"{'改為' if previous is not None else '參觀時段'}：{slot_text(visit_request.slot)}")
+    if visit_request is not None and kind == line_flex.CANCELLED_KIND:
+        if side := line_flex.CANCEL_SIDE_LABELS.get(visit_request.cancel_reason or ""):
+            lines.append(f"取消方：{side}")
+    if label == line_flex.DAY_CLOSED_LABEL:
+        lines.append("這天停課，這筆預約還沒有改約或取消，請聯絡家長。")
     if url := admin_visit_url(admin_origin, receipt_id):
         lines.append(f"案件：{url}")
     elif receipt_id:
@@ -472,8 +515,11 @@ async def _dispatch_parent_email(
         path = await access_service.current_manage_path(db, visit_request.id, secret=access_secret)
         manage_url = f"{origin}{path}" if path else None
     profile = await content_service.published_payload(db, "campus_profile", visit_request.campus_key) or {}
-    # 分校停用後 /visit/<校> 不再開放預約：取消信不附重新預約網址，信件模板會改請家長來電。
-    rebook_open = bool(origin) and await _campus_active(db, visit_request.campus_key)
+    # 分校停用或不是自選場次：不能線上選場次，改期與重新預約都請家長來電，取消信不附重新預約網址。
+    can_reschedule = await _reschedule_open(db, visit_request.campus_key)
+    previous = _previous_slot(payload, slot) if kind == PARENT_VISIT_CHANGED else None
+    # 排入之後場次又換了（另一封改期信會說明），這封就不能寫「參觀時間不變」。
+    same_slot = slot is not None and str(payload.get("slot_id")) == str(slot.id)
     mail = ParentEmail(
         kind=kind,
         campus_name=await _campus_name(db, visit_request.campus_key),
@@ -490,9 +536,15 @@ async def _dispatch_parent_email(
         change_window_passed=not change_open,
         day_closed=closed,
         cancel_reason=visit_request.cancel_reason,
-        rebook_url=f"{origin}/visit/{visit_request.campus_key}" if rebook_open else None,
+        rebook_url=f"{origin}/visit/{visit_request.campus_key}" if origin and can_reschedule else None,
         closure_reason=str(payload.get("reason") or "").strip() or None if kind == PARENT_VISIT_DAY_CLOSED else None,
         day_word=_day_word(slot.slot_date) if kind == PARENT_VISIT_REMINDER and slot else None,
+        can_reschedule=can_reschedule,
+        previous_date=previous.slot_date if previous else None,
+        previous_start=previous.start_time if previous else None,
+        previous_end=previous.end_time if previous else None,
+        details_changed=kind == PARENT_VISIT_CHANGED and same_slot and payload.get("details") is True,
+        new_link=kind == PARENT_VISIT_CHANGED and (same_slot or previous is not None) and payload.get("new_link") is True,
     )
     recipient = _header_safe(visit_request.email) if email_pending else None
     pnp_template = line_pnp.template_for(mail) if pnp_pending else None
@@ -703,7 +755,7 @@ async def _dispatch_email_changed_notice(
     return True
 
 
-def push_slot_text(slot: VisitSlot) -> str:
+def push_slot_text(slot: VisitSlot | _PreviousSlot) -> str:
     """手機通知用的場次時間：11/8（六）10:00（台北時間；場次的日期與開始時間本來就是園所當地時間）。"""
     day = slot.slot_date
     return f"{day.month}/{day.day}（{_WEEKDAYS[day.weekday()]}）{slot.start_time:%H:%M}"
@@ -817,6 +869,7 @@ async def _dispatch_line_groups(
             )
             slot = visit_request.slot if visit_request is not None else None
             campus_name = await _campus_name(db, campus_key)
+            day_is_closed = visit_request is not None and await day_closed(db, visit_request)
             card = staff_line_message(
                 label,
                 campus_name,
@@ -830,9 +883,11 @@ async def _dispatch_line_groups(
                     and visit_request.status == VisitRequestStatus.CONFIRMED
                     and visit_request.slot is not None
                     and kind != "visit_request_cancelled"
+                    and not day_is_closed
                 ),
                 party_size=visit_request.party_size if visit_request is not None else None,
                 cancel_reason=visit_request.cancel_reason if visit_request is not None else None,
+                previous_slot=_previous_slot(payload, slot) if kind == "visit_request_rescheduled" else None,
             )
             same_day = kind in MENTION_ALL_KINDS and slot is not None and slot.slot_date == today_local()
         messages = [card]
@@ -911,8 +966,13 @@ async def dispatch_outbox_message(
     if kind in reminders.REMINDER_KINDS and not await reminders.still_applies(db, kind, payload):
         return False
     label = notification_label(kind, payload)
+    # 停課日還沒改約的參觀：不能寫成「即將參觀」。站內通知依種類顯示固定標題，這天就不寫；
+    # 後台總覽的停課待聯絡名單已列出同一筆。
+    closed_reminder = kind == reminders.UPCOMING_VISIT_KIND and await _on_closed_day(db, payload)
+    if closed_reminder:
+        label = line_flex.DAY_CLOSED_LABEL
 
-    if not await _already_delivered(db, outbox_message_id, "inbox", campus_key):
+    if not closed_reminder and not await _already_delivered(db, outbox_message_id, "inbox", campus_key):
         db.add(
             NotificationInboxItem(
                 id=uuid.uuid4(),
@@ -966,6 +1026,7 @@ async def dispatch_outbox_message(
             adapter,
             outbox_message_id=outbox_message_id,
             campus_key=campus_key,
+            kind=kind,
             label=label,
             payload=payload,
             admin_origin=admin_origin,
@@ -974,6 +1035,11 @@ async def dispatch_outbox_message(
     if error is not None:
         raise error
     return True
+
+
+async def _on_closed_day(db: AsyncSession, payload: dict) -> bool:
+    visit_request = await _load_visit_request(db, payload.get("receipt_id"))
+    return visit_request is not None and await day_closed(db, visit_request)
 
 
 async def _still_upcoming(db: AsyncSession, payload: dict) -> bool:
@@ -991,6 +1057,7 @@ async def _send_pending_emails(
     *,
     outbox_message_id: uuid.UUID,
     campus_key: str,
+    kind: str,
     label: str,
     payload: dict,
     admin_origin: str | None,
@@ -1010,6 +1077,8 @@ async def _send_pending_emails(
         campus_key=campus_key,
         receipt_id=payload.get("receipt_id"),
         admin_origin=admin_origin,
+        kind=kind,
+        payload=payload,
     )
     errors: list[Exception] = []
     for user_id, email in [(user.id, user.email) for user in pending]:

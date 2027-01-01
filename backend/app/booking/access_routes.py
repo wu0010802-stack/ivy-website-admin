@@ -586,7 +586,7 @@ async def create_parent_access_link(
         # 沒設定寄信也照排，但下一輪背景工作會把這封標成略過（notifications/service._dispatch_parent_email：
         # 沒有寄信管道就回 False），之後才設好寄信也不會補寄；所以 emailed 在沒設定寄信時是 False，
         # 園方要自行把連結交給家長。
-        await enqueue_parent_email(db, visit_request, PARENT_VISIT_CHANGED)
+        await enqueue_parent_email(db, visit_request, PARENT_VISIT_CHANGED, change={"new_link": True})
     emailed = mail_parent and parent_email_enabled(request)
     fragment = access_service.manage_path(raw_token)
     # 家長點的是官網的改期頁，不是後台（2026-11-12：後台可能在獨立子網域）。

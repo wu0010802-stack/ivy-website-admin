@@ -72,8 +72,8 @@ test.describe('自選場次（義華）', () => {
       await page.getByLabel('寶貝姓名').fill('小安安')
       await page.getByRole('button', { name: '儲存修改' }).click()
       await expect(page.locator('.parent-visit-notice')).toContainText('資料已更新')
-      // 變更信在案件取消前要先寄出：已排隊還沒寄的變更信，案件取消後會略過。
-      await expect.poll(mailSubjects(form.email), { timeout: 90_000 }).toContainEqual(expect.stringContaining('參觀預約已變更'))
+      // 變更信在案件取消前要先寄出：已排隊還沒寄的變更信，案件取消後會略過。改期與改資料併成一封時，標題以改期為準。
+      await expect.poll(mailSubjects(form.email), { timeout: 90_000 }).toContainEqual(expect.stringContaining('參觀時間已改'))
     })
 
     await test.step('取消預約', async () => {
