@@ -343,7 +343,7 @@ async def test_parent_without_email_gets_cancel_notice_on_line(app, fake_line, a
     card = parent_pushes[0]["body"]["messages"][0]
     assert card["type"] == "flex" and card["altText"].startswith("【常春藤義華】參觀預約已取消")
     texts = flex_texts(card)
-    assert "您已取消這次參觀預約。" in texts
+    assert "已依您的要求取消這次參觀預約。" in texts
     assert f"{ORIGIN}/visit/yihua" in texts  # 重新預約按鈕
     # 不重送。
     await _run_outbox(app, db_session)

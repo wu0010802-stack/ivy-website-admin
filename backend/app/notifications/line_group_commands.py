@@ -289,11 +289,11 @@ async def _visit_reply(db: AsyncSession, campuses: list[str], kind: str | date) 
             # 名單只列已確認的：過去的日子列出來，標記過的都不在，會誤以為沒人來。
             return line_api.text_message(PAST_DAY_TEXT)
         start = end = kind
-        title = f"{_day_label(kind)}參觀"
+        word, when = "", _day_label(kind)
     else:
         start, end, word, when = _range(kind, today)
-        title = f"{word}參觀（{when}）"
     rows = await line_digest.rows_between(db, campuses, start, end)
+    title = line_digest.day_title(word, when, rows) if start == end else f"{word}參觀（{when}）"
     return line_flex.visit_list_message(title, rows, empty_text=EMPTY_TEXT)
 
 

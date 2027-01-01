@@ -26,7 +26,8 @@ def enqueue_outbox(db: AsyncSession, visit_request_id: uuid.UUID, kind: str, pay
 
 
 # 寄給家長的確認信（Email；家長綁了 LINE 通知時也推到他的 LINE，2026-11-16）。不寫站內通知、
-# 不推園方群組。payload 只放 id，修改連結在寄件當下才重算，原始 token 不進 DB。
+# 不推園方群組。payload 只放 id（已變更信另帶「改了什麼」，見 enqueue_parent_email）；修改連結在寄件當下才重算，
+# 原始 token 不進 DB。
 PARENT_VISIT_BOOKED = "parent_visit_booked"
 PARENT_VISIT_CHANGED = "parent_visit_changed"
 PARENT_VISIT_CANCELLED = "parent_visit_cancelled"
@@ -52,7 +53,22 @@ PARENT_KINDS = frozenset(
 )
 
 
-async def enqueue_parent_email(db: AsyncSession, visit_request, kind: str, *, by_parent: bool = False) -> None:
+_CHANGE_KEYS = ("previous_slot", "details", "new_link", "slot_id")
+
+
+def _merge_change(earlier: object, change: dict) -> dict:
+    """兩次變更併成一封：原時段取較早那次的（家長上次知道的時間），其他累加。
+    較早那則沒有記 slot_id（舊格式）就不知道它改了什麼，不能寫「參觀時間不變」，退回一般說法。"""
+    earlier = earlier if isinstance(earlier, dict) else {}
+    if "slot_id" not in earlier and "previous_slot" not in change:
+        return {}
+    kept = {key: earlier[key] for key in ("previous_slot", "details", "new_link") if key in earlier}
+    return {**change, **kept}
+
+
+async def enqueue_parent_email(
+    db: AsyncSession, visit_request, kind: str, *, by_parent: bool = False, change: dict | None = None
+) -> None:
     """排一封家長信（沒有 Email、沒綁 LINE 通知、這校也沒開通知型訊息就不排；2026-11-16 起綁了 LINE 的同一則
     也推 LINE，2026-11-25 起沒 Email 也沒綁的家長改送通知型訊息；哪些管道真的送由 notifications.service
     在送出當下決定）。
@@ -66,7 +82,11 @@ async def enqueue_parent_email(db: AsyncSession, visit_request, kind: str, *, by
 
     by_parent：家長自己在官網送出、改資料、改期或取消觸發的通知。payload 記下來，送出當下
     notifications.service 據此套「通知型訊息每案每日上限」（line_pnp.PARENT_DAILY_CAP，2026-11-26 資安檢查）；
-    園方或系統觸發的不受上限影響。變更信去重只併同一種來源，園方的變更不會被併進一封要套上限的信。"""
+    園方或系統觸發的不受上限影響。變更信去重只併同一種來源，園方的變更不會被併進一封要套上限的信。
+
+    change（只有變更信用）：這次改了什麼，信裡據此寫「原本／改為」「時間不變」或「新的修改連結」。鍵：previous_slot
+    （history.slot_brief，改期前的場次）、details（改了資料）、new_link（換了修改連結）。另記 slot_id＝改完的場次，
+    寄出前場次又被換掉時不會寫成「時間不變」。"""
     if kind not in PARENT_KINDS or kind in (PARENT_VISIT_DAY_CLOSED, PARENT_VISIT_REMINDER, PARENT_EMAIL_CHANGED):
         raise ValueError(kind)
     if not visit_request.email:
@@ -79,17 +99,28 @@ async def enqueue_parent_email(db: AsyncSession, visit_request, kind: str, *, by
     if kind == PARENT_VISIT_CHANGED:
         queued = (
             await db.scalars(
-                select(OutboxMessage).where(
+                select(OutboxMessage)
+                .where(
                     OutboxMessage.visit_request_id == visit_request.id,
                     OutboxMessage.kind == kind,
                     OutboxMessage.status == OutboxStatus.PENDING.value,
                     ~exists().where(NotificationDelivery.outbox_message_id == OutboxMessage.id),
                     ~exists().where(LinePnpMessage.outbox_message_id == OutboxMessage.id),
                 )
+                .order_by(OutboxMessage.created_at, OutboxMessage.id)
+                # 下面會改 payload：鎖到才改，剛好被 worker 認領走的會重新比對狀態而略過，這次另外寄。
+                .with_for_update(of=OutboxMessage)
+                .execution_options(populate_existing=True)
             )
         ).all()
+        change = {**(change or {}), "slot_id": str(visit_request.slot_id)}
         same_source = [message for message in queued if is_by_parent(message.payload) == by_parent]
-        if any(message.attempts == 0 and message.requeued_at is None for message in same_source):
+        for message in reversed(same_source):
+            change = _merge_change(message.payload, change)
+        waiting = next((m for m in same_source if m.attempts == 0 and m.requeued_at is None), None)
+        if waiting is not None:
+            base = {k: v for k, v in (waiting.payload or {}).items() if k not in _CHANGE_KEYS}
+            waiting.payload = {**base, **change}
             return
         # 剩下的試寄過、正在等下一次重試（最長半小時，2026-12-22）：作廢、另排一封馬上寄。不能併進去——園方剛按
         # 「重新產生連結」時舊連結已經失效，家長不能乾等；而且試寄過的那封可能其實已被收下（只是沒收到回應），
@@ -99,6 +130,8 @@ async def enqueue_parent_email(db: AsyncSession, visit_request, kind: str, *, by
     payload = {"campus_key": visit_request.campus_key, "receipt_id": str(visit_request.id)}
     if by_parent:
         payload["by_parent"] = True
+    if kind == PARENT_VISIT_CHANGED:
+        payload.update(change or {})
     enqueue_outbox(db, visit_request.id, kind, payload)
 
 

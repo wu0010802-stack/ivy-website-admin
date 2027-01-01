@@ -118,7 +118,7 @@ async def test_staff_cancel_and_reschedule_mail_the_parent(
     await _run(db_session, recording_mail_adapter, app)
 
     subjects = [mail["subject"] for mail in _parent_mails(recording_mail_adapter)]
-    assert any("參觀預約已變更" in s and "下午場 14:30" in s for s in subjects)
+    assert any("參觀時間已改" in s and "下午場 14:30" in s for s in subjects)
     cancelled = [m for m in _parent_mails(recording_mail_adapter) if "參觀預約已取消" in m["subject"]]
     assert len(cancelled) == 1 and "園方已取消" in cancelled[0]["body"]
 
@@ -138,7 +138,7 @@ async def test_parent_cancel_mail_says_the_parent_cancelled(
     await _run(db_session, recording_mail_adapter, app)
 
     assert response.status_code == 200, response.text
-    assert "您已取消這次參觀預約" in _parent_mails(recording_mail_adapter)[0]["body"]
+    assert "已依您的要求取消這次參觀預約" in _parent_mails(recording_mail_adapter)[0]["body"]
 
 
 @pytest.mark.asyncio

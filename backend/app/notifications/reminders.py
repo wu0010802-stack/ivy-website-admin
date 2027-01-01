@@ -15,7 +15,8 @@
 - 即將參觀：已確認的參觀在開始前 `UPCOMING_VISIT_LEAD`（24 小時）內提醒一次。
   確認或改期到這個時段時就已經在這個範圍內的（例如當天才確認、改到明天上午）
   不另外提醒——「新的參觀預約」「已確認」「已改期」那則通知就是提醒。改期不會更新
-  confirmed_at，換到這個時段的時間看最後一筆 `rescheduled` 歷程。
+  confirmed_at，換到這個時段的時間看最後一筆 `rescheduled` 歷程。那天停課時標題改成「停課，尚未改約」、
+  不寫站內通知（notifications/service.dispatch_outbox_message）。
 - 家長參觀提醒（2026-10-15，kind 在 booking/outbox.py 的 PARENT_VISIT_REMINDER，走家長信管線）：
   與即將參觀同一個到點判斷，只排有 Email 的案件；去重鍵含場次 id，寄送當下由
   notifications/service.py 的家長信分派再判斷一次（改期、停課、取消都不寄）。
