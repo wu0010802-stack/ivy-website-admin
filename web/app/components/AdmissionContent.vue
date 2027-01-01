@@ -12,8 +12,9 @@
 // 2026-11-10 UI/UX：章節頭改單欄、刪兩句空話；流程「第 N 格」改「第 N 步」；分班工具空狀態不寫操作說明、
 // 還沒滿 2 歲那句不斷在「2／歲」、出生區間標西元；學費那題列各校電話。規則見 DESIGN.md 最上面一段。
 // 2026-11-13 細修：生日改年／月／日三個下拉（民國、西元並列）；問答展開收合有高度補間；列印時整頁攤開。
+import { getCurrentInstance, onBeforeMount } from 'vue'
 import { admissionHeroImage, responsiveImage } from '~/utils/responsive-image'
-import { academicYear, CLASS_BY_OFFSET, classPlan, classRanges, classTable, parseBirthday, taipeiYmd } from '~/utils/admission-classes'
+import { academicYear, CLASS_BY_OFFSET, classPlan, classRanges, classTable, parseBirthday, taipeiYmd, typeBirthNumber } from '~/utils/admission-classes'
 import { bandPaths, rosettePaths, type RosetteKind } from '~/utils/guilloche'
 import { splitStampText } from '~/utils/passport-stamp'
 import { splitTrailingParen } from '~/utils/cjkWrap'
@@ -21,6 +22,7 @@ import { createAdmissionMotion, observeStamps, type AdmissionMotion } from '~/ut
 import { ADMISSION_FAQ, admissionFaqVisible, type AdmissionFaqItem } from '~/utils/admission-faq'
 import type { AdmissionContent, Campus } from '~/types/site-content'
 import { classActionKey, countEngagementAction } from '~/utils/engagement'
+import { telHref } from '~/utils/tel-href'
 
 // campuses 給常見問題「怎麼預約參觀」列各校電話；沒傳時那一題只有文字。
 const props = defineProps<{ admission: AdmissionContent; campuses?: Campus[] }>()
@@ -81,6 +83,22 @@ const birthDays = computed(() => (birthMonth.value ? new Date(Date.UTC(birthYear
 // 先選了 31 日再把月份換成小月：日那一格清掉重選，不偷偷改成別的日子。
 watch(birthDays, (max) => { if (birthDay.value && birthDay.value > max) birthDay.value = null })
 const birthday = computed(() => (birthYear.value && birthMonth.value && birthDay.value ? `${birthYear.value}-${pad2(birthMonth.value)}-${pad2(birthDay.value)}` : ''))
+// 鍵盤打數字選年月日（utils/admission-classes.ts 的 typeBirthNumber）；停 1 秒或換一格就重新算。
+let typed = ''
+let typedIn: EventTarget | null = null
+let typedAt = 0
+function onBirthKey(event: KeyboardEvent, part: 'year' | 'month' | 'day') {
+  if (!/^\d$/.test(event.key) || event.ctrlKey || event.metaKey || event.altKey) return
+  event.preventDefault()
+  if (typedIn !== event.currentTarget || event.timeStamp - typedAt > 1000) typed = ''
+  typedIn = event.currentTarget
+  typedAt = event.timeStamp
+  const target = { year: birthYear, month: birthMonth, day: birthDay }[part]
+  const numbers = part === 'year' ? birthYears : Array.from({ length: part === 'month' ? 12 : birthDays.value }, (_, i) => i + 1)
+  const result = typeBirthNumber(typed, event.key, numbers.map((value) => ({ value, keys: part === 'year' ? [String(value - 1911), String(value)] : [String(value), pad2(value)] })))
+  typed = result.typed
+  if (result.value !== null) target.value = result.value
+}
 const plan = computed(() => {
   const birth = parseBirthday(birthday.value)
   return birth ? classPlan(birth, currentYear) : null
@@ -211,7 +229,26 @@ function onAfterPrint() {
   openedForPrint.forEach((details) => { details.open = false })
   openedForPrint = []
 }
+// 網路慢時，伺服器輸出的欄位在程式接手前就能操作；接手會用初始值蓋掉家長選好的生日、勾選與開合（2027-01-01）。
+// 接手前先記下畫面上的樣子，掛上之後再放回去（在接手當下就改狀態，畫面會和伺服器輸出的對不起來）。
+let restoreEarlyInput: (() => void) | null = null
+const instance = getCurrentInstance()
+onBeforeMount(() => {
+  // 接手伺服器畫面時才有現成的元素；站內換頁進來是 null
+  const page = instance?.vnode.el
+  if (!(page instanceof HTMLElement)) return
+  const picked = ['year', 'month', 'day'].map((part) => Number(page.querySelector<HTMLSelectElement>(`#birthday-${part}`)?.value) || null)
+  const ticked: Record<string, boolean> = {}
+  page.querySelectorAll('.ap-phase').forEach((phase, p) => phase.querySelectorAll<HTMLInputElement>('.ap-bring input').forEach((input, i) => { if (input.checked) ticked[`${p}-${i}`] = true }))
+  const folds = Array.from(page.querySelectorAll<HTMLDetailsElement>('.ap-faq details'), (details) => ({ details, open: details.open }))
+  restoreEarlyInput = () => {
+    ;[birthYear.value, birthMonth.value, birthDay.value] = picked as [number | null, number | null, number | null]
+    checked.value = ticked
+    folds.forEach(({ details, open }) => { details.open = open })
+  }
+})
 onMounted(async () => {
+  restoreEarlyInput?.()
   drawGuilloche()
   window.addEventListener('resize', onResize)
   window.addEventListener('beforeprint', onBeforePrint)
@@ -362,19 +399,19 @@ onBeforeUnmount(() => {
               <legend>寶貝的生日</legend>
               <div class="ap-birth-box"><div class="ap-birth-row">
                 <span class="ap-select ap-select-year">
-                  <select id="birthday-year" v-model="birthYear" aria-label="出生年" autocomplete="off">
+                  <select id="birthday-year" v-model="birthYear" aria-label="出生年" autocomplete="off" @keydown="onBirthKey($event, 'year')">
                     <option :value="null" disabled>年</option>
                     <option v-for="year in birthYears" :key="year" :value="year">{{ year - 1911 }} 年（{{ year }}）</option>
                   </select>
                 </span>
                 <span class="ap-select">
-                  <select id="birthday-month" v-model="birthMonth" aria-label="出生月" autocomplete="off">
+                  <select id="birthday-month" v-model="birthMonth" aria-label="出生月" autocomplete="off" @keydown="onBirthKey($event, 'month')">
                     <option :value="null" disabled>月</option>
                     <option v-for="month in 12" :key="month" :value="month">{{ month }} 月</option>
                   </select>
                 </span>
                 <span class="ap-select">
-                  <select id="birthday-day" v-model="birthDay" aria-label="出生日" autocomplete="off">
+                  <select id="birthday-day" v-model="birthDay" aria-label="出生日" autocomplete="off" @keydown="onBirthKey($event, 'day')">
                     <option :value="null" disabled>日</option>
                     <option v-for="day in birthDays" :key="day" :value="day">{{ day }} 日</option>
                   </select>
@@ -426,7 +463,7 @@ onBeforeUnmount(() => {
           <div id="ap-detail" class="ap-detail">
             <div class="ap-detail-head">
               <h3>{{ selectedStation.name }}</h3>
-              <p>{{ selectedStation.offset === 7 ? '國小一年級・' : '' }}當年 9 月 1 日前滿 {{ selectedStation.age }} 歲的孩子</p>
+              <p>{{ selectedStation.offset === 7 ? '國小一年級・' : '' }}當年 9 月 1 日（含）以前滿 {{ selectedStation.age }} 歲的孩子</p>
             </div>
             <div class="ap-ranges">
               <div v-for="(range, i) in selectedStation.ranges" :key="i" class="ap-range" :class="{ mine: isMine(selectedStation.offset, years[i]!) }">
@@ -611,7 +648,7 @@ onBeforeUnmount(() => {
                       <ul v-else-if="item.slot === 'phones' && phones.length" class="ap-faq-phones">
                         <li v-for="campus in phones" :key="campus.key">
                           <span>{{ campus.name }}</span>
-                          <a :data-campus-key="campus.key" :href="`tel:${campus.phone}`" :aria-label="`撥打${campus.name}電話 ${campus.phone}`">{{ campus.phone }}</a>
+                          <a :data-campus-key="campus.key" :href="telHref(campus.phone)" :aria-label="`撥打${campus.name}電話 ${campus.phone}`">{{ campus.phone }}</a>
                         </li>
                       </ul>
 

@@ -356,8 +356,15 @@
 @media (forced-colors:active){
   .abh-slat-name,.abh-play-mark{forced-color-adjust:none}
 }
+/* 列印（2027-01-01）：還沒捲到的區塊、線稿與照片也要印得出來；頁首是固定的，會每一頁重複壓在內容上，不印（同入學頁）。 */
 @media print{
+  :global(.header:has(~ main.abh)){display:none}
   .abh-meter,.abh-strip,.abh-strip-mask{display:none!important}
+  .abh [data-rise]{transition:none}
+  .abh [data-rise=wait]{opacity:1;transform:none}
+  .abh [data-draw=wait] .abh-sketch-ink{clip-path:none}
+  .abh [data-draw=wait] .abh-sketch-wash{opacity:1}
+  .abh :is(.abh-line>span,.abh-lede,.abh-hero-frame img,.abh-hope-frame img,.abh-lit){animation:none}
 }
 
 /* 舊版 Safari（iOS 15）的後備，2026-11-13：只在不支援的瀏覽器成立，其他瀏覽器畫面不變。說明見 styles.css 檔尾、tests/legacy-safari-20261113.spec.ts。 */

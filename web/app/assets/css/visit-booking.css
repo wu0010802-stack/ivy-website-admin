@@ -263,10 +263,11 @@
   .visit-slots-loading {display:none!important}
   .visit-slots-nojs[hidden] {display:block!important}
 }
-.visit-config-note {max-width:none;margin:24px 0;padding:14px 18px;border-radius:12px;background:var(--visit-soft);font-size:var(--fs-sm);line-height:1.8}
+.visit-config-note {max-width:none;white-space:pre-line;margin:24px 0;padding:14px 18px;border-radius:12px;background:var(--visit-soft);font-size:var(--fs-sm);line-height:1.8}
 .visit-contact-step {padding-top:6px}
 .visit-contact-kicker {display:block;color:var(--visit-muted);font-size:var(--fs-xs);letter-spacing:.1em;margin-bottom:12px}
-.visit-contact-step .visit-status {max-width:none;margin-top:20px;padding:14px 18px;border-radius:12px;background:var(--visit-soft);color:var(--text)}
+/* 給家長的說明在後台可以分行，照樣分行（2027-01-01） */
+.visit-contact-step .visit-status {max-width:none;white-space:pre-line;margin-top:20px;padding:14px 18px;border-radius:12px;background:var(--visit-soft);color:var(--text)}
 .visit-contact-actions {display:flex;flex-wrap:wrap;align-items:center;gap:14px;margin-top:24px}
 .visit-contact-actions .button {flex-wrap:wrap}
 .visit-contact-actions .button>span:not([aria-hidden]) {font-size:var(--fs-sm)}
