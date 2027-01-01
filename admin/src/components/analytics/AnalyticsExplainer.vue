@@ -68,6 +68,8 @@ withDefaults(defineProps<{ summary?: string }>(), { summary: '這些數字怎麼
 
 .explainer__body :deep(p) {
   margin: 0;
+  /* 網址範例整串沒有斷點：不准換行的話，手機上會把整張卡撐寬、右側的字被切掉。 */
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 720px) {

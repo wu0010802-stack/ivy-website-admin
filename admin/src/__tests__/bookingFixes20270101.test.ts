@@ -429,6 +429,9 @@ describe('給園方看的說明文字', () => {
     expect(panel).toContain('一般貼文：<code>?utm_source=facebook&amp;utm_campaign=open-day-1122</code>')
     expect(panel).toContain('付費廣告：<code>?utm_source=facebook&amp;utm_medium=paid&amp;utm_campaign=open-day-1122</code>')
   })
+  it('說明裡的長網址可以換行，手機上不撐寬整張卡（#72）', () => {
+    expect(source('components/analytics/AnalyticsExplainer.vue')).toMatch(/:deep\(p\) \{[^}]*overflow-wrap: anywhere/)
+  })
   it('最新消息開關寫明主選單要另外加入（#117）', () => {
     expect(source('views/SiteMetaView.vue')).toContain('打開後主選單不會自動多出「最新消息」')
   })
