@@ -440,7 +440,8 @@ async def test_video_location_tags_removed_rotation_kept(admin_client, db_sessio
     assert {s["codec_type"] for s in after["streams"]} == {"video", "audio"}
     if rotated:
         assert _rotation(after) == _rotation(before)
-    assert body["duration_seconds"] and body["width"] == 160 and body["height"] == 120
+    # 素材寬高記轉正後的（2026-12-31）：直拍影片在官網才會用直的框。
+    assert body["duration_seconds"] and (body["width"], body["height"]) == ((120, 160) if rotated else (160, 120))
 
 
 # ---------------------------------------------------------------------------
