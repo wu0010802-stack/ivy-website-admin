@@ -19,20 +19,25 @@ const SEARCH_HOSTS = /(^|\.)(google\.[a-z.]+|bing\.com|yahoo\.com|duckduckgo\.co
 // ChatGPT 的連結會自己加 utm_source=chatgpt.com，Perplexity、Copilot 有時也會帶，utm_source 另外認（bySourceName）。
 const AI_HOSTS = /(^|\.)(chatgpt\.com|chat\.openai\.com|perplexity\.ai|gemini\.google\.com|bard\.google\.com|copilot\.microsoft\.com|copilot\.cloud\.microsoft|claude\.ai|chat\.deepseek\.com|poe\.com|grok\.com|meta\.ai|you\.com)$/
 const AI_SOURCE_NAME = /^(chatgpt|openai|perplexity|gemini|bard|copilot|claude|deepseek|grok|poe)/
-const PAID_MEDIUM = /^(cpc|ppc|paid|paid_social|paidsocial|ads?|display|banner)$/i
+// paid 開頭的都算（paid_social、paid-social、paid_search…）；cpm、cpv 是 Meta 與影片廣告常見的寫法（2027-01-01）。
+const PAID_MEDIUM = /^(cp[acmv]|ppc|paid[a-z _-]*|ads?|display|banner)$/i
+// gad_source、gad_campaignid：Google 廣告自動標記另外加的參數，少數情況只有它們、沒有 gclid。
+const GOOGLE_AD_PARAMS = ['gclid', 'gbraid', 'wbraid', 'gad_source', 'gad_campaignid']
 
 /**
- * 落地網址是哪個廣告平台帶來的；不是廣告回 undefined。點擊代碼優先（gclid 系列 → oppref → ldtag_cl），
- * 再看 utm_medium 是付費：utm_source 屬 Meta 系算 meta、chatgpt／openai 開頭算 openai、line 開頭算 line，其他付費算 other。單獨的 fbclid 不算廣告。
+ * 落地網址是哪個廣告平台帶來的；不是廣告回 undefined。點擊代碼優先（gclid 系列與 gad_ → oppref → ldtag_cl），
+ * 再看 utm_medium 是付費：utm_source 是 google 算 google、屬 Meta 系算 meta、chatgpt／openai 開頭算 openai、line 開頭算 line，其他付費算 other。單獨的 fbclid 不算廣告。
  */
 export function adPlatformOf(search: string): AdPlatform | undefined {
   const params = new URLSearchParams(search)
-  if (['gclid', 'gbraid', 'wbraid'].some((key) => params.has(key))) return 'google'
+  if (GOOGLE_AD_PARAMS.some((key) => params.has(key))) return 'google'
   if (params.has('oppref')) return 'openai'
   if (params.has('ldtag_cl')) return 'line'
   if (!PAID_MEDIUM.test(params.get('utm_medium') ?? '')) return undefined
   const source = (params.get('utm_source') ?? '').toLowerCase()
-  if (/^(facebook|fb|meta|instagram|ig)/.test(source)) return 'meta'
+  if (/^google/.test(source)) return 'google'
+  // an、msg、th：Meta 廣告的 {{site_source_name}} 會填的廣告聯播網、Messenger、Threads。
+  if (/^(facebook|fb|meta|instagram|ig)|^(an|msg|th)$/.test(source)) return 'meta'
   // oppref 是平台自己附加、不保證每次都有，utm_source 也要認得 ChatGPT／LINE 廣告。
   if (/^(chatgpt|openai)/.test(source)) return 'openai'
   if (/^line/.test(source)) return 'line'

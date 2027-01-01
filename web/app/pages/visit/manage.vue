@@ -314,7 +314,7 @@ async function submitEdit() {
             <section v-if="cancelOpen" ref="cancelPanel" class="parent-visit-confirm" tabindex="-1" aria-labelledby="parent-cancel-title">
               <h3 id="parent-cancel-title">確定要取消這次預約嗎？</h3>
               <p>取消後這個場次會釋出給其他家長，這條連結也會失效。</p>
-              <p v-if="retryHint" class="parent-visit-error parent-visit-retry" role="alert">{{ retryHint }}<template v-if="campusPhone">還是不行請來電 <a :href="`tel:${campusPhone}`">{{ campusPhone }}</a>。</template></p>
+              <p v-if="retryHint" class="parent-visit-error parent-visit-retry" role="alert">{{ retryHint }}<template v-if="campusPhone">還是不行請來電 <a :href="telHref(campusPhone)">{{ campusPhone }}</a>。</template></p>
               <div class="parent-visit-actions">
                 <button class="button outline" type="button" :disabled="busy" @click="closePanel('cancel')">保留預約</button>
                 <button ref="cancelSubmit" class="button primary" type="button" :disabled="busy" @click="confirmCancel">{{ busy ? '正在取消…' : '確認取消預約' }}</button>
@@ -339,7 +339,7 @@ async function submitEdit() {
                 <p id="parent-slot-error" class="parent-visit-error" role="alert">{{ slotError }}</p>
               </fieldset>
               <p v-else role="status">目前沒有其他可選的場次，請直接聯絡園所。</p>
-              <p v-if="retryHint" class="parent-visit-error parent-visit-retry" role="alert">{{ retryHint }}<template v-if="campusPhone">還是不行請來電 <a :href="`tel:${campusPhone}`">{{ campusPhone }}</a>。</template></p>
+              <p v-if="retryHint" class="parent-visit-error parent-visit-retry" role="alert">{{ retryHint }}<template v-if="campusPhone">還是不行請來電 <a :href="telHref(campusPhone)">{{ campusPhone }}</a>。</template></p>
               <div class="parent-visit-actions">
                 <button ref="rescheduleSubmit" class="button primary" type="submit" :disabled="busy || slotsPending || Boolean(slotsError) || !slots.length">{{ busy ? '正在改…' : '確認改到這個場次' }}</button>
                 <button class="button outline" type="button" :disabled="busy" @click="closePanel('reschedule')">返回預約</button>
@@ -363,7 +363,7 @@ async function submitEdit() {
                 <fieldset class="parent-visit-start" aria-describedby="edit-expectedStart-error"><legend>預計入學時間（選填）</legend><div><label v-for="option in editStartChoices" :key="option.value"><input type="radio" name="editExpectedStart" :value="option.value" :checked="editForm.expectedStart === option.value" @click="toggleEditStart(option.value)" @keydown.space.prevent="toggleEditStart(option.value)" @keyup.space.prevent><span>{{ option.label }}</span></label></div></fieldset>
                 <p id="edit-expectedStart-error" class="parent-visit-error">{{ editErrors.expectedStart }}</p>
               </div>
-              <p v-if="retryHint" class="parent-visit-error parent-visit-retry" role="alert">{{ retryHint }}<template v-if="campusPhone">還是不行請來電 <a :href="`tel:${campusPhone}`">{{ campusPhone }}</a>。</template></p>
+              <p v-if="retryHint" class="parent-visit-error parent-visit-retry" role="alert">{{ retryHint }}<template v-if="campusPhone">還是不行請來電 <a :href="telHref(campusPhone)">{{ campusPhone }}</a>。</template></p>
               <div class="parent-visit-actions">
                 <button ref="editSubmit" class="button primary" type="submit" :disabled="busy">{{ busy ? '正在儲存…' : '儲存修改' }}</button>
                 <button class="button outline" type="button" :disabled="busy" @click="closePanel('edit')">返回預約</button>

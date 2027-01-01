@@ -35,6 +35,7 @@ import { isCampusKey, isCtaEntry } from './cta-analytics'
 //   暫停會在 localStorage 留一筆「拒絕」，所以每次建 stub 都先送 consent(true) 再 init（只有這裡會設拒絕）。
 // - 廣告點擊代碼（網址的 oppref）在建 stub 當下就讀出來傳給 init：外部腳本延後載入，家長在載入前就站內換頁的話
 //   網址上已經沒有 oppref，SDK 自己讀不到。
+//   整頁換頁時記憶體也沒了，所以同一刻另外寫進 SDK 自己會讀的 cookie（keepClickIds，2027-01-01）。
 // - SDK 的「自動進階比對」會掃頁面上的 Email／電話欄位、雜湊後跟事件一起送。開不開看 SDK 向 bzrcdn 取的設定檔
 //   （pixel-config/v1/<Pixel ID>.json），平台上沒有開關、網頁像素一律啟用（2026-11-15 建好像素後實測設定檔回 true）。
 //   預約表單有這些欄位，隱私權政策寫明不傳送，所以官網自己把它關掉：keepOpenaiAutoMatchingOff 攔下那個請求、
@@ -168,8 +169,57 @@ function initOpenaiPixel(win: AnalyticsWindow, id: string, oppref: string | unde
   win.oaiq?.('init', { pixelId: id, ...(oppref ? { oppref } : {}) })
 }
 
+/** 網址參數：先看這一頁，沒有再看站內上一頁（還沒可互動就整頁換頁時，代碼只剩在來源網址上）。 */
+function landingParam(win: Pick<Window, 'location'>, doc: Document, read: (search: string) => string | undefined): string | undefined {
+  const own = read(win.location.search)
+  if (own) return own
+  try {
+    const previous = new URL(doc.referrer)
+    return previous.origin === win.location.origin ? read(previous.search) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+const FBCLID = /^[A-Za-z0-9_-]{1,500}$/
+function metaClickId(search: string): string | undefined {
+  const value = new URLSearchParams(search).get('fbclid') ?? ''
+  return FBCLID.test(value) ? value : undefined
+}
+
+/**
+ * 寫在最上層能寫的網域（ivykidschool.com），和兩家 SDK 自己寫的是同一個 cookie，不會變成兩份，SDK 也刪得掉。
+ * 瀏覽器不收公用網域（com）的 cookie，所以從短的開始試，寫得進去就停。value 收到的是 Meta 格式要的網域層數。
+ */
+function writeSiteCookie(win: Pick<Window, 'location'>, doc: Document, name: string, value: (level: number) => string, maxAge: number): void {
+  const labels = win.location.hostname.split('.')
+  for (let level = 0; level < labels.length; level++) {
+    const pair = `${name}=${encodeURIComponent(value(level))}`
+    doc.cookie = `${pair}; Domain=.${labels.slice(labels.length - 1 - level).join('.')}; Path=/; Max-Age=${maxAge}; SameSite=Lax`
+    if (doc.cookie.split('; ').includes(pair)) return
+  }
+}
+
+/**
+ * 進站當下就把廣告點擊代碼存成 SDK 之後會讀的第一方 cookie（2027-01-01）：外部腳本延後載入，在那之前換頁的話
+ * 網址上已經沒有代碼。只存代碼本身，不存網址；這裡只有在會載入 SDK 的頁面、訪客沒有開 DNT／GPC 時才會走到。
+ * _fbc 的格式見 Meta 文件（fb.<網域層數>.<毫秒>.<fbclid>），同一個 fbclid 已經記過就不動，保留第一次點擊的時間。
+ */
+function keepClickIds(win: AnalyticsWindow, doc: Document, ids: AnalyticsIds, oppref: string | undefined): void {
+  try {
+    const fbclid = ids.metaPixelId ? landingParam(win, doc, metaClickId) : undefined
+    if (fbclid && !new RegExp(`(?:^|; )_fbc=fb\\.\\d\\.\\d+\\.${fbclid}(?:[.;]|$)`).test(doc.cookie)) {
+      const now = Date.now()
+      writeSiteCookie(win, doc, '_fbc', level => `fb.${level}.${now}.${fbclid}`, 90 * 86400)
+    }
+    if (oppref) writeSiteCookie(win, doc, '__oppref', () => oppref, 30 * 86400)
+  } catch {
+    // cookie 被擋就算了：SDK 照樣能從當下的網址讀。
+  }
+}
+
 /** 回傳進站網址上的廣告點擊代碼（沒有就是 undefined），給暫停／恢復用。 */
-function setupOpenaiPixel(win: AnalyticsWindow, id: string): string | undefined {
+function setupOpenaiPixel(win: AnalyticsWindow, doc: Document, id: string): string | undefined {
   keepOpenaiAutoMatchingOff(win)
   if (!win.oaiq) {
     // 與官方 snippet 相同的 queue stub：oaiq.min.js 載入後會接手，並把 q 裡的 arguments 依序處理。
@@ -178,7 +228,7 @@ function setupOpenaiPixel(win: AnalyticsWindow, id: string): string | undefined 
     oaiq.q = queue
     win.oaiq = oaiq
   }
-  const oppref = openaiClickId(win.location.search)
+  const oppref = landingParam(win, doc, openaiClickId)
   // 先 consent(true)：上次造訪若停在不送事件的頁面，SDK 會記著「拒絕」，不清掉的話這次什麼都不送。
   win.oaiq('consent', true)
   initOpenaiPixel(win, id, oppref)
@@ -369,7 +419,8 @@ export function createThirdPartyAnalytics(ids: AnalyticsIds, win: AnalyticsWindo
     loaded = true
     if (ids.gaMeasurementId) setupGa(win, doc, ids.gaMeasurementId)
     if (ids.metaPixelId) setupPixel(win, doc, ids.metaPixelId)
-    if (ids.openaiPixelId) openaiClick = setupOpenaiPixel(win, ids.openaiPixelId)
+    if (ids.openaiPixelId) openaiClick = setupOpenaiPixel(win, doc, ids.openaiPixelId)
+    keepClickIds(win, doc, ids, openaiClick)
     if (ids.lineTagId) setupLineTag(win, ids.lineTagId)
     defer(inject)
   }
@@ -420,24 +471,58 @@ export function leadEventParams(campusKey: unknown, entry: unknown): { campus_ke
   }
 }
 
+/** 已回報過的預約（只存雜湊），最多留最近幾筆。 */
+const REPORTED_LEADS_KEY = 'ivy_reported_leads'
+const REPORTED_LEADS_LIMIT = 10
+
+/** 由收據算出的轉換識別碼：SHA-256 的前 128 位元，推不回收據。沒有 Web Crypto（非 https）就不帶。 */
+async function leadEventId(receiptId: string): Promise<string | undefined> {
+  try {
+    const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(`ivy-lead:${receiptId}`))
+    return Array.from(new Uint8Array(digest, 0, 16), byte => byte.toString(16).padStart(2, '0')).join('')
+  } catch {
+    return undefined
+  }
+}
+
+/** 這個瀏覽器第一次回報這筆預約回 true 並記下來；存不了（無痕、被擋）一律當第一次，平台端還有識別碼可以去重。 */
+function claimLead(win: Window, eventId: string): boolean {
+  try {
+    const stored: unknown = JSON.parse(win.localStorage.getItem(REPORTED_LEADS_KEY) ?? '[]')
+    const reported = Array.isArray(stored) ? stored.filter(item => typeof item === 'string') : []
+    if (reported.includes(eventId)) return false
+    win.localStorage.setItem(REPORTED_LEADS_KEY, JSON.stringify([...reported, eventId].slice(-REPORTED_LEADS_LIMIT)))
+  } catch {
+    // 照送
+  }
+  return true
+}
+
 /**
  * 預約成功（伺服器回 status === 'confirmed'）時呼叫：GA generate_lead、Pixel Lead、OpenAI appointment_scheduled、LINE Tag 的 Conversion。
  * 沒載入（沒設 ID、DNT／GPC、被擋）時 window 上沒有 gtag／fbq／oaiq，什麼都不會發生。
  * 不帶 receipt、修改連結或任何個資；GA 事件另帶清洗過的 page_location，不取 document.location。
+ * 有 receiptId 時（2027-01-01）：同一筆預約在這個瀏覽器只回報一次（複製分頁兩邊都送出時，伺服器只有一筆、兩邊都回成功），
+ * 並帶同一個識別碼給平台去重：GA transaction_id、Meta eventID、OpenAI event_id（2027-01-01 讀 SDK 原始碼並實測，第三個參數收它）；LINE Tag 沒有這種欄位。
  * OpenAI 的事件只有事件名稱（標準事件 appointment_scheduled 的資料格式不收自訂欄位），校區與入口代碼不送。
  * LINE Tag 的 cv 只帶 type: 'Conversion'（不帶金額、校區、入口、個資），不指定 Tag ID（用 init 的那一個）。
  */
-export function reportBookingLead(campusKey: unknown, entry: unknown, receiptId?: string | null, win: AnalyticsWindow = window): void {
+export async function reportBookingLead(campusKey: unknown, entry: unknown, receiptId?: string | null, win: AnalyticsWindow = window): Promise<void> {
   if (analyticsSuppressedPath(win.location.pathname)) return
+  if (!win.gtag && !win.fbq && !win.oaiq && !win._lt) return
   const params = leadEventParams(campusKey, entry)
+  // 算雜湊要等一下：網址與標題先取好。
+  const page = { page_location: analyticsPageLocation(win.location.href), page_title: win.document.title }
+  const eventId = receiptId ? await leadEventId(receiptId) : undefined
+  if (eventId && !claimLead(win, eventId)) return
   try {
-    win.gtag?.('event', 'generate_lead', { ...params, page_location: analyticsPageLocation(win.location.href), page_title: win.document.title })
-    win.fbq?.('track', 'Lead', params)
+    win.gtag?.('event', 'generate_lead', { ...params, ...page, ...(eventId ? { transaction_id: eventId } : {}) })
+    win.fbq?.('track', 'Lead', params, ...(eventId ? [{ eventID: eventId }] : []))
   } catch {
     // 第三方腳本出錯不能影響家長看到「預約成功」。
   }
   try {
-    win.oaiq?.('measure', 'appointment_scheduled', { type: 'customer_action' })
+    win.oaiq?.('measure', 'appointment_scheduled', { type: 'customer_action' }, ...(eventId ? [{ event_id: eventId }] : []))
   } catch {
     // 同上；另外包一層，前面兩家出錯也不會讓這一筆漏掉。
   }

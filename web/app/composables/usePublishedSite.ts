@@ -5,7 +5,8 @@ export function usePublishedSite() {
   // 換頁同 key 沿用資料，DESIGN「效能第四輪」與 10-16 stack 實測都是 0 次請求。
   // 不要 watch 網址重抓（2026-12-22 拿掉）：/visit 與 /visit/<校> 是同一個不重掛的頁面元件，每次選校都會重抓整份內容，
   // 那一刻斷線或部署中，Nuxt 會把 data 清成 undefined，整頁（頁首、表單、頁尾）變空白，網路恢復也不會回來。
-  return useAsyncData<PublishedSite>('published-site', () => $fetch<PublishedSite>('/api/published-site'))
+  // 伺服器端不自動重試（2027-01-01）：loadPublishedSite 已經等到上限才失敗，再試一次只是讓訪客多等一輪。
+  return useAsyncData<PublishedSite>('published-site', () => $fetch<PublishedSite>('/api/published-site', { retry: import.meta.server ? 0 : undefined }))
 }
 
 /**

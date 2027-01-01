@@ -158,10 +158,11 @@ export function analyticsSuppressedPath(pathname: string): boolean {
   return SUPPRESSED_PATH.test(comparablePath(pathname))
 }
 
-// query 只留行銷歸因用的：utm_*、gclid、gbraid、wbraid、fbclid。其他參數與 hash 一律不送。
+// query 只留行銷歸因用的：utm_*、gclid、gbraid、wbraid、gad_source、gad_campaignid、fbclid。其他參數與 hash 一律不送。
 // gbraid／wbraid（2026-11-13）：Google 廣告在 iOS 上拿不到 gclid 時改帶這兩個點擊代碼；
 // 濾掉的話 GA4 匯進 Google Ads 的轉換會漏算 iPhone 的廣告點擊。
-const ATTRIBUTION_PARAM = /^(?:utm_[a-z0-9_]+|gclid|gbraid|wbraid|fbclid)$/i
+// gad_source／gad_campaignid（2027-01-01）：Google 廣告自動標記另外加的兩個，Google 要求到達頁保留。
+const ATTRIBUTION_PARAM = /^(?:utm_[a-z0-9_]+|gclid|gbraid|wbraid|gad_source|gad_campaignid|fbclid)$/i
 
 // LINE Tag 另外要保留 LINE 廣告自己帶的點擊代碼（lt.js 在 init 時從網址讀，見 lt.js 的 _parseMessageParam）。
 const LINE_CLICK_PARAM = /^(?:ldtag_m|ldtag_cl|ldtag_t|lt_r|srclt)$/i

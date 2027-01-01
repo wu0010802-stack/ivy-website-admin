@@ -1085,7 +1085,7 @@ async function onSubmit() {
                       <div class="visit-date-field"><VisitDatePicker v-model="selectedVisitDate" :counts="slotCounts" :invalid="Boolean(fieldErrors.visitDate)" describedby="visit-date-error" @update:model-value="revealSlots" /><p id="visit-date-error" class="visit-field-error">{{ fieldErrors.visitDate }}</p></div>
                       <fieldset ref="slotListRef" class="visit-slot-list" aria-describedby="visit-slot-error"><legend>預約場次<small>必填</small></legend><p v-if="!selectedVisitDate" class="visit-field-hint">先在月曆選一天，再選當天的場次。</p><div v-else class="visit-slot-options"><label v-for="slot in daySlots" :key="slot.id"><input v-model="selectedSlotId" type="radio" name="slotId" :value="slot.id" required :aria-invalid="Boolean(fieldErrors.slotId)" @change="clearFieldError('slotId')"><span>{{ slotTime(slot) }}</span></label></div><p id="visit-slot-error" class="visit-field-error">{{ fieldErrors.slotId }}</p></fieldset>
                     </div>
-                    <p v-if="!slotsPending && !slotsError && availableSlots.length && selectedCampus.phone" class="visit-field-hint visit-other-time">沒有適合的時間？請來電 <a class="visit-inline-link" :href="`tel:${selectedCampus.phone}`">{{ selectedCampus.phone }}</a> 另約。</p>
+                    <p v-if="!slotsPending && !slotsError && availableSlots.length && selectedCampus.phone" class="visit-field-hint visit-other-time">沒有適合的時間？請來電 <a class="visit-inline-link" :href="telHref(selectedCampus.phone)">{{ selectedCampus.phone }}</a> 另約。</p>
                   </section>
                   <p v-else class="visit-config-note">{{ selectedCampus.name }}將與您聯繫，另行確認參觀日期與場次。</p>
 

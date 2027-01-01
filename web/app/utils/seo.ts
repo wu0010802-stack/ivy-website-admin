@@ -1,5 +1,5 @@
 import { indexableArticles, NEWS_PATH, newsPath } from './news-content'
-import { mediaFileUrl, isMediaId } from './media-image'
+import { mediaFileUrl, isMediaId, type MediaImage } from './media-image'
 import { campusMapUrl, httpsUrl } from './site-links'
 import { admissionFaqEntries } from './admission-faq'
 import { campusShortNames, countWord } from './campus-count'
@@ -154,6 +154,23 @@ function pageOverride(site: SiteContent, page: PageSeoKey, builtin: { title: str
 /** 分校的分享圖：後台換了封面就用封面原檔，否則用內建的 1200×630 JPG。 */
 export function campusShareImagePath(campus: Campus): string {
   return campus.imageMedia ? campus.imageMedia.src : ogImagePath(campus.image)
+}
+
+/**
+ * 分享圖（各 *Seo 回的 imagePath）的寬高，給 og:image:width／height（2027-01-01）。內建圖一律 1200×630；
+ * 素材用它自己的尺寸；查不到就不標，寧可沒有也不標錯。
+ */
+export function shareImageSize(site: SiteContent, imagePath: string): { width: number; height: number } | undefined {
+  if (imagePath.startsWith('/assets/og/')) return { width: 1200, height: 630 }
+  for (const [id, size] of Object.entries(site.siteMeta.shareImageSizes ?? {})) if (mediaFileUrl(id) === imagePath) return size
+  const media = [site.home.hero.heroImageMedia, ...site.campuses.map((campus) => campus.imageMedia)].find((image) => image?.src === imagePath)
+  return media && mediaSourceSize(media)
+}
+
+/** src 可能是縮小版，width／height 記的是原檔：寬用送出那一版的，高照比例算。 */
+function mediaSourceSize(media: MediaImage): { width: number; height: number } | undefined {
+  const width = media.candidates.find((candidate) => candidate.src === media.src)?.width ?? media.width
+  return width && media.width && media.height ? { width, height: Math.round(width * media.height / media.width) } : undefined
 }
 
 /** 公開的單頁（非分校頁）：最新消息列表、關於常春藤、入學資訊、常春藤環境、特色教學、30 週年。 */

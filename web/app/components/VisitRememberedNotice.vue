@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { telHref } from '~/utils/tel-href'
 import { VISIT_REMEMBERED_HINT, bookedInTab, clearBookedInTab } from '~/utils/visit-remembered'
 import { shortDateLabel } from '~/utils/visit-month'
 import { slotRange } from '~/utils/visit-session'
@@ -112,7 +113,7 @@ async function forget() {
     <div class="visit-remembered-text">
       <p><span>{{ visit.day_closed ? `您預約的${name}參觀，當天停課` : `您已預約${name}參觀` }}</span><strong>{{ when }}</strong></p>
       <p v-if="visit.day_closed" class="visit-remembered-note">原本的參觀無法進行，請改時間或取消</p>
-      <p v-else-if="deadlinePassed" class="visit-remembered-note">已過線上修改時間，要更改請來電<template v-if="visit.campus_phone">{{ ' ' }}<a :data-campus-key="visit.campus_key" :href="`tel:${visit.campus_phone}`">{{ visit.campus_phone }}</a></template><template v-else>園所</template></p>
+      <p v-else-if="deadlinePassed" class="visit-remembered-note">已過線上修改時間，要更改請來電<template v-if="visit.campus_phone">{{ ' ' }}<a :data-campus-key="visit.campus_key" :href="telHref(visit.campus_phone)">{{ visit.campus_phone }}</a></template><template v-else>園所</template></p>
     </div>
     <div class="visit-remembered-actions">
       <button ref="openButton" class="visit-remembered-open" type="button" :disabled="busy" @click="open">{{ openLabel }}</button>
