@@ -166,10 +166,9 @@ onBeforeUnmount(() => { disposed = true; motion?.removeEventListener('change', o
           >
             按住吹氣
           </button>
-          <button ref="micButton" type="button" class="button outline" aria-describedby="anni-mic-privacy" :aria-busy="micBusy" :disabled="!ready || allOut || micBusy" @click="toggleMic">{{ micLabel }}</button>
+          <button ref="micButton" type="button" class="button outline" :aria-busy="micBusy" :disabled="!ready || allOut || micBusy" @click="toggleMic">{{ micLabel }}</button>
           <AnniversarySoundToggle />
         </div>
-        <p id="anni-mic-privacy" class="anni-cake-note">聲音只在您的手機或電腦上判斷，不會錄音或上傳。</p>
         <p v-if="micNote" class="anni-cake-note">{{ micNote }}</p>
         <p v-if="counter" class="anni-cake-count" aria-hidden="true"><b>{{ counter }}</b></p>
         <p class="sr-only" aria-live="polite">{{ announce }}</p>

@@ -242,7 +242,7 @@ describe('30 週年分頁 v2：聲音與文案', () => {
     // 只看會出現在畫面上的字：拿掉程式與樣板的註解
     const strip = (src: string) => src.replace(/<!--[\s\S]*?-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
     const page = ['app/components/AnniversaryContent.vue', 'app/components/AnniversaryCake.vue', 'app/components/AnniversaryMap.vue'].map((f) => strip(read(f))).join('\n')
-    for (const phrase of ['開場影片的最後一格', '往下捲，孩子會', '點一件看完整的樣子', '選一支蠟筆，在紙上畫畫看', '畫紙準備中', '蛋糕上插了', '支都點著了', '點蠟燭中', '位置依門牌估算']) {
+    for (const phrase of ['開場影片的最後一格', '往下捲，孩子會', '點一件看完整的樣子', '選一支蠟筆，在紙上畫畫看', '畫紙準備中', '蛋糕上插了', '不會錄音', '支都點著了', '點蠟燭中', '位置依門牌估算']) {
       expect(page).not.toContain(phrase)
     }
     expect(read('app/components/AnniversaryMap.vue')).toContain('© OpenStreetMap 貢獻者・內政部國土測繪中心')

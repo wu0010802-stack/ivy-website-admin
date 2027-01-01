@@ -10,7 +10,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import date
 
-from sqlalchemy import exists, func, or_, select
+from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -20,7 +20,7 @@ from app.booking.models import OutboxMessage, OutboxStatus, VisitException, Visi
 from app.notifications import line_parent
 from app.notifications.models import NotificationDelivery
 from app.booking.outbox import (
-    DAY_CLOSED_RESENDABLE, day_closed_dedupe_key, enqueue_day_closed_email, update_day_closed_reason,
+    DAY_CLOSED_RESENDABLE, PARENT_VISIT_BOOKED, PARENT_VISIT_CHANGED, day_closed_dedupe_key, enqueue_day_closed_email, update_day_closed_reason,
 )
 
 CLOSURE_NOTICE_EVENT = "closure_notice"
@@ -80,26 +80,34 @@ async def _notified_ids(db: AsyncSession, visits: list[VisitRequest], day: date)
 
 
 async def notified_visits(db: AsyncSession, campus_key: str, day: date) -> list[VisitRequest]:
-    """家長已經收到那天的停課通知、預約仍是已確認的案件（依場次時間）。還排著沒寄出的不算：取消休假後
-    送出前會再查一次休假，那封不會寄。有一個管道送到就算收到。"""
+    """家長已經收到那天停課消息、預約仍是已確認的案件（依場次時間）。有一個管道送到就算收到；還排著沒寄出的
+    不算：取消休假後送出前會再查一次休假，不會寫停課。
+
+    停課通知以外，休假建立之後才寄出的預約成功信、變更信也會改寫成停課內容（notifications.service），一併算。"""
     visits = await _confirmed_visits(db, campus_key, day)
-    if not visits:
-        return []
-    keys = {day_closed_dedupe_key(visit.id, day): visit.id for visit in visits}
-    sent = {
-        keys[key]
-        for key in await db.scalars(
-            select(OutboxMessage.dedupe_key).where(
-                OutboxMessage.dedupe_key.in_(list(keys)),
-                or_(
-                    OutboxMessage.status == OutboxStatus.SENT.value,
-                    exists().where(NotificationDelivery.outbox_message_id == OutboxMessage.id),
-                ),
-            )
+    closed_at = await db.scalar(
+        select(VisitException.created_at).where(
+            VisitException.campus_key == campus_key, VisitException.exception_date == day
         )
-    }
+    )
+    if not visits or closed_at is None:
+        return []
+    delivered = exists().where(NotificationDelivery.outbox_message_id == OutboxMessage.id)
+    notice = and_(
+        OutboxMessage.dedupe_key.in_([day_closed_dedupe_key(visit.id, day) for visit in visits]),
+        or_(OutboxMessage.status == OutboxStatus.SENT.value, delivered),
+    )
+    rewritten = and_(
+        OutboxMessage.visit_request_id.in_([visit.id for visit in visits]),
+        OutboxMessage.kind.in_((PARENT_VISIT_BOOKED, PARENT_VISIT_CHANGED)),
+        or_(
+            and_(OutboxMessage.status == OutboxStatus.SENT.value, OutboxMessage.sent_at >= closed_at),
+            delivered.where(NotificationDelivery.created_at >= closed_at),
+        ),
+    )
+    told = set(await db.scalars(select(OutboxMessage.visit_request_id).where(or_(notice, rewritten))))
     return sorted(
-        (visit for visit in visits if visit.id in sent), key=lambda visit: (visit.slot.start_time, visit.created_at)
+        (visit for visit in visits if visit.id in told), key=lambda visit: (visit.slot.start_time, visit.created_at)
     )
 
 
