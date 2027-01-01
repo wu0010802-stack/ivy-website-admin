@@ -216,7 +216,8 @@ body .header.is-hero-page:not(.is-scrolled) .brand {--brand-chinese:var(--white)
    品牌可以先縮、預約鈕與選單鈕不可被擠出畫面（評析實測右緣推到 603px）。 */
 @media(max-width:760px) {
   .brand {--brand-type:min(1.125rem,18px);--brand-crest-size:min(2.25rem,36px);min-inline-size:0;flex-shrink:1}
-  .brand-copy {min-inline-size:0;overflow:hidden}
+  /* 寬度跟著字走（預設就是 7 個字寬）：系統或 App 放大文字時框不會比字窄、切掉品牌字尾。 */
+  .brand-copy {inline-size:max-content;max-inline-size:100%;min-inline-size:0;overflow:hidden}
   .header-actions {flex-shrink:0}
 }
 @media(max-width:380px) {
@@ -530,6 +531,7 @@ body .is-hero-page .header-top,
   font-size:clamp(48px,4.6vw,74px);line-height:1.35;letter-spacing:.015em;
   margin:0 0 30px;text-wrap:balance;
 }
+.belief-main h2>span {display:inline-block}
 .belief-text {margin:0;max-width:34em;font-size:var(--fs-lg);line-height:2;text-wrap:pretty}
 /* 單張圓角照片（3:2、16px 圓角、無白邊）；2026-09-23 取代主照＋小照疊放。 */
 .belief-photo {margin:0;min-width:0;align-self:start}
@@ -857,11 +859,14 @@ body :is(.is-hero-page,.is-pill-nav) .menu-campuses {
   padding:0 var(--menu-gutter);
 }
 body :is(.is-hero-page,.is-pill-nav) .menu-campuses p {margin:0 0 10px;font-size:.75rem;font-weight:500;letter-spacing:.05em;color:var(--menu-muted)}
-body :is(.is-hero-page,.is-pill-nav) #menu-campuses {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;margin-inline:-6px}
+body :is(.is-hero-page,.is-pill-nav) #menu-campuses {display:flex;flex-wrap:wrap;margin-inline:-6px}
 /* 五校只切換、不做成按鈕（2026-11-13 使用者）：拿掉底盤與滑過／選中的反白方塊，一列純文字靠左對齊標題，
    選中的那校字色加深、校名畫底線（同上面選單卡標出目前這一頁的畫法）。點了不離開選單，只換下方的參觀專線與社群。
    沿革：09-23 點了進分校頁，10-03 分校頁拿掉後只剩切換，10-29 改成連到首頁五校區塊的連結，11-13 改回只切換。 */
+/* 一排五等分；字放大到一格放不下時換到下一列，校名不疊在一起（2027-01-01）。 */
 body :is(.is-hero-page,.is-pill-nav) #menu-campuses button {
+  flex:0 0 20%;
+  min-width:max-content;
   appearance:none;
   margin:0;
   border:0;
@@ -992,9 +997,21 @@ html.menu-locked {overflow:hidden}
 /* 選單卡外的透明遮罩（SiteHeader 只在 900px 以下、選單開著時放）：點卡外只關選單，不點穿到底下。
    z-index:-1 沉到頁首內容之下、仍蓋在整頁之上（header 是 z-index 40 的堆疊脈絡）；compact 頁首是 pointer-events:none，要明寫 auto。 */
 .menu-scrim {position:fixed;inset:0;z-index:-1;pointer-events:auto}
-/* 預約頁本身不放「預約參觀」，手機寬度讓給品牌與選單；橫拿的手機（矮、觸控）也算手機。 */
-@media(max-width:760px),(max-height:500px) and (pointer:coarse) {
-  .header.is-booking :is(.header-book,.pill-book) {display:none}
+/* 預約頁本身不放「預約參觀」，任何寬度都一樣：點了會離開填到一半的表單，金色也留給「確認預約」（2027-01-01，原本只有手機）。 */
+.header.is-booking :is(.header-book,.pill-book) {display:none}
+@media(min-width:901px) {
+  /* 少了貼齊右緣的色塊，選單右邊補回和左邊一樣的 gutter。 */
+  .header.is-booking .header-top {padding-inline-end:max(48px,calc((100% - 1280px) / 2))}
+}
+@media(min-width:901px) and (max-width:1100px) {
+  .header.is-booking .header-top {padding-inline-end:32px}
+}
+/* 桌機主選單超過 5 項又放不下時（SiteHeader 的 measureNav）：整列收進選單卡，選單鈕排在預約鈕左邊。 */
+@media(min-width:901px) {
+  .header.is-nav-collapsed .navigation {display:none}
+  .header.is-nav-collapsed .header-top .menu-toggle {display:flex;flex-direction:column;align-items:center;justify-content:center;align-self:center;order:-1;gap:6px;width:44px;height:44px;padding:0;border:0;background:none}
+  .header.is-nav-collapsed .header-actions {margin-inline-start:auto}
+  .header.is-nav-collapsed .header-top .menu-toggle>span {display:block;width:22px;height:2px;background:currentColor}
 }
 
 /* 試作：?seam=2 —— 保留簾幕，但浮水印的「常春藤」對準大標「常春藤的一天」裡的「常春藤」，
@@ -1028,6 +1045,12 @@ html.menu-locked {overflow:hidden}
   [data-seam="2"],[data-seam="2"] .home-reveal {--display-size:min(clamp(56px,min(13vw,calc(19 * var(--motion-vh,1svh))),200px),calc((100vw - 40px) / 6))}
   [data-seam="2"] .belief-watermark {opacity:.28}
   [data-seam="2"] .day-intro .eyebrow {width:max-content;max-width:calc(100% - 40px);flex-wrap:wrap;justify-content:center;white-space:nowrap}
+  /* 大標字級綁滿視窗寬：系統或 App 放大文字時改在「常春藤」與「的一天」之間換行，不把整頁撐寬（2027-01-01）。
+     眉標排在大標下面一格，大標變兩行時跟著往下；大標一行時位置和原本相同。 */
+  [data-seam="2"] .day-intro {display:grid;grid-template-rows:minmax(0,1fr) auto minmax(0,1fr);justify-items:center}
+  [data-seam="2"] .day-intro .day-title {grid-row:2;white-space:normal}
+  .day-title>span {white-space:nowrap}
+  [data-seam="2"] .day-intro .eyebrow {position:relative;grid-row:3;align-self:start;left:auto;top:auto;transform:none;margin-top:calc(var(--display-size) * .18)}
   [data-seam="2"] .belief-reveal {--belief-distance:calc(var(--reveal-height,100svh) * .55)}
   [data-seam="2"] .belief-reveal[data-motion="on"] .day-prints {margin-top:calc(var(--belief-distance) - 32 * var(--motion-vh,1svh))}
   [data-seam="2"] .belief-content {padding-bottom:calc(30 * var(--motion-vh,1svh) + var(--display-size) * .15)}
@@ -1078,3 +1101,40 @@ html.menu-locked {overflow:hidden}
 
 /* 舊版 Safari（iOS 15）的後備，2026-11-13：只在不支援的瀏覽器成立，其他瀏覽器畫面不變。說明見 styles.css 檔尾、tests/legacy-safari-20261113.spec.ts。 */
 @supports not (overflow:clip){.belief-backdrop{overflow:hidden}}
+
+/* 列印（2027-01-01）：頁首只印一次、不疊在每頁的內容上；首頁的簾幕攤平成一段接一段，沒捲過也印得完整。 */
+@media print {
+  body .header.header {position:static!important;background:none;color:var(--green)}
+  body .header.header .header-top {text-shadow:none}
+  body .header.header.header .brand.brand {--brand-chinese:var(--ivy-logo-chinese);--brand-english:var(--ivy-logo-english)}
+  body .header .header-top {opacity:1!important;visibility:visible!important}
+  body .header :is(.header-pill,.menu-panel,.menu-scrim,.menu-toggle) {display:none!important}
+  :is(.home-reveal,.belief-reveal,.day-reveal):is(*,[data-motion]) :is(.home-reveal-track,.belief-reveal-track,.day-reveal-track) {height:auto!important;padding-bottom:0!important}
+  .home-reveal :is(.studio-hero,.home-belief,.day-experience) {position:relative!important;top:auto!important;height:auto!important;clip-path:none!important;-webkit-mask:none!important;mask:none!important;animation:none!important}
+  .home-reveal :is(.studio-hero-copy,.studio-hero-image,.studio-hero-copy>*) {animation:none!important;transform:none!important;opacity:1!important}
+  .home-reveal :is(.belief-reveal,.day-reveal,.campus-panorama,.news-transition) {margin-top:0!important}
+  .home-reveal .belief-content {padding-block:40px!important}
+  .home-reveal .news-transition-prior {position:static!important;clip-path:none!important}
+  .home-reveal :is(.news-transition-underlay,.news-transition-sheet) {transform:none!important;animation:none!important}
+  /* 影片印出來是空白、會蓋住封面照片 */
+  :is(.studio-hero-image>video,.studio-media,.belief-backdrop,.day-film,.day-film-ui) {display:none!important}
+  .home-reveal .day-experience {background:none}
+  /* 不印背景時，Chrome 會把漸層底色塗成白色，反而蓋住照片與大標 */
+  :is(.studio-hero,.day-intro .eyebrow,.day-note)::before {display:none!important}
+  .home-reveal .day-intro {position:static;display:block;height:auto;padding-block:32px 24px}
+  .home-reveal .day-intro>* {opacity:1}
+  .home-reveal .day-intro .eyebrow {position:static;transform:none;justify-content:center;margin:8px auto 0}
+  .home-reveal :is(.day-title,.day-intro .eyebrow,.day-note) {color:var(--green);text-shadow:none}
+  .home-reveal .day-title {font-size:var(--fs-6xl)}
+  .home-reveal .t-day {opacity:1!important;transform:none!important}
+  /* 拍立得一律印正面：列印時 3D 被壓平，背面會左右相反疊在照片上；WebGL 畫布也不印。 */
+  .home-reveal .day-prints {display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:0!important;padding:0 32px 32px}
+  .home-reveal .day-print.day-print {display:block;grid-column:auto;margin:0;break-inside:avoid}
+  .home-reveal .day-print.day-print .print-card {width:100%;margin:0;rotate:none}
+  .print {transform:none!important}
+  :is(.print-back,.print-corner,.print-turn,.paper-view) {display:none!important}
+  .print-wrap .print-face.print-front {opacity:1!important;clip-path:none!important}
+  .print-photo {filter:none!important;opacity:1!important}
+  .print-figure::after {display:none}
+  .print-figure .print-stamp {opacity:.85}
+}

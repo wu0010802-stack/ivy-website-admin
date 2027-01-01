@@ -133,13 +133,13 @@ describe('選單「找到你的校園」', () => {
     expect(header).not.toContain('@focus="menuCampusKey = c.key"')
     // Safari 點按鈕不會給焦點，手機也沒有滑過，要靠 click；點了另外記住這一校（2026-11-16，cookie ivy_campus）。
     expect(header).toContain('@click="chooseMenuCampus(c.key)"')
-    expect(header).toMatch(/function chooseMenuCampus\(key: string\) \{\s*menuCampusKey\.value = key/)
+    expect(header).toMatch(/function chooseMenuCampus\(key: string\) \{[^}]*remembered\.remember\(key, campusKeys\.value\)/)
     const css = read('../app/assets/css/studio.css')
     const rules = css.split('\n').filter((line) => line.includes('#menu-campuses'))
     expect(rules.length).toBeGreaterThan(0)
     expect(css).not.toContain('#menu-campuses a')
     // 沒有底盤、沒有滑過／選中的反白方塊：選中只加深字色、校名畫底線。
-    const block = css.slice(css.indexOf('#menu-campuses {display:grid'), css.indexOf('.menu-socials {display:flex'))
+    const block = css.slice(css.indexOf('#menu-campuses {display:flex'), css.indexOf('.menu-socials {display:flex'))
     expect(block).not.toMatch(/background:var\(/)
     expect(block).toContain('#menu-campuses button.is-active>span {text-decoration:underline')
   })

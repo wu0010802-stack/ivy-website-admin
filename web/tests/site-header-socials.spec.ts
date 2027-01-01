@@ -19,6 +19,7 @@ vi.stubGlobal('useRoute', () => ({ path: '/' }))
 // 記住的校區 cookie（ivy_campus）：測試用一個可替換的 ref 代替 useCookie。
 const rememberedCookie = ref<unknown>(undefined)
 vi.stubGlobal('useCookie', () => rememberedCookie)
+vi.stubGlobal('useState', (_key: string, init: () => unknown) => ref(init()))
 vi.stubGlobal('useRememberedCampus', useRememberedCampus)
 
 const site = fixture as unknown as SiteContent

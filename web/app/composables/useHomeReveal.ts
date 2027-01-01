@@ -52,7 +52,7 @@ export function useHomeReveal(refs: HomeRevealRefs) {
     if (progress === lastProgress) return
     lastProgress = progress
     root.value.classList.toggle('is-revealing', animated && progress > 0.08)
-    setInert(hero.value, animated && progress >= 0.995)
+    // 首屏自己不設 inert（2027-01-01）：捲走後標題仍要讓讀屏往回讀得到；看不見的播放鈕在下面兩行照舊不能 Tab。
     setInert(actions.value, animated && progress >= 0.15)
     setInert(media.value, animated && progress >= 0.2)
 
