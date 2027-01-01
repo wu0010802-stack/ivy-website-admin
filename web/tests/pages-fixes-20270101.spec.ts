@@ -39,6 +39,12 @@ describe('電話連結（utils/tel-href.ts）', () => {
     ['07-375-7081#12', 'tel:073757081,12'],
     ['請洽 07-375-7081', 'tel:073757081'],
     ['07-375-7081、0912-000-000', 'tel:073757081'],
+    ['07-375-7081 0912-000-000', 'tel:073757081'],
+    ['07-375-7081\n07-375-7082', 'tel:073757081'],
+    ['07-375-7081 (12)', 'tel:073757081'],
+    ['0912 000 000', 'tel:0912000000'],
+    ['02 2345 6789', 'tel:0223456789'],
+    ['+886-(0)7-375-7081', 'tel:+88673757081'],
     ['請洽園所', undefined],
     ['分機 12', undefined],
     ['', undefined],
@@ -257,6 +263,10 @@ describe('30 週年吹蠟燭的焦點（AnniversaryCake.vue）', () => {
     await mount()
     const mic = [...host.querySelectorAll('button')].find((button) => button.textContent === '用麥克風吹')!
     expect(document.getElementById(mic.getAttribute('aria-describedby')!)!.textContent).toBe('聲音只在您的手機或電腦上判斷，不會錄音或上傳。')
+  })
+
+  it('全部吹熄後「按住吹氣」看起來也是停用的', () => {
+    expect(read('../app/components/AnniversaryCake.vue')).toContain(".anni-blow[aria-disabled='true'] { cursor: not-allowed; opacity: .5; }")
   })
 
   it('單欄時畫紙緊接在蠟筆後面，工具按鈕排到畫紙後面', () => {

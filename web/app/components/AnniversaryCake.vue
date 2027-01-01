@@ -199,6 +199,8 @@ onBeforeUnmount(() => { disposed = true; motion?.removeEventListener('change', o
 }
 .anni-blow { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; transition: transform .15s, background-color .2s; }
 .anni-blow.is-holding { transform: scale(.96); background: var(--deep); }
+/* 全部吹熄後為了留住焦點不用 disabled，外觀照停用的按鈕（2027-01-01） */
+.anni-blow[aria-disabled='true'] { cursor: not-allowed; opacity: .5; }
 .anni-cake-note { font-size: var(--fs-sm); color: var(--muted); }
 /* 2026-10-13：提示兩行時最後一行常只剩兩三個字，改 balance（AnniversaryContent 的 .anni :where(p) pretty 權重相同、載入在後，要多一層） */
 .anni-cake-copy > .anni-cake-note { text-wrap: balance; }
