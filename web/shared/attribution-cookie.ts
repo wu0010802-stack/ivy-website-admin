@@ -52,6 +52,8 @@ export interface Landing {
   /** 落地網址的 query（含 ?） */
   search: string
   userAgent: string
+  /** 來源網址是同一個主機（站內整頁換頁） */
+  internal?: boolean
 }
 
 const OPPREF = /^[A-Za-z0-9._~:+/=-]{1,500}$/
@@ -140,7 +142,10 @@ export function isReturningVisit(raw: string | undefined, now: Date): boolean | 
 
 /** 這次進站之後的 cookie 內容。直接進站不蓋掉「最後一次」；點擊代碼只在落地網址有帶時更新。 */
 export function nextAttribution(previous: AttributionCookie | null, landing: Landing, now: Date, newId: () => string = newBrowserId): AttributionCookie {
-  const source = classifySource(landing.referrer, landing.search, NO_ORIGIN, landing.userAgent)
+  // 站內換頁不是新的進站：不拿 App 內建瀏覽器的 User-Agent 當來源，跨日繼續逛才不會把廣告改成一般社群（2027-01-01）。
+  // 網址自己帶廣告參數時照常更新；還沒有 cookie 時 User-Agent 是唯一線索，照用。
+  const userAgent = landing.internal && previous ? '' : landing.userAgent
+  const source = classifySource(landing.referrer, landing.search, NO_ORIGIN, userAgent)
   const campaign = campaignOf(landing.search)
   const platform = source === 'ads' ? adPlatformOf(landing.search) : undefined
   const touch: AttributionTouch = { s: source, ...(platform ? { p: platform } : {}), d: taipeiDay(now), ...(campaign ? { c: campaign } : {}) }
@@ -160,12 +165,15 @@ export function nextAttribution(previous: AttributionCookie | null, landing: Lan
 }
 
 /**
- * 這個請求算不算「進站」：GET、整頁要 HTML（不是預先載入）、而且是第一方統計認得的公開頁。
+ * 這個請求算不算「進站」：GET、整頁要 HTML、而且是第一方統計認得的公開頁。
+ * 瀏覽器預抓（搜尋結果、外站連結）也算（2027-01-01）：點進來時直接用預抓的 HTML，不會再打一次伺服器；
+ * 沒點進來的話，瀏覽器會把預抓回應的 cookie 丟掉。造訪統計由頁面上的 JS 送，預抓不執行 JS，不會多算。
+ * 預先渲染（網址列打到一半）的 cookie 會馬上存，人卻可能沒來，所以不算。
  * /admin、/api、/preview、/visit/manage、靜態檔與 _payload.json 都不是 publicPage。
  */
 export function isLandingRequest(input: { method: string; isPublicPage: boolean; secFetchDest?: string; accept?: string; purpose?: string }): boolean {
   if (input.method !== 'GET' || !input.isPublicPage) return false
-  if (input.purpose && /prefetch|prerender/i.test(input.purpose)) return false
+  if (input.purpose && /prerender/i.test(input.purpose)) return false
   // Safari 16.4 以前沒有 Sec-Fetch-Dest（官網支援到 iOS 15），退回看 Accept。
   if (input.secFetchDest) return input.secFetchDest === 'document'
   return /text\/html/.test(input.accept ?? '')

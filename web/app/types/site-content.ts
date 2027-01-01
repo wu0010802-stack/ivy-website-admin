@@ -273,6 +273,8 @@ export interface SiteMetaContent {
   /** 後台「全站設定」：社群分享圖（素材庫媒體 UUID），空值沿用首頁大圖 */
   shareImage?: string
   shareImageAlt?: string
+  /** 上面與各頁分享圖的原檔尺寸，鍵是素材 UUID（og:image:width／height 用） */
+  shareImageSizes?: Record<string, { width: number; height: number }>
   /** 後台「各頁搜尋與分享」（2026-10-12）：七頁各自的標題、描述與分享圖；沒有或留空的欄位沿用內建 */
   pageSeo?: Partial<Record<PageSeoKey, PageSeoEntry>>
   /** false 時一律 noindex（只能收緊，部署沒開索引時不會因此變成可索引） */

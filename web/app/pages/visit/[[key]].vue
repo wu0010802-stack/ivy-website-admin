@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { crawlerIndexable, normalizeSiteOrigin, serializeJsonLd, visitSeo } from '~/utils/seo'
+import { crawlerIndexable, normalizeSiteOrigin, serializeJsonLd, shareImageSize, visitSeo } from '~/utils/seo'
 
 // 預約頁：/visit 選校、/visit/<校> 參觀方式與表單（2026-10-29 合成一個頁面元件，原本是 index.vue＋[key].vue）。
 // 換步驟只換網址、VisitForm 不重掛：上一頁回到選校、重新整理留在同一步，已選的校與填到一半的資料都還在。
@@ -25,6 +25,7 @@ watch(campusKey, (key) => { if (key && !campus.value) showError(NOT_FOUND) })
 
 const config = useRuntimeConfig()
 const seo = computed(() => data.value ? visitSeo(data.value.content, config.public.siteOrigin, campus.value) : undefined)
+const imageSize = computed(() => data.value && seo.value?.image ? shareImageSize(data.value.content, seo.value.imagePath) : undefined)
 const indexable = computed(() => crawlerIndexable(config.public.indexingEnabled, normalizeSiteOrigin(config.public.siteOrigin), data.value?.content.siteMeta))
 useSeoMeta({
   title: () => seo.value?.title,
@@ -33,6 +34,8 @@ useSeoMeta({
   ogDescription: () => seo.value?.description,
   ogUrl: () => seo.value?.canonical,
   ogImage: () => seo.value?.image,
+  ogImageWidth: () => imageSize.value?.width,
+  ogImageHeight: () => imageSize.value?.height,
   ogImageAlt: () => seo.value?.imageAlt,
   ogType: 'website', ogLocale: 'zh_TW',
   ogSiteName: () => data.value?.content.siteMeta.brandName,

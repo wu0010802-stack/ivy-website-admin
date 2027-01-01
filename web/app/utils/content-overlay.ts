@@ -677,6 +677,15 @@ function livePageSeo(value: unknown): Partial<Record<PageSeoKey, PageSeoEntry>> 
   return Object.keys(result).length ? result : undefined
 }
 
+/** 分享圖素材的原檔尺寸；沒有尺寸資料的不列。 */
+function shareImageSizes(ids: (string | undefined)[], media: MediaInfoMap): SiteContent['siteMeta']['shareImageSizes'] {
+  const sizes = ids.flatMap((id) => {
+    const info = id ? media[id] : undefined
+    return id && info?.width && info.height ? [[id, { width: info.width, height: info.height }] as const] : []
+  })
+  return sizes.length ? Object.fromEntries(sizes) : undefined
+}
+
 /** 機構社群：平台在四種內、文字非空、網址通過 httpsUrl 才留；網址存驗證過（去空白）的值。 */
 function liveSocialLinks(links: readonly unknown[]): SocialLink[] {
   return links.flatMap((item) => {
@@ -783,6 +792,8 @@ export function applyContentOverlay(content: SiteContent, overlay: ContentOverla
         pageSeo: livePageSeo(overlay.site_meta.page_seo),
         allowIndexing: overlay.site_meta.allow_indexing ?? true
       }
+      const sizes = shareImageSizes([next.siteMeta.shareImage, ...Object.values(next.siteMeta.pageSeo ?? {}).map((entry) => entry.shareImage)], media)
+      if (sizes) next.siteMeta.shareImageSizes = sizes
       // 只在關閉時寫：開著（含舊版本沒有這個欄位）的輸出跟加開關之前逐欄相同。
       if (overlay.site_meta.anniversary_enabled === false) next.siteMeta.anniversaryEnabled = false
       if (overlay.site_meta.news_enabled === false) next.siteMeta.newsEnabled = false

@@ -21,14 +21,16 @@ export default defineEventHandler((event) => {
     if (existing) deleteCookie(event, ATTRIBUTION_COOKIE, { path: '/' })
     return
   }
-  // 站內來源（同一個主機）當作沒有來源網址：和瀏覽器端 classifySource 比對 origin 的結果一樣。
+  // 站內來源（同一個主機）當作沒有來源網址：和瀏覽器端 classifySource 比對 origin 的結果一樣；另外標 internal。
   const referer = getRequestHeader(event, 'referer') ?? ''
   let referrer = referer
-  try { if (referer && new URL(referer).host === getRequestHeader(event, 'host')) referrer = '' } catch { referrer = '' }
+  let internal = false
+  try { if (referer && new URL(referer).host === getRequestHeader(event, 'host')) { referrer = ''; internal = true } } catch { referrer = '' }
   const next = nextAttribution(decodeAttribution(existing), {
     referrer,
     search: url.search,
-    userAgent: getRequestHeader(event, 'user-agent') ?? ''
+    userAgent: getRequestHeader(event, 'user-agent') ?? '',
+    internal
   }, new Date())
   setCookie(event, ATTRIBUTION_COOKIE, encodeAttribution(next), {
     httpOnly: true,
