@@ -1,3 +1,4 @@
+import { academicYear, classPlan, parseBirthday } from './admission-classes'
 import { taipeiIsoDate } from './taipei-date'
 
 export interface VisitContact {
@@ -143,14 +144,15 @@ export function isValidDate(value: string) {
 }
 
 /**
- * 接受手機自動填入、複製貼上的空格與連字號，以及輸入法在全形狀態打出的數字（０-９），API 仍收到 09 開頭的十碼。
- * 全形數字只做明確的 U+FF10–FF19 對照，不用 NFKC（它會連圈圈、上標數字都當成數字）。
+ * 接受從通訊錄貼上的號碼：去掉空白、連字號、括號、點與看不見的方向字元，全形轉半形，開頭的國碼 886 換成 0，API 仍收到 09 開頭的十碼。
+ * 全形只對照數字與 ＋（）．－，不用 NFKC（它會連圈圈、上標數字都當成數字）。
  * backend/app/booking/schemas.py 的 normalize_phone 是同一個規則。
  */
 export function normalizeVisitPhone(phone: string) {
   return phone
-    .replace(/[\uFF10-\uFF19]/g, digit => String.fromCharCode(digit.charCodeAt(0) - 0xFEE0))
-    .replace(/[\s\-\u2010-\u2015\u2212\uFF0D\u3000]/g, '')
+    .replace(/[\uFF08-\uFF19]/g, char => String.fromCharCode(char.charCodeAt(0) - 0xFEE0))
+    .replace(/[\s\-().\u00AD\u200B-\u200F\u2010-\u2015\u202A-\u202E\u2060-\u2069\u2212\u3000\uFEFF]/g, '')
+    .replace(/^(?:\+|00)?8860?9/, '09')
 }
 
 /** 輸入法在全形狀態打的 Email（ａｂｃ＠…）轉半形（2026-12-24）：原本照收、確認信永遠寄不到。後端 ContactEmail 是同一個規則。 */
@@ -170,9 +172,31 @@ export function earliestChildBirthdate(today: string) {
   return `${String(target).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(earliestDay).padStart(2, '0')}`
 }
 
+/**
+ * 生日欄下面的說明：填好就寫出適讀的班別（算法同入學頁的分班工具），已到國小年齡請家長再看一次年份。只提示，不擋預約。
+ * 還沒填、還在打字或日期不合理時是原本的說明。
+ */
+export function childBirthdateNote(value: string, today: string) {
+  const birth = parseBirthday(value)
+  const now = parseBirthday(today)
+  if (!birth || !now || value > today || value < earliestChildBirthdate(today)) return '依寶貝生日，協助了解適齡班別。'
+  const plan = classPlan(birth, academicYear(now), now)
+  return plan.status === 'school' ? '寶貝已到國小年齡，請再確認一次出生年份；沒填錯就可以照常預約。' : plan.summary
+}
+
+/** 年份打成民國年（113/05/05 會變成西元 0113 年）：換算得出合理的生日就直接寫出西元年。 */
+function rocYearMessage(value: string, today: string) {
+  const year = Number(value.slice(0, 4))
+  if (year >= 200) return ''
+  const western = `${year + 1911}${value.slice(4)}`
+  return western <= today && western >= earliestChildBirthdate(today)
+    ? `請改填西元年，民國 ${year} 年是 ${year + 1911} 年。`
+    : '請填西元年，例如民國 113 年是 2024 年。'
+}
+
 export function validateVisitContact(contact: VisitContact, today = taipeiDate()): VisitErrors {
   const errors: VisitErrors = {}
-  if (!contact.parentName.trim()) errors.parentName = '請填寫家長稱呼，讓我們知道怎麼稱呼你。'
+  if (!contact.parentName.trim()) errors.parentName = '請填寫家長稱呼，讓我們知道怎麼稱呼您。'
   else if (contact.parentName.trim().length > 40) errors.parentName = '家長稱呼請在 40 字以內。'
   if (!/^09[0-9]{8}$/.test(normalizeVisitPhone(contact.phone))) errors.phone = '請填寫 09 開頭的 10 碼手機號碼。'
   // 舊呼叫端不帶兒童欄位；新版表單帶空字串時才套用必填驗證。
@@ -183,7 +207,7 @@ export function validateVisitContact(contact: VisitContact, today = taipeiDate()
   if (contact.childBirthdate !== undefined) {
     if (!isValidDate(contact.childBirthdate)) errors.childBirthdate = '請填寫完整的出生年月日。'
     else if (contact.childBirthdate > today) errors.childBirthdate = '出生日期不能晚於今天。'
-    else if (contact.childBirthdate < earliestChildBirthdate(today)) errors.childBirthdate = '請確認寶貝的出生日期，年份看起來不太對。'
+    else if (contact.childBirthdate < earliestChildBirthdate(today)) errors.childBirthdate = rocYearMessage(contact.childBirthdate, today) || '請確認寶貝的出生日期，年份看起來不太對。'
   }
   // Email 選填（2026-11-13 業主裁定；2026-09-30～11-13 是必填）：沒填就過，有填才驗格式。
   // 錯誤字不提「確認信會寄到這裡」：寄信看各校 parent_email_enabled，欄位說明才跟著設定換句子（2026-10-12）。

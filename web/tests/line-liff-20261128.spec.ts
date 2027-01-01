@@ -431,7 +431,7 @@ describe('預約表單接線（原始碼比對，同 visit-form-result.spec.ts �
 
   it('回應的 line_notify 存下來傳給結果頁；待確認的預約有 line_notify 也顯示', () => {
     expect(form).toContain('lineNotifyResult.value = created?.line_notify?.linked ? created.line_notify : null')
-    expect(form).toContain(`<VisitLineNotify v-if="manageToken && (lineNotifyResult || (resultKind === 'booked' && bookingConfig?.line_notify_enabled))" :token="manageToken" :visit-id="receiptId" :initial="lineNotifyResult" />`)
+    expect(form).toContain(`<VisitLineNotify v-if="manageToken && (lineNotifyResult || (resultKind === 'booked' && submittedConfig?.line_notify_enabled))" :token="manageToken" :visit-id="receiptId" :initial="lineNotifyResult" />`)
   })
 
   it('Email 說明：line_liff_enabled 而且 LIFF 可用才多一句；原本 PNP 那句不變', () => {

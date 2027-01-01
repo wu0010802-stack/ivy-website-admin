@@ -45,7 +45,9 @@ describe('預約月曆：沒選日期就送出只標一顆', () => {
     expect([...host.querySelectorAll<HTMLInputElement>('input[aria-invalid="true"]')].map((input) => input.value)).toEqual(['2026-11-09'])
     app!.unmount(); app = null; document.body.innerHTML = ''
     host = await mountPicker({ modelValue: '', invalid: false })
-    expect(host.querySelectorAll('input[aria-invalid]')).toHaveLength(0)
+    expect(host.querySelectorAll('input[aria-invalid="true"]')).toHaveLength(0)
+    // 明寫 false：不寫的話瀏覽器會把必填未選的 radio 當成無效。
+    expect(host.querySelectorAll('input[aria-invalid="false"]')).toHaveLength(host.querySelectorAll('input').length)
     expect(host.querySelector('fieldset')!.classList.contains('is-invalid')).toBe(false)
   })
 
