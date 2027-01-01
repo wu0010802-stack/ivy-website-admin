@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 from datetime import date, datetime, time, timezone
@@ -9,9 +10,11 @@ from datetime import date, datetime, time, timezone
 import pytest
 from sqlalchemy import select, update
 
-from app.booking.models import OutboxMessage
+from app.booking.models import OutboxMessage, VisitRequest
+from app.booking.outbox import PARENT_VISIT_CHANGED, enqueue_parent_email
 from app.notifications import line_flex, line_pnp
 from app.notifications.parent_email import ParentEmail, build_parent_email, parent_notice
+from app.workers.lease_service import claim_next
 from tests.conftest import book_slot, create_slot, open_manage, set_booking_mode
 from tests.test_parent_email import _parent_mails, _run
 from tests.test_visit_closure import _close, _enable_smtp
@@ -304,6 +307,41 @@ async def test_broken_previous_slot_does_not_block_the_mail(
     await db_session.commit()
     await _run(db_session, recording_mail_adapter, app)
     assert len(_parent_mails(recording_mail_adapter)) == 1
+
+
+async def test_merging_a_change_does_not_race_the_sender(app, admin_client, public_client, db_session, recording_mail_adapter):
+    """併入排隊中的變更信時，背景寄送不會拿走舊內容；已被拿走的那封不改，這次另排一封。"""
+    booked = await book_slot(admin_client, public_client)
+    await _run(db_session, recording_mail_adapter, app)
+    await _reschedule(admin_client, booked["receipt_id"], await create_slot(admin_client, days_ahead=5))
+    visit_id = uuid.UUID(booked["receipt_id"])
+
+    async with app.state.session_factory() as sender, app.state.session_factory() as editor:
+        await enqueue_parent_email(
+            editor, await editor.get(VisitRequest, visit_id), PARENT_VISIT_CHANGED, change={"details": True}
+        )
+        claimed = []
+        while (message := await claim_next(sender, "w")) is not None:
+            claimed.append(message.kind)
+        assert claimed and PARENT_VISIT_CHANGED not in claimed
+        await sender.rollback()
+        await editor.commit()
+
+    async with app.state.session_factory() as sender, app.state.session_factory() as editor:
+        while (message := await claim_next(sender, "w")) is not None and message.kind != PARENT_VISIT_CHANGED:
+            pass
+        assert message is not None and message.payload["details"] is True and "previous_slot" in message.payload
+        visit = await editor.get(VisitRequest, visit_id)
+        merging = asyncio.create_task(enqueue_parent_email(editor, visit, PARENT_VISIT_CHANGED, change={"new_link": True}))
+        await asyncio.sleep(0.3)
+        assert not merging.done()
+        await sender.commit()
+        await asyncio.wait_for(merging, 5)
+        await editor.commit()
+
+    first, second = sorted(await _queued_change(db_session), key=lambda payload: "new_link" in payload)
+    assert "new_link" not in first and "previous_slot" in first
+    assert second["new_link"] is True and "previous_slot" not in second
 
 
 async def test_staff_cancel_mail_says_who_cancelled(app, admin_client, public_client, db_session, recording_mail_adapter):
