@@ -57,9 +57,9 @@ describe('SiteHeader 選單預設校區（cookie ivy_campus）', () => {
     const app = createSSRApp({ render: () => h(SiteHeader as Component, { content }) })
     app.component('NuxtLink', NuxtLink)
     const html = await renderToString(app)
-    expect(html).toContain('href="tel:07-000-1234"')
+    expect(html).toContain('href="tel:070001234"')
     expect(html).toContain(`${first.name}參觀專線`)
-    expect(html).not.toContain(`href="tel:${site.siteMeta.headerPhone.number}"`)
+    expect(html).not.toContain(`href="tel:${site.siteMeta.headerPhone.number.replace(/-/g, '')}"`)
   })
 
   it('不認得的值忽略，沿用 headerPhone 對應的那一校', async () => {

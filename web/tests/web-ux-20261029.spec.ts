@@ -146,7 +146,7 @@ describe('選單「找到你的校園」', () => {
 
   it('參觀專線只出現選中那一校的電話，跟著上面五校切換（2026-11-13）', () => {
     // 11-12 改成五校並列，11-13 使用者要只出現那間分校的電話。
-    expect(template).toContain(':href="`tel:${menuPhone.number}`"')
+    expect(template).toContain(':href="telHref(menuPhone.number)"')
     expect(template).toContain('<small>{{ menuPhone.note }}</small><strong>{{ menuPhone.number }}</strong>')
     expect(template).not.toContain('campusPhones')
     expect(header).toContain("? { number: contactCampus.value.phone?.trim() ?? '', note: `${contactCampus.value.name}參觀專線` }")

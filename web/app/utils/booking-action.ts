@@ -1,4 +1,5 @@
 import type { PrivacyNotice } from '../types/site-content'
+import { telHref } from './tel-href'
 
 export type BookingMode = 'slots' | 'line' | 'phone' | 'external' | 'paused'
 
@@ -32,6 +33,8 @@ export interface BookingAction {
   href: string | null
   label: string
   message: string | null
+  /** 來電預約：畫面顯示的號碼，照後台填的原字（連結另外只留數字） */
+  phone?: string | null
 }
 
 const DEFAULT_PAUSED_MESSAGE = '目前暫停參觀預約，請關注最新消息。'
@@ -74,9 +77,10 @@ export function resolveBookingAction(
     case 'phone':
       return {
         kind: 'phone',
-        href: config.phone ? `tel:${config.phone}` : null,
+        href: telHref(config.phone) ?? null,
         label: '致電洽詢',
-        message: config.message ?? null
+        message: config.message ?? null,
+        phone: config.phone ?? null
       }
 
     case 'external':
@@ -103,6 +107,8 @@ export interface CampusVisitCta {
   href: string
   label: string
   note: string | null
+  /** kind 是 phone 時顯示的號碼 */
+  phone?: string
 }
 
 /**
@@ -125,7 +131,8 @@ export function campusVisitCta(
       note: action.message
     }
   }
-  const phone = (action.kind === 'phone' && action.href ? action.href.replace(/^tel:/, '') : '') || campus.phone?.trim()
-  if (phone) return { kind: 'phone', href: `tel:${phone}`, label: `致電${campus.name}預約參觀`, note: action.message }
+  const phone = (action.kind === 'phone' && action.href ? action.phone : '') || campus.phone?.trim()
+  const href = telHref(phone)
+  if (phone && href) return { kind: 'phone', href, phone, label: `致電${campus.name}預約參觀`, note: action.message }
   return visit
 }

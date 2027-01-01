@@ -3,6 +3,7 @@ import type { NuxtError } from '#app'
 import { FALLBACK_CAMPUSES } from '~/utils/fallback-campuses'
 import { countWord } from '~/utils/campus-count'
 import { punctuationBreaks } from '~/utils/phrase'
+import { telHref } from '~/utils/tel-href'
 
 // 全站錯誤頁（2026-09-29 評析：原本掉進 Nuxt 預設的英文 404，沒有品牌也沒有路可走）。
 // 列出五校電話與入口；內容服務本身掛掉（503 等）讀不到發布內容時，用隨程式發布的校名與電話（2026-12-22），不連到同樣打不開的預約頁。
@@ -53,7 +54,7 @@ const reload = () => { window.location.reload() }
               <NuxtLink v-if="content" class="error-campus-name" :to="`/visit/${campus.key}`">{{ campus.name }}</NuxtLink>
               <span v-else class="error-campus-name is-plain">{{ campus.name }}</span>
               <span class="error-campus-district">{{ campus.district }}</span>
-              <a v-if="campus.phone" class="error-campus-phone" :href="`tel:${campus.phone}`"><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg>{{ campus.phone }}</a>
+              <a v-if="campus.phone" class="error-campus-phone" :href="telHref(campus.phone)"><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg>{{ campus.phone }}</a>
             </li>
           </ul>
         </section>

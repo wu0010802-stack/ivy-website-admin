@@ -5,6 +5,7 @@ import { slotRange, slotWhen } from '~/utils/visit-session'
 import { shortDateLabel, slotCountsByDate } from '~/utils/visit-month'
 import { editBaseFrom, editedChanges, rebaseEdit, validateEdit, type EditForm } from '~/utils/visit-edit'
 import { parentVisitCampus } from '~/utils/parent-visit'
+import { telHref } from '~/utils/tel-href'
 
 const { data } = await usePublishedSite()
 const route = useRoute()
@@ -247,12 +248,12 @@ async function submitEdit() {
             </dl>
             <p v-if="dayClosed" class="parent-visit-notice" role="status" data-test="day-closed">園方這天停課，原本的參觀無法進行。<template v-if="visit.can_reschedule">請選擇新的時間，或取消這次預約。</template></p>
             <p v-if="visitCampus?.paused" class="parent-visit-notice">
-              {{ visitCampus.name || '這所分校' }}目前暫停開放，暫不受理線上預約與改期。<template v-if="visitCampus.phone">如需協助，請來電 <a :data-campus-key="visitCampus.key" :href="`tel:${visitCampus.phone}`">{{ visitCampus.phone }}</a>。</template><template v-else>如需協助，請直接聯絡園所。</template>
+              {{ visitCampus.name || '這所分校' }}目前暫停開放，暫不受理線上預約與改期。<template v-if="visitCampus.phone">如需協助，請來電 <a :data-campus-key="visitCampus.key" :href="telHref(visitCampus.phone)">{{ visitCampus.phone }}</a>。</template><template v-else>如需協助，請直接聯絡園所。</template>
             </p>
             <VisitCalendarActions v-if="calendarCampus && visit.slot" :campus="calendarCampus" :slot="visit.slot" :uid="`visit-${visit.id}@ivy-website`" />
             <VisitLineNotify v-if="visit.status === 'confirmed' && !dayClosed" :key="visit.id" :visit-id="visit.id" check />
-            <p v-if="visit.can_edit && !visit.can_reschedule" class="parent-visit-muted">目前不開放線上改場次，要改時間請來電<template v-if="campusPhone"> <a :href="`tel:${campusPhone}`">{{ campusPhone }}</a></template><template v-else>聯絡園所</template>；資料修改與取消仍可在這裡進行。</p>
-            <p v-if="changeClosed" class="parent-visit-muted">已超過線上修改時間{{ deadlineRule ? `（${deadlineRule}截止）` : '' }}。要更改請來電<template v-if="campusPhone"> <a :href="`tel:${campusPhone}`">{{ campusPhone }}</a></template><template v-else>聯絡園所</template>。</p>
+            <p v-if="visit.can_edit && !visit.can_reschedule" class="parent-visit-muted">目前不開放線上改場次，要改時間請來電<template v-if="campusPhone"> <a :href="telHref(campusPhone)">{{ campusPhone }}</a></template><template v-else>聯絡園所</template>；資料修改與取消仍可在這裡進行。</p>
+            <p v-if="changeClosed" class="parent-visit-muted">已超過線上修改時間{{ deadlineRule ? `（${deadlineRule}截止）` : '' }}。要更改請來電<template v-if="campusPhone"> <a :href="telHref(campusPhone)">{{ campusPhone }}</a></template><template v-else>聯絡園所</template>。</p>
             <p v-else-if="deadlineLabel && visit.can_cancel" class="parent-visit-muted">線上修改截止：{{ deadlineLabel }}（台灣時間）。</p>
 
             <div v-if="!cancelOpen && !rescheduleOpen && !editOpen" ref="actions" class="parent-visit-actions">
@@ -328,11 +329,11 @@ async function submitEdit() {
           <p>若連結失效，或需要其他協助，請直接與園所聯繫。</p>
           <div class="parent-visit-actions">
             <template v-if="visitCampus">
-              <a v-if="visitCampus.phone" class="text-link" :data-campus-key="visitCampus.key" :href="`tel:${visitCampus.phone}`">致電{{ visitCampus.name || '園所' }} {{ visitCampus.phone }}</a>
+              <a v-if="telHref(visitCampus.phone)" class="text-link" :data-campus-key="visitCampus.key" :href="telHref(visitCampus.phone)">致電{{ visitCampus.name || '園所' }} {{ visitCampus.phone }}</a>
               <NuxtLink v-else class="text-link" to="/">返回官網查看園所聯絡方式</NuxtLink>
             </template>
             <template v-else>
-              <a v-for="item in (data?.content.campuses || []).filter(c => c.phone)" :key="item.key" class="text-link" :href="`tel:${item.phone}`">致電{{ item.name }} {{ item.phone }}</a>
+              <a v-for="item in (data?.content.campuses || []).filter(c => telHref(c.phone))" :key="item.key" class="text-link" :href="telHref(item.phone)">致電{{ item.name }} {{ item.phone }}</a>
               <NuxtLink v-if="!data" class="text-link" to="/">返回官網查看園所聯絡方式</NuxtLink>
             </template>
           </div>

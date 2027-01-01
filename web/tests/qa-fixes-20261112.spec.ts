@@ -85,7 +85,7 @@ describe('L32：停用 JS 時，預約頁不停在「載入中」、首頁手機
     const end = block.indexOf('</div>\n', block.indexOf('visit-contact-actions'))
     const fallback = block.slice(0, end)
     expect(fallback).toContain('參觀日期與場次可以在這個頁面選擇；如果沒有出現場次，歡迎直接來電安排。')
-    expect(fallback).toContain(':href="`tel:${selectedCampus.phone}`"')
+    expect(fallback).toContain(':href="telHref(selectedCampus.phone)"')
     // 載入中那行本身不動：JS 開啟時照舊
     expect(visit).toContain('<p v-if="slotsPending" class="visit-status visit-slots-loading" role="status">正在讀取可預約場次…</p>')
   })
@@ -109,7 +109,7 @@ describe('L26：單校消息的參觀入口跟著那一校的預約方式', () =
   it('字樣與連結取自 campusVisitCta（和首頁五校卡同一套）', async () => {
     const { campusVisitCta } = await import('../app/utils/booking-action')
     const campus = { key: 'minghua', name: '明華校', phone: '07-555-0000' }
-    expect(campusVisitCta(campus, { kind: 'paused', href: null, message: null } as never)).toMatchObject({ kind: 'phone', href: 'tel:07-555-0000', label: '致電明華校預約參觀' })
+    expect(campusVisitCta(campus, { kind: 'paused', href: null, message: null } as never)).toMatchObject({ kind: 'phone', href: 'tel:075550000', label: '致電明華校預約參觀' })
     expect(campusVisitCta(campus, { kind: 'form', href: null, message: null } as never)).toMatchObject({ kind: 'visit', href: '/visit/minghua' })
     expect(campusVisitCta(campus, undefined)).toMatchObject({ kind: 'visit' })
     expect(article).toContain('campusVisitCta(campus.value, bookingAction.value)')

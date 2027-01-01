@@ -19,6 +19,7 @@ import { formPrivacyEntry } from '~/utils/privacy-policy'
 import { getLiffIdToken, liffAlignedPath, loadLiff, type LineNotifyInit } from '~/utils/line-liff'
 import { punctuationBreaks } from '~/utils/phrase'
 import { loadTurnstile, resetTurnstileLoader, serverMessage, TURNSTILE_SLOW_MS, type TurnstileApi } from '~/utils/turnstile'
+import { telHref } from '~/utils/tel-href'
 
 // 預約頁首圖已經自己包了 <picture>（橫拿手機換成 1×1 透明圖），所以不用 <ResponsivePicture>：
 // AVIF 的 <source> 排在橫拿手機那個 media source 之後、<img> 之前，橫拿手機仍先命中透明圖。avifSrcset 不是 <img> 的屬性，要先拆出來。
@@ -468,12 +469,12 @@ function campusCall(campus: Campus): { href: string; number: string } | null {
   const action = campusActions.value[campus.key]
   if (action?.kind !== 'phone' && action?.kind !== 'paused') return null
   const cta = campusVisitCta(campus, action)
-  return cta.kind === 'phone' ? { href: cta.href, number: cta.href.replace(/^tel:/, '') } : null
+  return cta.kind === 'phone' ? { href: cta.href, number: cta.phone! } : null
 }
 // 可線上預約的校區，卡片上也給撥號（2026-11-04 TA 檢視）：原本只有來電的四校卡片有電話，義華要選卡、
 // 進第二步才看得到號碼。號碼用五校介紹的電話，排在「可線上預約」旁邊。
 function onlineCall(campus: Campus): { href: string; number: string } | null {
-  return campusActions.value[campus.key]?.kind === 'form' && campus.phone ? { href: `tel:${campus.phone}`, number: campus.phone } : null
+  return campusActions.value[campus.key]?.kind === 'form' && telHref(campus.phone) ? { href: telHref(campus.phone)!, number: campus.phone } : null
 }
 
 // 送出列直接寫出這次要預約的日期與場次，按下前最後確認一次。
@@ -882,7 +883,7 @@ async function onSubmit() {
           <div class="visit-aside-info">
             <!-- 地址連 Google 地圖（2026-11-04 TA 檢視），同首頁五校卡與頁尾；選校卡本身是 label，地圖連結只放這裡。 -->
             <p><svg class="icon" aria-hidden="true"><use href="#i-map-pin" /></svg><a class="visit-aside-map" :href="campusMapUrl(selectedCampus)" target="_blank" rel="noopener noreferrer" :aria-label="`${selectedCampus.address}，在 Google 地圖開啟（另開分頁）`">{{ selectedCampus.address }}</a></p>
-            <a v-if="selectedCampus.phone" class="visit-aside-phone" :href="`tel:${selectedCampus.phone}`"><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg>{{ selectedCampus.phone }}</a>
+            <a v-if="selectedCampus.phone" class="visit-aside-phone" :href="telHref(selectedCampus.phone)"><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg>{{ selectedCampus.phone }}</a>
             <button v-if="!submitted" class="visit-change" type="button" :disabled="submitting" @click="changeCampus">更換校區</button>
           </div>
         </aside>
@@ -936,8 +937,8 @@ async function onSubmit() {
                 <div class="visit-contact-actions">
                   <a v-if="action.href && action.kind !== 'phone'" :data-contact-channel="action.kind" data-booking-cta class="button primary" :href="action.href" target="_blank" rel="noopener noreferrer" @click="trackContactAction"><svg v-if="action.kind === 'line'" class="icon icon-line" aria-hidden="true"><use href="#i-line" /></svg>{{ action.label }}<span class="sr-only">（另開新視窗）</span></a>
                   <!-- 寫出校名與號碼（2026-12-22）：原本只有「致電洽詢」，看不出會撥到哪裡；下面沒有預約電話時的致電鈕一直是這樣寫。 -->
-                  <a v-else-if="action.href" data-booking-cta class="button primary" :href="action.href" @click="trackContactAction"><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg>致電{{ selectedCampus.name }}<span class="visit-call-number">{{ action.href.replace(/^tel:/, '') }}</span></a>
-                  <a v-if="selectedCampus.phone && (action.kind !== 'phone' || !action.href)" class="button" :class="action.href ? 'outline' : 'primary'" :href="`tel:${selectedCampus.phone}`"><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg>致電{{ selectedCampus.name }}<span class="visit-call-number">{{ selectedCampus.phone }}</span></a>
+                  <a v-else-if="action.href" data-booking-cta class="button primary" :href="action.href" @click="trackContactAction"><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg>致電{{ selectedCampus.name }}<span class="visit-call-number">{{ action.phone }}</span></a>
+                  <a v-if="telHref(selectedCampus.phone) && (action.kind !== 'phone' || !action.href)" class="button" :class="action.href ? 'outline' : 'primary'" :href="telHref(selectedCampus.phone)"><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg>致電{{ selectedCampus.name }}<span class="visit-call-number">{{ selectedCampus.phone }}</span></a>
                   <button v-if="action.kind === 'unavailable'" type="button" class="button" :class="selectedCampus.phone ? 'outline' : 'primary'" @click="retryBookingConfig">重新載入參觀方式</button>
                   <!-- 2026-11-17 LINE 原本是金色致電鈕旁一條底線小字＋↗，像附註；改成和「重新載入」同一種外框鈕，帶 LINE 圖示、和致電鈕等高。
                        這一步與預約成功畫面的按鈕都不放 ↗（使用者要求），另開分頁只留給讀屏的說明。 -->
@@ -956,14 +957,14 @@ async function onSubmit() {
                          不執行 JS 的 AI 爬蟲讀到的也是這一段，所以不寫「無法選擇」（和 llms.txt 矛盾，2026-12-22）。 -->
                     <div class="visit-slots-empty visit-slots-nojs" hidden>
                       <p>參觀日期與場次可以在這個頁面選擇；如果沒有出現場次，歡迎直接來電安排。</p>
-                      <div v-if="selectedCampus.phone" class="visit-contact-actions"><a class="button primary" :href="`tel:${selectedCampus.phone}`"><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg>致電{{ selectedCampus.name }}<span class="visit-call-number">{{ selectedCampus.phone }}</span></a></div>
+                      <div v-if="telHref(selectedCampus.phone)" class="visit-contact-actions"><a class="button primary" :href="telHref(selectedCampus.phone)"><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg>致電{{ selectedCampus.name }}<span class="visit-call-number">{{ selectedCampus.phone }}</span></a></div>
                     </div>
                     <p v-if="slotsPending" class="visit-status visit-slots-loading" role="status">正在讀取可預約場次…</p>
                     <!-- 沒有場次時重新載入幫不上忙：只給寫出號碼的致電主要按鈕；讀取失敗才加「重新載入場次」外框鈕。
                          說明放進和參觀方式步驟同一種淡色底塊（2026-10-13，原本是一行灰字＋大外框鈕＋沒有號碼的小連結）。 -->
                     <div v-else-if="slotsError || !availableSlots.length" ref="emptySlotsPanel" class="visit-slots-empty" role="status" tabindex="-1">
                       <p><template v-for="(part, k) in punctuationBreaks(slotsError || '目前沒有開放的參觀場次，歡迎直接聯絡園所安排。')" :key="k"><wbr v-if="k">{{ part }}</template></p>
-                      <div v-if="selectedCampus.phone || slotsError" class="visit-contact-actions"><a v-if="selectedCampus.phone" class="button primary" :href="`tel:${selectedCampus.phone}`"><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg>致電{{ selectedCampus.name }}<span class="visit-call-number">{{ selectedCampus.phone }}</span></a><button v-if="slotsError" type="button" class="button" :class="selectedCampus.phone ? 'outline' : 'primary'" @click="retrySlots">重新載入場次</button></div>
+                      <div v-if="telHref(selectedCampus.phone) || slotsError" class="visit-contact-actions"><a v-if="telHref(selectedCampus.phone)" class="button primary" :href="telHref(selectedCampus.phone)"><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg>致電{{ selectedCampus.name }}<span class="visit-call-number">{{ selectedCampus.phone }}</span></a><button v-if="slotsError" type="button" class="button" :class="selectedCampus.phone ? 'outline' : 'primary'" @click="retrySlots">重新載入場次</button></div>
                     </div>
                     <div v-else ref="availableSlotsPanel" class="visit-schedule-fields">
                       <div class="visit-date-field"><VisitDatePicker v-model="selectedVisitDate" :counts="slotCounts" :invalid="Boolean(fieldErrors.visitDate)" describedby="visit-date-error" @update:model-value="revealSlots" /><p id="visit-date-error" class="visit-field-error">{{ fieldErrors.visitDate }}</p></div>
@@ -1031,7 +1032,7 @@ async function onSubmit() {
                 <!-- 整頁導覽：client 端導覽會把含 token 的網址存進 router 的 history.state。 -->
                 <template v-if="submittedCanChange"><a class="button primary" :href="managePath" @click="markLeftForManage">修改或取消預約</a></template>
                 <template v-else>
-                  <a v-if="selectedCampus?.phone" class="button primary" :href="`tel:${selectedCampus.phone}`"><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg>致電{{ selectedCampus.name }}<span class="visit-call-number">{{ selectedCampus.phone }}</span></a>
+                  <a v-if="selectedCampus && telHref(selectedCampus.phone)" class="button primary" :href="telHref(selectedCampus.phone)"><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg>致電{{ selectedCampus.name }}<span class="visit-call-number">{{ selectedCampus.phone }}</span></a>
                   <a class="button outline" :href="managePath" @click="markLeftForManage">查看預約</a>
                 </template>
                 <button type="button" class="button outline" @click="copyManageLink">{{ linkCopied ? '已複製連結' : '複製連結' }}</button>
@@ -1042,7 +1043,7 @@ async function onSubmit() {
             <div v-else class="visit-result-next">
               <h3>需要協助？</h3>
               <p>請直接聯絡{{ selectedCampus?.name }}。</p>
-              <div class="visit-contact-actions"><a v-if="selectedCampus?.phone" class="button primary" :href="`tel:${selectedCampus.phone}`"><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg>致電{{ selectedCampus.name }}</a><button v-if="selectedCampus" type="button" class="visit-inline-link" @click="bookAgain">重新選擇場次</button></div>
+              <div class="visit-contact-actions"><a v-if="selectedCampus && telHref(selectedCampus.phone)" class="button primary" :href="telHref(selectedCampus.phone)"><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg>致電{{ selectedCampus.name }}</a><button v-if="selectedCampus" type="button" class="visit-inline-link" @click="bookAgain">重新選擇場次</button></div>
             </div>
             <!-- 填寫內容放在下一步之後：正式站不寄確認信時，修改連結是家長唯一的管理入口，手機上原本要捲近兩屏才看到（2026-10-12）。 -->
             <dl class="visit-result-list"><div><dt>參觀校區</dt><dd>{{ selectedCampus?.name }}</dd></div><div v-if="submittedSlot && resultKind !== 'booked'"><dt>預約日期</dt><dd>{{ visitDateLabel(submittedSlot.slot_date) }}</dd></div><div v-if="submittedSlot && resultKind !== 'booked'"><dt>預約場次</dt><dd>{{ slotTime(submittedSlot) }}</dd></div><div><dt>寶貝姓名</dt><dd>{{ form.childName }}</dd></div><div><dt>出生年月日</dt><dd>{{ form.childBirthdate }}</dd></div><div><dt>家長稱呼</dt><dd>{{ form.parentName }}</dd></div><div><dt>聯絡電話</dt><dd>{{ form.phone }}</dd></div><div v-if="form.email"><dt>聯絡 Email</dt><dd>{{ form.email }}</dd></div><div v-if="form.expectedStart"><dt>預計入學</dt><dd>{{ expectedStartChoices.find(option => option.value === form.expectedStart)?.label }}</dd></div><div v-if="form.referralSources.length"><dt>得知管道</dt><dd>{{ REFERRAL_OPTIONS.filter(source => form.referralSources.includes(source.value)).map(source => source.label).join('、') }}</dd></div></dl>

@@ -121,7 +121,7 @@ test.describe(`${CAMPUS_NAME}：不走線上表單的預約方式`, () => {
     // 主鈕寫出校名與號碼（2026-12-22），同選校卡。
     const call = contact.getByRole('link', { name: new RegExp(`^致電${CAMPUS_NAME}\\s*${phone}$`) })
     await expect(call).toBeVisible()
-    await expect(call).toHaveAttribute('href', `tel:${phone}`)
+    await expect(call).toHaveAttribute('href', `tel:${phone.replace(/\D/g, '')}`)
     await expect(call).not.toHaveAttribute('target', '_blank')
     // 主鈕已經是電話，不再補校區電話鈕（下面整區只有一個連結）。
     await expect(contact.getByRole('link')).toHaveCount(1)
@@ -133,7 +133,7 @@ test.describe(`${CAMPUS_NAME}：不走線上表單的預約方式`, () => {
     const card = page.getByRole('list', { name: '想參觀的校區' }).locator('li').filter({ hasText: CAMPUS_NAME })
     const cardCall = card.getByRole('link', { name: `致電${CAMPUS_NAME}預約參觀 ${phone}`, exact: true })
     await expect(cardCall).toBeVisible()
-    await expect(cardCall).toHaveAttribute('href', `tel:${phone}`)
+    await expect(cardCall).toHaveAttribute('href', `tel:${phone.replace(/\D/g, '')}`)
     await expect(card.getByText('來電洽詢', { exact: true })).toHaveCount(0)
     // 撥號連結沒被卡片連結蓋住：它的中心點命中的是自己（先捲進畫面，elementFromPoint 只看得到視窗內的點）。
     await cardCall.scrollIntoViewIfNeeded()
