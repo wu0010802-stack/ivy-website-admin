@@ -4,7 +4,7 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Body, Cookie, Depends, Header, HTTPException, Request, Response, status
+from fastapi import APIRouter, Body, Cookie, Depends, Header, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
@@ -248,6 +248,7 @@ async def get_remembered_visit(
     request: Request,
     response: Response,
     remembered: str | None = Cookie(default=None, alias=remember.REMEMBER_COOKIE),
+    check: bool = Query(default=False, description="只是送單前後核對，畫面沒有顯示那一列：不計入顯示次數"),
     db: AsyncSession = Depends(get_db_session),
 ):
     """只回日期、場次與校區。案件已不是「已確認」（取消、完成、未到場時連結也已撤銷）、場次已結束、
@@ -269,8 +270,9 @@ async def get_remembered_visit(
     hours = await change_deadline_hours(db, visit_request.campus_key)
     token = await access_service.active_access_token(db, visit_request.id)
     # 使用次數（2026-11-19 §7）：預約頁或管理頁顯示了「您已預約…」那一列。
-    await remembered_stats.record_safely(db, visit_request, "shown")
-    await db.commit()
+    if not check:
+        await remembered_stats.record_safely(db, visit_request, "shown")
+        await db.commit()
     response.headers["Cache-Control"] = "private, no-store"
     # 改期（包含園方代改）會延長連結：cookie 跟著校正，才不會比連結早消失。
     if token is not None:

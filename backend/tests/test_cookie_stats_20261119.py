@@ -230,6 +230,8 @@ async def test_remembered_endpoints_count_usage(admin_client, public_client, db_
     await book_slot(admin_client, public_client)
     assert (await public_client.get(REMEMBERED)).status_code == 200
     assert (await public_client.get(REMEMBERED)).status_code == 200
+    # 送單前後的核對不算顯示。
+    assert (await public_client.get(REMEMBERED, params={"check": "true"})).status_code == 200
     assert (await public_client.post(f"{REMEMBERED}/open")).status_code == 200
     assert (await public_client.delete(REMEMBERED)).status_code == 204
     # cookie 已清：再按一次「不是我」不記。

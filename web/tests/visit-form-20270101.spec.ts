@@ -26,7 +26,8 @@ const Calendar = defineComponent({ props: ['campus', 'slot', 'uid'], render() { 
 const yihua = { key: 'yihua', name: '義華校', address: '高雄市三民區義華路 68 號', district: '三民區', phone: '07-392-8366', image: 'yihua-exterior-v2' }
 const chongde = { key: 'chongde', name: '崇德校', address: '高雄市左營區', district: '左營區', phone: '07-349-8880', image: 'chongde-exterior-v2' }
 const visitPath = '/public/visit-requests'
-const rememberedPath = '/public/visit-remembered'
+// 送單前後的核對帶 check=true，不計入「記住的預約」顯示次數。
+const rememberedPath = '/public/visit-remembered?check=true'
 
 let app: App | undefined
 let host: HTMLElement

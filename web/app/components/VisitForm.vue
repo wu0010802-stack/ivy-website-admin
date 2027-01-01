@@ -471,7 +471,7 @@ const rememberedNotice = ref(0)
 const replacedVisit = ref<RememberedVisit | null>(null)
 async function readRememberedVisit(): Promise<RememberedVisit | null> {
   try {
-    const visit = await $fetch<RememberedVisit | null>('/api/website/v1/public/visit-remembered', { headers: { 'X-Ivy-Parent': '1' }, retry: 0, timeout: REMEMBERED_TIMEOUT_MS })
+    const visit = await $fetch<RememberedVisit | null>('/api/website/v1/public/visit-remembered?check=true', { headers: { 'X-Ivy-Parent': '1' }, retry: 0, timeout: REMEMBERED_TIMEOUT_MS })
     return visit && typeof visit.slot_date === 'string' ? visit : null
   } catch { return null }
 }

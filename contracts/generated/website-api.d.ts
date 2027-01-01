@@ -24628,7 +24628,10 @@ export interface operations {
     };
     get_remembered_visit_api_website_v1_public_visit_remembered_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 只是送單前後核對，畫面沒有顯示那一列：不計入顯示次數 */
+                check?: boolean;
+            };
             header?: {
                 "X-Ivy-Parent"?: string | null;
             };

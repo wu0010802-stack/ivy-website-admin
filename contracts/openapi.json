@@ -54237,6 +54237,18 @@
         "operationId": "get_remembered_visit_api_website_v1_public_visit_remembered_get",
         "parameters": [
           {
+            "description": "只是送單前後核對，畫面沒有顯示那一列：不計入顯示次數",
+            "in": "query",
+            "name": "check",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "只是送單前後核對，畫面沒有顯示那一列：不計入顯示次數",
+              "title": "Check",
+              "type": "boolean"
+            }
+          },
+          {
             "in": "header",
             "name": "X-Ivy-Parent",
             "required": false,
