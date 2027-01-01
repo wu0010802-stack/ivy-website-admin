@@ -17,6 +17,8 @@ export function useRememberedCampus() {
     httpOnly: false
   })
   const chosen = useState<string | null>('remembered-campus', () => (typeof cookie.value === 'string' ? cookie.value : null))
+  // 每選一次加一：再選同一校時 chosen 不變，五校區塊要靠它知道家長又選了一次。
+  const picks = useState('remembered-campus-picks', () => 0)
   const route = useRoute()
 
   /** 記住的校區 key；沒記住或不在 allowed 裡回 null。 */
@@ -27,9 +29,10 @@ export function useRememberedCampus() {
   function remember(key: string, allowed: readonly string[]): void {
     if (validRememberedCampus(key, allowed) === null) return
     chosen.value = key
+    picks.value++
     if (!rememberedCampusWritable(route.path)) return
     if (cookie.value !== key) cookie.value = key
   }
 
-  return { recall, remember }
+  return { recall, remember, picks }
 }

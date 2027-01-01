@@ -305,8 +305,8 @@ function pick(next: number) {
     if (key !== previous) countEngagementAction(`campus_${key}`)
   }
 }
-// 在頁首選單選了校：這裡跟著停在那一校。還沒捲到過就只換起點，第一次抵達的線稿照常從那一校畫起。
-watch(() => remembered.recall(rememberedKeys.value), (key) => {
+// 在頁首選單選了校：這裡跟著停在那一校（按過播放後再選同一校也算）。還沒捲到過就只換起點，第一次抵達的線稿照常從那一校畫起。
+watch([() => remembered.recall(rememberedKeys.value), () => remembered.picks?.value], ([key]) => {
   const chosen = orderedCampuses.value.findIndex(campus => campus.key === key)
   if (chosen < 0) return
   paused.value = true

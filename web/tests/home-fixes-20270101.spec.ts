@@ -117,6 +117,15 @@ describe('五校輪播：選過學校就停在那一校', () => {
     await flush()
     expect([campus(host), label(host)]).toEqual(['renwu', '開始分校自動播放'])
   })
+  it('畫面停在別校時（網址指定、按過播放），在選單再選一次記住的那一校也會換回去', async () => {
+    cookie.value = 'renwu'
+    route.query = { campus: 'minghua' }
+    const host = await mountBoard()
+    expect(campus(host)).toBe('minghua')
+    useRememberedCampus().remember('renwu', site.campuses.map((c) => c.key))
+    await flush()
+    expect([campus(host), label(host)]).toEqual(['renwu', '開始分校自動播放'])
+  })
   it('照片載好、線稿一直沒來：再等 1.5 秒就露出照片', async () => {
     vi.useFakeTimers()
     const host = await mountBoard(() => new Promise(() => {}))
