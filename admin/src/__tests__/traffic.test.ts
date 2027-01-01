@@ -7,7 +7,7 @@ import { MIN_VITAL_SAMPLES, formatVital, trafficPageLabel, vitalRating, vitalTab
 import { trafficSummary, vital } from './analyticsFixtures'
 
 const wrappers: VueWrapper[] = []
-afterEach(() => { wrappers.forEach(wrapper => wrapper.unmount()); wrappers.length = 0; vi.restoreAllMocks() })
+afterEach(() => { wrappers.forEach(wrapper => wrapper.unmount()); wrappers.length = 0; vi.restoreAllMocks(); vi.useRealTimers() })
 
 const traffic = (over: Partial<TrafficSummary> = {}) => trafficSummary({
   since: '2026-11-26', until: '2026-12-23',
@@ -58,6 +58,8 @@ describe('網頁速度面板', () => {
   }
 
   it('期間由頁首共用的那一組決定，面板自己不放選單；寫期間、單位與更新時間', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-24T12:00:00+08:00')) // 資料是 2026 年；跨年後時間會多寫年份
     const { wrapper, get } = await mountPanel()
     expect(get).toHaveBeenCalledWith('/admin/analytics/traffic?days=28')
     expect(wrapper.get('h2').text()).toContain('網頁速度')

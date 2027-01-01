@@ -13,7 +13,7 @@ import { taipeiToday } from '../admissions/academic'
 import { testUser } from './fixtures'
 
 const wrappers: VueWrapper[] = []
-afterEach(() => { wrappers.forEach(wrapper => wrapper.unmount()); wrappers.length = 0; vi.restoreAllMocks() })
+afterEach(() => { wrappers.forEach(wrapper => wrapper.unmount()); wrappers.length = 0; vi.restoreAllMocks(); vi.useRealTimers() })
 
 const outcome = (created: number, confirmed: number, completed: number, cancelled: number) => ({
   request_created: created, visit_confirmed: confirmed, visit_completed: completed, visit_cancelled: cancelled,
@@ -346,6 +346,8 @@ describe('參觀預約統計（原成效統計各校預約）：期間、取消�
   })
 
   it('分頁頂端一行寫更新時間；「開站至今」選單上已經寫了不重複，有起訖日的期間才寫出日期；卡片註腳仍只留單位', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-24T12:00:00+08:00')) // 資料是 2026 年；跨年後時間會多寫年份
     const { wrapper } = await setup()
     const meta = wrapper.get('[data-test="booking-meta"]')
     expect(meta.findAll('span').map((item) => item.text())).toEqual(['更新 10/03 14:05'])

@@ -656,13 +656,17 @@ async def test_grade_follows_the_target_school_year_when_the_birthday_changes(
 @pytest.mark.asyncio
 async def test_manually_changed_grade_is_kept_but_birthday_follows(admin_client, public_client, db_session):
     """情境 11：招生年級被手動改過、後台改生日 → 生日同步、年級不動並列在 skipped。"""
-    new_birthday = date(2022, 3, 2)
-    booking = await _completed_with_recruitment(admin_client, public_client, db_session, phone=OLD_PHONE)
+    # 依今年的學年度挑生日：這學年分別讀幼幼班、小班，手動改成的大班才不會和任何一個撞在一起。
+    this_year, _ = academic.current_term(today_local())
+    old_birthday, new_birthday = date(this_year + 1911 - 2, 3, 2), date(this_year + 1911 - 3, 3, 2)
+    booking = await _completed_with_recruitment(
+        admin_client, public_client, db_session, phone=OLD_PHONE, child_birthdate=old_birthday.isoformat(),
+    )
     case_id = booking["id"]
     row = await _recruitment(db_session, case_id)
     row_id, version_before = row.id, row.version
-    manual = "大班" if _grade(BIRTHDAY) != "大班" else "中班"
-    assert manual not in (_grade(BIRTHDAY), _grade(new_birthday))
+    manual = "大班"
+    assert manual not in (_grade(old_birthday), _grade(new_birthday))
     await db_session.execute(update(RecruitmentVisit).where(RecruitmentVisit.id == row_id).values(grade=manual))
     await db_session.commit()
 

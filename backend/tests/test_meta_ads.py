@@ -398,6 +398,8 @@ async def test_ad_roi_counts_cases_converted_from_meta_leads(app, ads, admin_cli
     rows = {row["key"]: row for row in body["rows"]}
     assert (rows["meta"]["cases"], rows["meta"]["completed"], rows["meta"]["spend_state"]) == (1, 1, "ok")
     # 這個月的花費（測試資料的兩天可能跨月，所以對資料庫自己加總）。
-    expected = sum(row.spend for row in (await _days(db_session)).values() if row.day.strftime("%Y-%m") == month)
+    expected = sum(
+        (row.spend for row in (await _days(db_session)).values() if row.day.strftime("%Y-%m") == month), Decimal(0),
+    )  # 每月 1 日還沒有當月的花費，起始值要是 Decimal
     assert rows["meta"]["spend"] == int(expected.quantize(Decimal(1)))
     assert sum(row["cases"] for row in body["rows"]) == 1

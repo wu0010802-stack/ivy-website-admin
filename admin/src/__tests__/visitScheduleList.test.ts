@@ -119,6 +119,8 @@ describe('行程清單（2026-10-06 方向 B）', () => {
 
   // Safari 的折行規則和 Chrome 不同（2026-12-23）：iPhone 上原本斷成「10/09（」「週五）」、「到期待追蹤 12/21 20:」「59」。
   it('日期、週幾、追蹤時間各是一段不從中間折的字', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-24T12:00:00+08:00')) // 資料是 2026 年；跨年後時間會多寫年份
     const { wrapper } = await mountWith(VisitListRow, {
       user: reception(),
       props: {

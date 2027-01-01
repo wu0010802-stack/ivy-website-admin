@@ -160,6 +160,7 @@ describe('還沒預繳的家長：表格', () => {
     expect(cell.text()).toBe('不用再追')
     expect([cell.find('.nd-due').exists(), cell.find('.nd-quiet').exists()]).toEqual([false, true])
     cleanup()
+    atToday() // cleanup 會還原時間；跨年後「上次聯絡」會多寫年份
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: true, media: query, addEventListener() {}, removeEventListener() {} }))
     mockGet({ [PATH]: result([paidElsewhere]) })
     const card = (await mountList()).wrapper.get('.nd-card')

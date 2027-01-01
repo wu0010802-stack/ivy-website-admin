@@ -128,6 +128,8 @@ describe('Meta 活動', () => {
   })
 
   it('期間、狀態與提醒的寫法', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-24T12:00:00+08:00')) // 資料是 2026 年；跨年後時間會多寫年份
     const today = '2026-11-29'
     expect(dayText('2026-09-10', today)).toBe('9/10')
     expect(dayText('2025-12-31', today)).toBe('2025/12/31')

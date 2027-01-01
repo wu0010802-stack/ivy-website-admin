@@ -41,10 +41,10 @@
     "@nuxt/devtools": "3.4.3",
     "@vitejs/devtools": "^0.7.1",
     "@vercel/nft": {
-      "glob": "^14.0.6"
+      "glob": "^15.0.14"
     },
     "archiver-utils": {
-      "glob": "^14.0.6"
+      "glob": "^15.0.14"
     },
     "readdir-glob": {
       "minimatch": "^11.0.10"

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { computed } from 'vue'
 import AnalyticsMeta from '../components/analytics/AnalyticsMeta.vue'
@@ -10,8 +10,12 @@ const mountMeta = (pane?: string) =>
   mount(AnalyticsMeta, { props, global: pane === undefined ? {} : { provide: { [PANE_META as symbol]: { period: computed(() => pane) } } } })
 const parts = (wrapper: ReturnType<typeof mountMeta>) => wrapper.findAll('span').map((item) => item.text())
 
+afterEach(() => vi.useRealTimers())
+
 describe('AnalyticsMeta', () => {
   it('沒有 PANE_META（其他頁面）：期間、單位、更新時間、涵蓋範圍全寫', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-24T12:00:00+08:00')) // 資料是 2026 年；跨年後時間會多寫年份
     expect(parts(mountMeta())).toEqual(['期間 開站至今', '單位：事件次數', '更新 10/03 14:05', '含停用校區'])
   })
 

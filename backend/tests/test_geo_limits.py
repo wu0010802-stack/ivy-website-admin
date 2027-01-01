@@ -91,7 +91,7 @@ async def test_oversized_kindergarten_registry_is_refused(app, small_minimum, mo
 
 async def test_oversized_population_page_is_refused(app, small_minimum, monkeypatch):
     monkeypatch.setattr(sync, "POPULATION_PAGE_MAX_BYTES", 100)
-    good, _ = _site(population_months={"11509"})
+    good, _ = _site(population_months={sync.recent_months(1)[0]})
 
     result = await _sync(app, good, force=True)
 

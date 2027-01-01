@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime, timedelta, timezone
 
+from app.admissions import academic
 from app.admissions.roster.models import RosterStudent
 from app.common.timezones import today_local
 from tests.admissions_helpers import ADMISSIONS, readonly_yihua_client, reception_yihua_client  # noqa: F401
@@ -20,7 +21,7 @@ async def get_roster(client, campus_key: str = "yihua", school_year: int = 115, 
 
 
 async def test_empty_roster_shape(reception_yihua_client):
-    response = await get_roster(reception_yihua_client)
+    response = await get_roster(reception_yihua_client, school_year=academic.current_term(today_local())[0])
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["classes"] == [] and body["unassigned"] == [] and body["next_year"] == [] and body["gone"] == []

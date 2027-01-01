@@ -347,6 +347,8 @@ describe('廣告名單', () => {
   })
 
   it('題目標籤與時間寫法', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-24T12:00:00+08:00')) // 資料是 2026 年；跨年後時間會多寫年份
     expect(questionLabel('孩子目前幾歲？')).toBe('孩子目前幾歲')
     expect(questionLabel('希望的時段?： ')).toBe('希望的時段')
     expect(questionLabel('email')).toBe('email')

@@ -10,7 +10,7 @@ import { useAuthStore } from '../stores/auth'
 import { testUser } from './fixtures'
 
 let wrapper: VueWrapper | undefined
-afterEach(() => { wrapper?.unmount(); wrapper = undefined; vi.restoreAllMocks() })
+afterEach(() => { wrapper?.unmount(); wrapper = undefined; vi.restoreAllMocks(); vi.useRealTimers() })
 
 function notice(id: string, kind: string, done_by?: string | null) {
   return {
@@ -36,6 +36,8 @@ async function metaLines(rows: ReturnType<typeof notice>[]) {
 }
 
 it('取消與改期寫出是家長還是園方做的，接在參觀時間後面', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-12-24T12:00:00+08:00')) // 資料是 2026 年；跨年後時間會多寫年份
   const lines = await metaLines([
     notice('a', 'visit_request_cancelled', 'parent'),
     notice('b', 'visit_request_cancelled', 'staff'),
@@ -49,6 +51,8 @@ it('取消與改期寫出是家長還是園方做的，接在參觀時間後面'
 })
 
 it('不知道是誰做的（舊通知）和其他種類照舊，不多寫', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-12-24T12:00:00+08:00')) // 資料是 2026 年；跨年後時間會多寫年份
   const lines = await metaLines([
     notice('a', 'visit_request_cancelled', null),
     notice('b', 'visit_request_rescheduled'),
