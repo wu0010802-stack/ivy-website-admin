@@ -163,6 +163,14 @@ describe('等回應時按上一頁改選別校', () => {
     expect(topError()).toContain('07-392-8366')
     expect(topError()).not.toContain('其他時段')
   })
+  it('沒收到回應時不說沒約成：可能已經成立，請家長先確認', async () => {
+    const finish = await switchWhileSending()
+    finish.reject(new Error('timeout'))
+    await settle()
+    expect(topError()).toContain('義華校預約沒有收到結果，可能已經約成了')
+    expect(topError()).not.toContain('沒有完成')
+    expect(topError()).toContain('07-392-8366')
+  })
 })
 
 describe('系統說先前已經約好', () => {
@@ -212,8 +220,18 @@ describe('同一台裝置約第二筆', () => {
     expect(result().textContent).toContain('只會記住最新的一筆')
     expect(result().textContent).toMatch(/先前約的崇德校 1 月 10 日/)
     expect(result().textContent).toContain('07-349-8880')
+    expect(result().textContent).toContain('當時存下的連結或確認信')
     // 先問完才送：查詢的回應可能清掉 cookie。
     expect(calls.findIndex(url => url.endsWith(rememberedPath))).toBeLessThan(calls.findIndex(url => url.endsWith(visitPath)))
+  })
+  it('沒開寄信的部署：先前那筆也不叫家長找確認信', async () => {
+    configs.yihua = { ...config, parent_email_enabled: false }
+    hinted.value = true
+    answers[rememberedPath] = async () => booked('2027-01-10', 'chongde')
+    await mountForm()
+    await submit()
+    expect(result().textContent).toContain('當時存下的連結；找不到的話')
+    expect(result().textContent).not.toContain('確認信')
   })
   it('第一次約、或重送拿回同一筆，都不出現；查不到也照樣送出', async () => {
     await mountForm()

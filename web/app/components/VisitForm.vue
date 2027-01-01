@@ -481,7 +481,7 @@ const replacedVisitNote = computed(() => {
   if (!visit) return null
   const campus = props.campuses.find(c => c.key === visit.campus_key)
   return {
-    text: `這台裝置只會記住最新的一筆預約。先前約的${campus?.name ?? ''} ${shortDateLabel(visit.slot_date)} ${slotRange(visit)}，要改時間或取消請用當時存下的連結或確認信；找不到的話，請來電 `,
+    text: `這台裝置只會記住最新的一筆預約。先前約的${campus?.name ?? ''} ${shortDateLabel(visit.slot_date)} ${slotRange(visit)}，要改時間或取消請用當時存下的連結${submittedConfig.value?.parent_email_enabled ? '或確認信' : ''}；找不到的話，請來電 `,
     phone: campus?.phone || '園所'
   }
 })
@@ -884,7 +884,11 @@ async function onSubmit() {
     const code = typeof detail === 'object' ? detail.code : null
     if (form.campus !== sentCampus.key && code !== 'IDEMPOTENCY_CONFLICT' && code !== 'ALREADY_BOOKED') {
       // 等回應時已改選別校：原本「請選擇其他時段」這類說明會被當成在講現在這一校。
-      submitError.value = `剛才送出的${sentCampus.name}預約沒有完成，要約${sentCampus.name}請重新選校再送一次。${callLine(sentCampus)}`
+      // 斷線、逾時或 5xx 時不知道伺服器收到了沒有，不能說沒約成。
+      const status = err?.response?.status
+      submitError.value = status && status < 500
+        ? `剛才送出的${sentCampus.name}預約沒有完成，要約${sentCampus.name}請重新選校再送一次。${callLine(sentCampus)}`
+        : `剛才送出的${sentCampus.name}預約沒有收到結果，可能已經約成了，請先聯絡${sentCampus.name}確認${sentCampus.phone ? `（${sentCampus.phone}）` : ''}。`
     } else if (code === 'BOOKING_CONFIG_CHANGED') {
       submitError.value = '這個校區的預約設定剛剛更新了，請確認以下資訊後再送出一次。'
       await refreshBookingConfig()

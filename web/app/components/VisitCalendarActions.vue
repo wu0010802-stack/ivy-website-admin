@@ -66,7 +66,8 @@ function downloadIcs() {
 .visit-calendar-action small{font-size:var(--fs-xs);color:var(--muted);font-weight:400}
 .visit-calendar-action{font-family:inherit;cursor:pointer}
 .visit-calendar-blocked{margin:12px 0 0;font-size:var(--fs-sm)}
-.visit-calendar-blocked:empty{display:none}
+/* 沒內容時只收掉間距、不用 display:none：這一段要一直在，讀屏才念得到後來出現的說明。 */
+.visit-calendar-blocked:empty{margin:0}
 .visit-calendar-here{min-height:44px;padding:0;border:0;background:none;color:var(--green);font:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .visit-calendar-note{margin:12px 0 0;font-size:var(--fs-xs);color:var(--muted)}
 @media(max-width:760px){
