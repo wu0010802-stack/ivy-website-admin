@@ -133,6 +133,12 @@ describe('首頁捲動效果接上共用排程：每幀只讀一次 scrollY，�
     q('.day-reveal-track').getBoundingClientRect = rect(4000, 3000)
     q('.day-experience').getBoundingClientRect = rect(4000, 1500)
     q('.news-transition-paper').getBoundingClientRect = rect(900, 600)
+    let curtainWrites = 0
+    // 簾幕擦完 2027-01-01 起改標 data-curtain（不設 inert），一樣記成寫入
+    for (const el of [q('.home-belief'), q('.day-experience')]) {
+      const set = el.setAttribute.bind(el)
+      el.setAttribute = (name: string, value: string) => { curtainWrites++; log.push(`write:${name}`); set(name, value) }
+    }
     // 寫入以 inert 為代表（happy-dom 的 style 是 Proxy，攔不到 clipPath）：簾幕、揭幕、消息紙跨過門檻時都會寫
     for (const el of [q('.home-belief'), q('.day-experience'), q('.news-transition-prior'), q('.studio-hero'), q('.studio-media'), q('.studio-actions')]) {
       let inert = false
@@ -167,5 +173,6 @@ describe('首頁捲動效果接上共用排程：每幀只讀一次 scrollY，�
       }
     }
     expect(framesWithWrites).toBeGreaterThan(1)
+    expect(curtainWrites).toBeGreaterThan(0)
   })
 })

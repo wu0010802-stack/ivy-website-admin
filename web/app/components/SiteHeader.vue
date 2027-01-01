@@ -20,8 +20,10 @@ const route = useRoute()
 // 常春藤環境頁 2026-09-28 改成淺色紙底首屏（手繪版），不再是深色照片 hero，所以不在名單內。
 const PILL_PAGES = ['/', '/about', '/admission', '/curriculum', '/anniversary']
 const isNarrow = ref(false)
-const usePanel = computed(() => PILL_PAGES.includes(route.path) || isNarrow.value)
-// 預約頁本身不再放「預約參觀」鈕（查詢／取消頁 /visit/manage 仍保留）。
+// 桌機展開列放不下主選單（超過 5 項時）：選單收進同一張選單卡，預約鈕不被推出視窗。
+const navCollapsed = ref(false)
+const usePanel = computed(() => PILL_PAGES.includes(route.path) || isNarrow.value || navCollapsed.value)
+// 預約頁本身不再放「預約參觀」鈕，任何寬度都不放（查詢／取消頁 /visit/manage 仍保留）。
 const isBookingPage = computed(() => route.path === '/visit' || (route.path.startsWith('/visit/') && route.path !== '/visit/manage'))
 const COMPACT_AT = 40
 
@@ -55,7 +57,7 @@ function positionPanel() {
   const compact = headerState.value === 'compact'
   const base = header.getBoundingClientRect()
   const rect = anchor.getBoundingClientRect()
-  const width = Math.max(rect.width, compact ? 420 : 0)
+  const width = !compact && navCollapsed.value ? 420 : Math.max(rect.width, compact ? 420 : 0)
   let left = rect.right - base.left - width
   if (width === rect.width) left = rect.left - base.left
   left = Math.min(Math.max(left, 16), Math.max(16, header.clientWidth - width - 16))
@@ -67,10 +69,8 @@ function positionPanel() {
   panel.style.setProperty('--menu-available-height', `${Math.max(120, window.innerHeight - rect.bottom - 24)}px`)
 }
 
-function labelToggles(open: boolean) {
-  const label = open ? '關閉導覽選單' : '開啟導覽選單'
-  ;[menuToggleRef.value, pillToggleRef.value].forEach((btn) => btn?.setAttribute('aria-label', label))
-}
+// 膠囊鈕在桌機看得到「選單 Menu」，可及名稱要以看得到的字開頭，語音控制才對得上。
+const toggleLabel = computed(() => (isMenuOpen.value ? '關閉導覽選單' : '開啟導覽選單'))
 
 function openPanel(opener: HTMLElement | null) {
   clearTimeout(panelHideTimer)
@@ -78,7 +78,7 @@ function openPanel(opener: HTMLElement | null) {
   panelOpener = opener
   isPanelVisible.value = true
   isMenuOpen.value = true
-  labelToggles(true)
+  campusPinned = false
   nextTick(() => {
     positionPanel()
     requestAnimationFrame(() => requestAnimationFrame(() => (isPanelAnimating.value = true)))
@@ -95,7 +95,6 @@ function closePanel(returnFocus = true) {
   const inside = panelRef.value?.contains(document.activeElement)
   isPanelAnimating.value = false
   isMenuOpen.value = false
-  labelToggles(false)
   clearTimeout(panelHideTimer)
   clearTimeout(panelFocusTimer)
   panelHideTimer = window.setTimeout(
@@ -145,7 +144,27 @@ function onScroll() {
 }
 
 function onResize() {
+  measureNav()
   if (isPanelVisible.value) positionPanel()
+}
+
+// 5 項以內的寬度都驗過放得下，不量。收起來時選單是 display:none、量不到，先攤開再量，同一幀內改回去。
+const NAV_ALWAYS_FITS = 5
+function measureNav() {
+  const header = headerRef.value
+  const top = headerTopRef.value
+  if (!header || !top) return
+  let collapsed = false
+  if (!isNarrow.value && primaryNav.value.length > NAV_ALWAYS_FITS) {
+    header.classList.remove('is-nav-collapsed')
+    collapsed = top.scrollWidth > top.clientWidth
+    header.classList.toggle('is-nav-collapsed', collapsed)
+  }
+  if (navCollapsed.value === collapsed) return
+  closeMenu()
+  navCollapsed.value = collapsed
+  headerState.value = 'hero'
+  nextTick(updateHeaderState)
 }
 
 function onKeydown(event: KeyboardEvent) {
@@ -190,6 +209,7 @@ let desktopQuery: MediaQueryList | null = null
 function onDesktopChange() {
   closeMenu()
   isNarrow.value = !desktopQuery?.matches
+  measureNav()
   headerState.value = 'hero'
   nextTick(updateHeaderState)
 }
@@ -212,6 +232,8 @@ onMounted(() => {
   desktopQuery = window.matchMedia('(min-width: 901px)')
   desktopQuery.addEventListener('change', onDesktopChange)
   isNarrow.value = !desktopQuery.matches
+  measureNav()
+  void document.fonts?.ready.then(measureNav)
   updateHeaderState()
   window.addEventListener('scroll', onScroll, { passive: true })
   window.addEventListener('resize', onResize, { passive: true })
@@ -248,9 +270,16 @@ const institutionSocials = computed(() => (props.content.siteMeta.socialLinks ??
 // 對不到（五校介紹改了號碼、那一校停用）就用第一校：停在 headerPhone 會一直顯示舊號碼（2026-12-24）。
 const remembered = useRememberedCampus()
 const campusKeys = computed(() => campuses.value.map(campus => campus.key))
-const menuCampusKey = ref<string | null>(remembered.recall(campusKeys.value))
+const chosenCampus = computed(() => remembered.recall(campusKeys.value))
+// 滑鼠滑過只是預覽；點選之後到下次打開選單前，滑過不再換校（滑鼠往電話移動會經過別校），
+// 頁面其他地方選了校也以選的為準。
+const hoveredCampus = ref<string | null>(null)
+let campusPinned = false
+const menuCampusKey = computed(() => hoveredCampus.value ?? chosenCampus.value)
+watch(chosenCampus, () => { hoveredCampus.value = null })
 function chooseMenuCampus(key: string) {
-  menuCampusKey.value = key
+  campusPinned = true
+  hoveredCampus.value = null
   remembered.remember(key, campusKeys.value)
 }
 const contactCampus = computed(() =>
@@ -268,8 +297,10 @@ const campusSocials = computed(() => getCampusSocials(contactCampus.value, insti
 const campusSocialLinks = computed(() => campusSocials.value.filter((social) => social.url))
 
 function onCampusPointerEnter(event: PointerEvent, key: string) {
-  if (event.pointerType === 'mouse') menuCampusKey.value = key
+  if (event.pointerType === 'mouse' && !campusPinned) hoveredCampus.value = key
 }
+// 後台增減選單項目（預覽）時重量一次
+watch(() => primaryNav.value.length, () => nextTick(measureNav))
 </script>
 
 <template>
@@ -277,7 +308,7 @@ function onCampusPointerEnter(event: PointerEvent, key: string) {
     ref="headerRef"
     class="header"
     data-cta-entry="header"
-    :class="{ 'is-hero-page': hero, 'is-scrolled': isScrolled, 'is-pill-nav': usePanel, 'is-booking': isBookingPage }"
+    :class="{ 'is-hero-page': hero, 'is-scrolled': isScrolled, 'is-pill-nav': usePanel, 'is-nav-collapsed': navCollapsed, 'is-booking': isBookingPage }"
     :data-state="usePanel ? headerState : undefined"
     :data-menu="isMenuOpen ? 'open' : 'closed'"
     @focusout="onFocusout"
@@ -329,7 +360,7 @@ function onCampusPointerEnter(event: PointerEvent, key: string) {
           type="button"
           :aria-expanded="usePanel ? isPanelVisible : isMenuOpen"
           :aria-controls="usePanel ? 'menu-panel' : 'navigation'"
-          aria-label="開啟導覽選單"
+          :aria-label="toggleLabel"
           @click="onToggleClick('menu')"
         >
           <span /><span />
@@ -356,7 +387,7 @@ function onCampusPointerEnter(event: PointerEvent, key: string) {
           type="button"
           :aria-expanded="isPanelVisible"
           aria-controls="menu-panel"
-          aria-label="開啟導覽選單"
+          :aria-label="`選單 Menu，${toggleLabel}`"
           @click="onToggleClick('pill')"
         >
           <span class="menu-lines" aria-hidden="true"><span /><span /></span>

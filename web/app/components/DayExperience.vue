@@ -114,10 +114,11 @@ function measurePrints() {
 // 觸發 applyFilm()，多個 play()/pause() 疊在一起時，事件觸發的先後順
 // 序不保證跟真正的播放狀態一致，曾經實測出「畫面顯示暫停鍵、但影片其
 // 實已經真的停格」的假活著狀態。
+const isCovered = () => sectionEl.value?.dataset.curtain === 'closed'
 function applyFilm() {
-  // 簾幕擦完（useCurtain 設 inert）就完全看不到了，但 clip-path 還留一小條，IntersectionObserver 仍算在畫面裡：
+  // 簾幕擦完（useCurtain 標 data-curtain）就完全看不到了，但 clip-path 還留一小條，IntersectionObserver 仍算在畫面裡：
   // 直接進 /#campuses 時封面與影片都不該下載（2026-12-24，手機白抓約 4 MB）。
-  const covered = Boolean(sectionEl.value?.inert)
+  const covered = isCovered()
   // 簾幕下層在初始幾何已接近首屏；封面也要等讀者捲到內容才下載。
   // 與自動播放偏好分開，減少動態或影片失敗時仍能看到靜態封面。
   if (onScreen && !covered && window.scrollY > 0 && !posterReady.value) {
@@ -144,7 +145,7 @@ function applyFilm() {
   video
     .play()
     .then(() => {
-      const stillWanted = wantsPlayback && onScreen && !sectionEl.value?.inert && !document.hidden && window.scrollY > 0
+      const stillWanted = wantsPlayback && onScreen && !isCovered() && !document.hidden && window.scrollY > 0
       if (!stillWanted) video.pause()
       isPlaying.value = stillWanted
     })
@@ -195,7 +196,7 @@ onMounted(() => {
     )
     watcher.observe(sectionEl.value)
     coverObserver = new MutationObserver(applyFilm)
-    coverObserver.observe(sectionEl.value, { attributes: true, attributeFilter: ['inert'] })
+    coverObserver.observe(sectionEl.value, { attributes: true, attributeFilter: ['data-curtain'] })
   })
 
   document.addEventListener('visibilitychange', onVisibilityChange)

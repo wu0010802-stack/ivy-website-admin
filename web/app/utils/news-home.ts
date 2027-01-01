@@ -66,6 +66,12 @@ export function dateParts(date: string): { year: number; month: number; day: num
   return { year: year!, month: month!, day: day!, weekday: WEEKDAYS[new Date(utcDay(date)).getUTCDay()]! }
 }
 
+/** 消息與動態的日期：「10 月 30 日」；和今天不同年時加年份，跨年後才看得出是哪一年的事。 */
+export function monthDay(date: string, today: string): string {
+  const { year, month, day } = dateParts(date)
+  return `${year === dateParts(today).year ? '' : `${year} 年 `}${month} 月 ${day} 日`
+}
+
 export function daysBetween(from: string, to: string): number {
   return Math.round((utcDay(to) - utcDay(from)) / 86_400_000)
 }

@@ -545,6 +545,12 @@ export async function paintSketchStill(options: {
   return true
 }
 
+/** 照片已經載好後，線稿與淡彩最多再等這麼久；超過就不畫，直接看照片。 */
+export const SKETCH_MAX_WAIT = 1500
+export function whenImageLoaded(img: HTMLImageElement): Promise<void> {
+  return img.complete ? Promise.resolve() : new Promise((resolve) => img.addEventListener('load', () => resolve(), { once: true }))
+}
+
 export interface DevelopHandle { cancel: () => void, done: Promise<void> }
 
 export function developSketch(options: {
@@ -610,13 +616,16 @@ export function developSketch(options: {
     const measure = () => sketchGeometry(reg, readSize(card, options.size), options.objectPosition)
     let geometry = measure()
     let line: Layer | null = null, colour: Layer | null = null, bloom = ''
+    const late = whenImageLoaded(img).then(() => new Promise<never>((_, reject) => {
+      timers.push(setTimeout(() => reject(new Error('sketch assets late')), SKETCH_MAX_WAIT))
+    }))
     try {
       for (;;) {
-        ;[line, colour, bloom] = await Promise.all([
+        ;[line, colour, bloom] = await Promise.race([late, Promise.all([
           sketchLayer(campusKey, LINE_FILTER, options.lineSrc, geometry.lw, geometry.lh),
           washing ? sketchLayer(campusKey, COLOUR_FILTER, options.colourSrc, geometry.lw, geometry.lh) : null,
           bloomMask()
-        ])
+        ])])
         const now = measure()
         if (sameGeometry(now, geometry)) break
         geometry = now

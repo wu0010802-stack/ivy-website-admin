@@ -9,6 +9,7 @@
 //      再被 scroll anchoring 推到頁尾。等高度連續 3 幀不變（最多 1 秒）才還原。
 //  (c) 環境頁：等捲動模組與字型就緒才跳 hash 或還原位置；整頁離開的位置存於 history，
 //      WebKit 遺失 history.state 時退回同分頁 sessionStorage 的相同 URL（只用於 reload / back_forward）。
+//      預約頁也一樣（2027-01-01）：表單與場次晚一點才出來，太早還原會落在頁尾；等讀取中的字樣消失、高度穩定（最多 3 秒）。
 //  (d) 同一頁的 #hash 之間按上一頁／下一頁：還原離開時的位置，不重新跳到錨點（2026-12-24）。
 // 升級 Nuxt 時要拿原檔比對，把預設行為的修正帶進來。
 import type { RouterConfig } from 'nuxt/schema'
@@ -61,7 +62,8 @@ export default <RouterConfig>{
     if (from === START_LOCATION && (!to.hash || _isRestoredLoad())) return savedPosition ?? false
     if (from === START_LOCATION) return _calculatePosition(to, from, savedPosition, hashScrollBehaviour)
     // 差異 (b)：返回首頁要等版面量完才還原。
-    const waitForLayout = (Boolean(savedPosition) && to.path === '/') || environment
+    const booking = Boolean(savedPosition) && /^\/visit(\/|$)/.test(to.path)
+    const waitForLayout = (Boolean(savedPosition) && to.path === '/') || environment || booking
     return new Promise((resolve) => {
       const doScroll = () => {
         requestAnimationFrame(async () => {
@@ -71,6 +73,7 @@ export default <RouterConfig>{
           }
           if (waitForLayout) {
             if (environment) await _waitForEnvironmentLayout()
+            else if (booking) await _waitForStableHeight(() => !document.querySelector('.visit-loading, .visit-slots-loading'), 3000)
             else await _waitForStableHeight()
             if (router.currentRoute.value.fullPath !== to.fullPath) {
               resolve(false)

@@ -68,6 +68,12 @@ export function aboutHeroLede(lede: string, year: number): string {
   return lede === HERO_LEDE_ORIGINAL ? lede.replace('近三十年來', `${yearsSpoken(year - 1997)}來`) : lede
 }
 
+// 首頁「關於」內文由 public-copy.ts 換成的那一句，同樣寫死「近三十年來」；放在顯示時算，理由同上。
+const HOME_BODY_YEARS = '近三十年來，孩子換了一屆又一屆'
+export function homeAboutBody(body: string, year: number): string {
+  return body.replace(HOME_BODY_YEARS, HOME_BODY_YEARS.replace('近三十年', yearsSpoken(year - 1997)))
+}
+
 /** 年份跳字（AboutYear）一欄一個數字：固定四位，不足補 0。 */
 export function yearDigits(year: number): number[] {
   return String(Math.max(0, Math.trunc(year))).padStart(4, '0').slice(-4).split('').map(Number)
