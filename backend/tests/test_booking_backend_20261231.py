@@ -407,6 +407,37 @@ async def test_removing_a_closure_lists_parents_already_notified(
 
 
 @pytest.mark.asyncio
+async def test_removing_a_closure_also_lists_parents_told_by_another_mail(
+    app, admin_client, public_client, db_session, recording_mail_adapter
+):
+    """停課時沒有另外排停課通知，但還排著的預約成功信寄出時會改寫成停課內容：這位家長也要去電。"""
+    _enable_smtp(app)
+    booked = await book_slot(admin_client, public_client, days_ahead=3)
+    created = await admin_client.post(
+        f"{API}/admin/visit-schedule/yihua/exceptions", json={"exception_date": booked["slot_date"], "reason": "颱風"}
+    )
+    assert created.status_code in (200, 201), created.text
+    path = f"{API}/admin/visit-schedule/yihua/exceptions/{created.json()['id']}/notified-visits"
+    assert (await admin_client.get(path)).json() == []
+    await _run_outbox(db_session, app, recording_mail_adapter)
+    assert [row["id"] for row in (await admin_client.get(path)).json()] == [booked["receipt_id"]]
+
+
+@pytest.mark.asyncio
+async def test_removing_a_closure_ignores_mail_sent_before_it(
+    app, admin_client, public_client, db_session, recording_mail_adapter
+):
+    _enable_smtp(app)
+    booked = await book_slot(admin_client, public_client, days_ahead=3)
+    await _run_outbox(db_session, app, recording_mail_adapter)
+    created = await admin_client.post(
+        f"{API}/admin/visit-schedule/yihua/exceptions", json={"exception_date": booked["slot_date"], "reason": "颱風"}
+    )
+    path = f"{API}/admin/visit-schedule/yihua/exceptions/{created.json()['id']}/notified-visits"
+    assert (await admin_client.get(path)).json() == []
+
+
+@pytest.mark.asyncio
 async def test_export_marks_unconfirmed_attendance(admin_client, public_client, db_session):
     past = await book_slot(admin_client, public_client, days_ahead=3)
     await start_visit_slot(db_session, past["receipt_id"])

@@ -4713,6 +4713,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/website/v1/public/visit-manage/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * End Parent Session
+         * @description 管理頁「結束並清除這台裝置的登入」：登出並忘記這台裝置記住的預約（只登出的話，從預約頁的提示列
+         *     又能直接打開）。不動預約本身與修改連結。
+         */
+        delete: operations["end_parent_session_api_website_v1_public_visit_manage_session_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/website/v1/public/visit-remembered": {
         parameters: {
             query?: never;
@@ -4730,7 +4751,7 @@ export interface paths {
         post?: never;
         /**
          * Forget Remembered Visit
-         * @description 「不是我」：這台裝置不再記住預約。只清 cookie，不動預約本身與修改連結。
+         * @description 「不是我」：這台裝置不再記住預約。這台裝置登入的是同一筆時一起登出；不動預約本身與修改連結。
          */
         delete: operations["forget_remembered_visit_api_website_v1_public_visit_remembered_delete"];
         options?: never;
@@ -13081,6 +13102,18 @@ export interface components {
             campus_key: string;
             /** Campus Name */
             campus_name: string;
+            /** Campus Phone */
+            campus_phone?: string | null;
+            /**
+             * Can Modify
+             * @default true
+             */
+            can_modify: boolean;
+            /**
+             * Day Closed
+             * @default false
+             */
+            day_closed: boolean;
             /**
              * End Time
              * Format: time
@@ -24533,6 +24566,7 @@ export interface operations {
             path?: never;
             cookie?: {
                 ivy_parent_session?: string | null;
+                ivy_visit_remember?: string | null;
             };
         };
         requestBody: {
@@ -24549,6 +24583,37 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ParentVisitRequestOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    end_parent_session_api_website_v1_public_visit_manage_session_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Ivy-Parent"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ivy_parent_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -24610,6 +24675,7 @@ export interface operations {
             path?: never;
             cookie?: {
                 ivy_visit_remember?: string | null;
+                ivy_parent_session?: string | null;
             };
         };
         requestBody?: never;

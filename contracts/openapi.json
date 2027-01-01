@@ -25325,6 +25325,27 @@
             "title": "Campus Name",
             "type": "string"
           },
+          "campus_phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campus Phone"
+          },
+          "can_modify": {
+            "default": true,
+            "title": "Can Modify",
+            "type": "boolean"
+          },
+          "day_closed": {
+            "default": false,
+            "title": "Day Closed",
+            "type": "boolean"
+          },
           "end_time": {
             "format": "time",
             "title": "End Time",
@@ -54022,6 +54043,22 @@
               ],
               "title": "Ivy Parent Session"
             }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_visit_remember",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Visit Remember"
+            }
           }
         ],
         "requestBody": {
@@ -54062,9 +54099,68 @@
         ]
       }
     },
+    "/api/website/v1/public/visit-manage/session": {
+      "delete": {
+        "description": "管理頁「結束並清除這台裝置的登入」：登出並忘記這台裝置記住的預約（只登出的話，從預約頁的提示列\n又能直接打開）。不動預約本身與修改連結。",
+        "operationId": "end_parent_session_api_website_v1_public_visit_manage_session_delete",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Ivy-Parent",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Ivy-Parent"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_parent_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Parent Session"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "End Parent Session",
+        "tags": [
+          "parent-access"
+        ]
+      }
+    },
     "/api/website/v1/public/visit-remembered": {
       "delete": {
-        "description": "「不是我」：這台裝置不再記住預約。只清 cookie，不動預約本身與修改連結。",
+        "description": "「不是我」：這台裝置不再記住預約。這台裝置登入的是同一筆時一起登出；不動預約本身與修改連結。",
         "operationId": "forget_remembered_visit_api_website_v1_public_visit_remembered_delete",
         "parameters": [
           {
@@ -54097,6 +54193,22 @@
                 }
               ],
               "title": "Ivy Visit Remember"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_parent_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Parent Session"
             }
           }
         ],
