@@ -217,7 +217,7 @@ npm run test:e2e   # 公開站四視口 Playwright（先 npm run e2e:build；自
 - **誰、何時**：總管理者，每月初把上個月各平台的花費填進招生統計 → 廣告成效 → 「其他平台花費（每月手填）」→ 新增（月份、平台、新台幣金額、備註）。同月同平台再填會覆蓋；可編輯、刪除。Google 由 GA4 自動讀，不用填。
 - **平台**：ChatGPT、Meta、LINE、其他網路廣告、離線花費。「離線花費」指不在網路上的招生花費（例如傳單、海報、活動攤位），不對應任何官網進站，所以只列出花費，官網記不到它帶來的預約，不算成本。
 - **沒填的呈現**：有預約但整段期間都沒填，花費顯示「未填」、成本欄「—」；只缺部分月份就照已填的加總並註「缺 N 個月」。
-- **Meta 廣告網址**：之後投 Meta 廣告時，廣告網址要帶 `utm_medium=paid&utm_source=facebook` 才算得進來；只有 `fbclid` 會被當成一般 Facebook 分享。
+- **Meta 廣告網址**：之後投 Meta 廣告時，廣告網址要帶 `utm_medium=paid&utm_source=facebook` 才算得進來；只有 `fbclid` 會被當成一般 Facebook 分享。2027-01-01 起 `utm_medium` 也認 `cpm`、`paid-social` 這類寫法，`utm_source` 也認 `an`、`msg`、`th`（廣告聯播網、Messenger、Threads）；`utm_source=google` 加付費的 `utm_medium` 算 Google 廣告。
 
 ## Meta 名單型廣告的「廣告名單」（2026-11-26）
 
@@ -237,6 +237,22 @@ npm run test:e2e   # 公開站四視口 Playwright（先 npm run e2e:build；自
 - **維護關鍵字**：在「搜尋需求」輸入家長可能搜尋的字（「三民區 幼兒園」「左營 幼稚園 推薦」），最多 50 個、每個最多 10 個詞；不分大小寫不能重複。新加的一小時內會抓到最近 48 個月，畫面顯示最近 12 個月。可以在 Keyword Planner 設定好之前先加。
 - **怎麼讀**：「量太少」是 Google 那個月沒給數字（不是 0）；「—」是 Google 還沒有那個月的資料。地區可切高雄市、三民區、左營區；鳥松區、仁武區 Google 沒有區的層級。商家檔案的搜尋字詞次數少時 Google 只說「少於 N」。
 - **同步失敗**：畫面寫原因與建議。最常見是「以 refresh token 取得 Google 權杖（HTTP 400）」：授權被撤銷，或 OAuth 同意畫面還在「測試」狀態（7 天就過期）——重新授權、換掉 Railway 的 refresh token。HTTP 403 是 API 還沒核准（商家檔案）或存取等級不到 Basic（Keyword Planner）。
+
+## 到期表（2027-01-01 整理）
+
+做完就把日期改成下一次的。日期以右欄的文件為準。
+
+| 到期日 | 項目 | 到期後會怎樣 | 要做什麼 | 出處 |
+|---|---|---|---|---|
+| 2027-02-24 | 義華 Facebook 粉專授權（資料存取，約 90 天一次） | 粉專貼文與廣告名單停止更新 | 2027-02-10 前由本人重新產生權杖並換掉變數，權限含 `leads_retrieval`、`pages_manage_ads` | `deploy/README.md`「各校 Facebook 粉專貼文同步」A 段 |
+| 2027-02-27 | Meta 廣告帳號授權（`ads_read`，資料存取，約 90 天一次） | 廣告成效的 Meta 花費停止更新 | 和上一項一起重做 | `deploy/README.md`「Meta 廣告活動的花費與成效」 |
+| 2027-03-22 | 後端套件公告放行（Pillow，CVE-2026-137940） | 仍沒有修正版的話，CI 會擋住所有 PR 與部署 | 3 月中查有沒有新版；有就升級並拿掉放行，沒有就重新評估再決定 | `.github/workflows/website.yml`、README 2026-12 段落 |
+| 2027-04-30 | Node 22 停止維護 | 網站照常，但不再有安全修正 | 4 月前排 Node 24 升級：`.nvmrc`、`deploy/web.Dockerfile`、CI | Node.js 官方時程 |
+| 2027-08-01 前 | 換學年 | 編班停在舊學年 | 排編班結轉；學區對照檔換成新學年 | README、`backend/app/admissions/geo/school_districts.py` |
+| 2027-10-30 | 網域 `ivykidschool.com` | 官網與信箱失效 | 2027-09 前轉入 Cloudflare Registrar（Wix 會在到期前 30 天自動續約，避免重複付錢） | `migration-checklist.md` |
+| 2027-11 | Google Ads API v26 停用 | 搜尋需求停止更新 | 之前把 `WEBSITE_GOOGLE_ADS_API_VERSION` 改成新版 | `deploy/README.md` |
+
+`www.ivykidschool.com` 的憑證由 Railway 自動續，不用處理。
 
 ## 已知限制（誠實列出，2026-09-25／26 更新）
 

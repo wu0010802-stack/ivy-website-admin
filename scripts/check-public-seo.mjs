@@ -8,7 +8,19 @@ const base = new URL(process.argv[2] ?? 'http://127.0.0.1:3100').origin
 const origin = process.env.SEO_EXPECT_ORIGIN ?? base
 const indexable = process.env.SEO_EXPECT_INDEXABLE !== 'false'
 // 首頁之外也查固定公開頁（2026-11-11）：每頁都要有自己的 canonical、分享資料與一份結構化資料。
-const paths = ['/', '/about', '/curriculum', '/admission', '/environment', '/news', '/visit']
+const allPaths = ['/', '/about', '/curriculum', '/admission', '/environment', '/news', '/visit']
+// 後台可以關掉入學資訊與最新消息（2027-01-01）：關閉中的改驗「不給看、不在 sitemap」，其餘照查。讀不到設定（本機 fixture 模式沒有後端）當作開著。
+const live = await fetch(base + '/api/website/v1/public/site').then(response => response.ok ? response.json() : null).catch(() => null)
+const meta = live?.content?.site_meta ?? {}
+const closed = [...(meta.news_enabled === false ? ['/news'] : []), ...(meta.admission_enabled === false ? ['/admission'] : [])]
+const paths = allPaths.filter(path => !closed.includes(path))
+for (const path of closed) {
+  const response = await fetch(base + path, { redirect: 'manual' })
+  if (path === '/news') {
+    assert.equal(response.status, 302, '/news: 最新消息關閉時轉回首頁')
+    assert.equal(new URL(response.headers.get('location') ?? '', base).pathname, '/', '/news: 最新消息關閉時轉回首頁')
+  } else assert.equal(response.status, 404, `${path}: 分頁關閉時回 404`)
+}
 const types = (node) => [node['@type']].flat()
 let count = 0
 for (const path of paths) {
@@ -63,7 +75,7 @@ if (indexable) {
   const text = await llms.text()
   assert.match(text, /^# \S/, '/llms.txt: 標題')
   assert.match(text, /^## 各校地址與電話$/m, '/llms.txt: 各校地址與電話')
-  assert.match(text, /^## 常見問題$/m, '/llms.txt: 常見問題')
+  if (!closed.includes('/admission')) assert.match(text, /^## 常見問題$/m, '/llms.txt: 常見問題')
   assert.ok(!text.includes('/campuses/'), '/llms.txt: 不指向已拿掉的分校頁')
 }
 // 沒開放索引時 sitemap 回 200 的空 urlset（web/server/routes/sitemap.xml.get.ts），不是 404。
@@ -72,7 +84,8 @@ assert.equal(sitemap.status, 200, '/sitemap.xml')
 const xml = await sitemap.text()
 assert.match(xml, /<urlset[\s>]/, '/sitemap.xml: urlset')
 if (indexable) {
-  for (const path of paths) assert.ok(xml.includes(`<loc>${origin}${path}</loc>`))
+  for (const path of paths) assert.ok(xml.includes(`<loc>${origin}${path}</loc>`), `/sitemap.xml: ${path}`)
+  for (const path of closed) assert.ok(!xml.includes(`<loc>${origin}${path}`), `/sitemap.xml: 不列關閉中的 ${path}`)
   assert.ok(!xml.includes('/visit/manage') && !xml.includes('/admin'))
   assert.match(xml, new RegExp(`<loc>${origin}/visit/[a-z]+</loc>`), '/sitemap.xml: 各校預約頁')
 } else {
@@ -90,4 +103,4 @@ for (const path of ['/visit/manage', '/preview']) {
   const response = await fetch(base + path)
   assert.match(response.headers.get('x-robots-tag') ?? '', /noindex/, `${path}: 一律 noindex`)
 }
-console.log(`PASS: ${count} 個 SSR 頁面、分享資料、JSON-LD（機構、五校、常見問題）、索引設定、robots、sitemap、llms.txt、分校頁轉址與私有頁隔離`)
+console.log(`PASS: ${count} 個 SSR 頁面${closed.length ? `（後台關閉中：${closed.join('、')}）` : ''}、分享資料、JSON-LD（機構、五校、常見問題）、索引設定、robots、sitemap、llms.txt、分校頁轉址與私有頁隔離`)
