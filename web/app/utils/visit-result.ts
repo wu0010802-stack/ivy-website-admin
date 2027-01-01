@@ -30,8 +30,8 @@ export function visitResultCopy(kind: VisitResultKind, mail: { emailEnabled: boo
     body = `確認信已寄到 ${maskEmail(mail.email)}，沒收到請看垃圾信件匣。之後要改時間、修改資料或取消，都從${hasLink ? '信裡或下方' : '信裡'}的連結進入。`
   } else {
     body = hasLink
-      ? '請收藏下方的修改連結，之後要改時間、修改資料或取消，都從這裡進入。'
+      ? '請複製下方的修改連結，貼到 LINE 或記事本存好；之後要改時間、修改資料或取消，都從這個連結進入。'
       : '之後要改時間、修改資料或取消，請直接聯絡園所。'
   }
-  return { eyebrow: '預約成功', title: '已經幫你排好參觀時間', body }
+  return { eyebrow: '預約成功', title: '已經幫您排好參觀時間', body }
 }

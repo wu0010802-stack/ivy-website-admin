@@ -27,6 +27,7 @@ const dayNumber = (date: string) => Number(date.slice(8))
 const today = taipeiDate()
 
 // 沒選日期就送出：只標一顆 aria-invalid（2026-10-29）。原本每一格都掛，邊框整片變紅，像月曆壞了。
+// 其他格要明寫 false：不寫的話，瀏覽器會把「必填但還沒選」當成無效念出來。
 // 標在鍵盤會停的那顆（已選的那天；沒選就是這個月第一個開放日）：送出時 focusFirstInvalidField 聚焦它、
 // 讀螢幕在那顆唸「無效」。外觀改成整個月曆一個紅框（fieldset 的 is-invalid）。
 const invalidCell = computed(() => {
@@ -67,7 +68,7 @@ watch(() => props.modelValue, (date) => { if (date && monthOf(date) !== month.va
         <label v-else-if="counts[cell]" class="visit-day is-open">
           <input
             type="radio" name="visitDate" :value="cell" :checked="modelValue === cell" required
-            :aria-label="`${visitDateLabel(cell)}，可預約`" :aria-invalid="cell === invalidCell ? 'true' : undefined"
+            :aria-label="`${visitDateLabel(cell)}，可預約`" :aria-invalid="cell === invalidCell ? 'true' : 'false'"
             @change="emit('update:modelValue', cell)"
           >
           <span class="visit-day-number" :class="{ 'is-today': cell === today }">{{ dayNumber(cell) }}</span>

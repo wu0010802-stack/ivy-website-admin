@@ -37,7 +37,7 @@ export function visitCalendarEvent(campus: VisitCalendarCampus, slot: VisitCalen
   const lines = [`常春藤幼兒園${campus.name}參觀`]
   if (campus.address) lines.push(`地址：${campus.address}`)
   if (campus.phone) lines.push(`參觀專線：${campus.phone}`)
-  lines.push('需要改期或取消，請直接聯絡園所。')
+  lines.push('要改期或取消，請用預約時的修改連結，或直接聯絡園所。')
   return {
     title: `參觀常春藤${campus.name}`,
     start,

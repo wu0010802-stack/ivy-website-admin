@@ -427,7 +427,7 @@ export function leadEventParams(campusKey: unknown, entry: unknown): { campus_ke
  * OpenAI 的事件只有事件名稱（標準事件 appointment_scheduled 的資料格式不收自訂欄位），校區與入口代碼不送。
  * LINE Tag 的 cv 只帶 type: 'Conversion'（不帶金額、校區、入口、個資），不指定 Tag ID（用 init 的那一個）。
  */
-export function reportBookingLead(campusKey: unknown, entry: unknown, win: AnalyticsWindow = window): void {
+export function reportBookingLead(campusKey: unknown, entry: unknown, receiptId?: string | null, win: AnalyticsWindow = window): void {
   if (analyticsSuppressedPath(win.location.pathname)) return
   const params = leadEventParams(campusKey, entry)
   try {
