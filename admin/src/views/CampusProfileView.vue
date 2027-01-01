@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useTemplateRef } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useContentItem } from '../composables/useContentItem'
 import { useCampusContent } from '../composables/useCampusContent'
 import type { CampusProfilePayload, FocusPointPayload, MediaAssetOut } from '../api/types'
@@ -12,6 +12,8 @@ import MediaSlotField from '../components/MediaSlotField.vue'
 import FocusPicker from '../components/FocusPicker.vue'
 import CampusTestimonialsEditor from '../components/CampusTestimonialsEditor.vue'
 import { addressSearchUrl, mapUrlError } from '../composables/siteLinks'
+import { contactPhoneError } from '../utils/contactPhone'
+import { lineAccountKey, loadBookingLine } from '../composables/campusLine'
 import { webUrlError } from '../composables/newsContent'
 import type { EditorSection } from '../composables/editorSections'
 
@@ -121,6 +123,24 @@ const mapPreviewUrl = computed(() => {
   return form.address.trim() ? addressSearchUrl(form.address) : ''
 })
 
+// 號碼會組成官網的撥號連結：格式不對先在欄位下方講，後端存檔時也會擋。沒改到的舊號碼不擋。
+const phoneError = computed(() => {
+  const stored = editor.item.value?.latest_revision?.payload?.phone
+  return editor.readOnly.value ? '' : contactPhoneError(editor.form.value.phone, typeof stored === 'string' ? stored : '')
+})
+
+// 「各校預約方式」另外存了一個 LINE：不是同一個帳號時提醒，兩處要改成同一個。
+const bookingLine = ref({ url: '', inUse: false })
+watch(campus, async (key) => {
+  bookingLine.value = { url: '', inUse: false }
+  const line = key ? await loadBookingLine(key) : bookingLine.value
+  if (campus.value === key) bookingLine.value = line
+}, { immediate: true })
+const lineMismatch = computed(() => {
+  const line = editor.form.value.line ?? ''
+  return line.trim() && bookingLine.value.url && lineAccountKey(line) !== lineAccountKey(bookingLine.value.url) ? bookingLine.value : null
+})
+
 // 校名、地址、參觀專線清空後官網的五校卡和預約頁會出現空白；存草稿照常
 // 可以，發布由後端擋（publish_blocker）。這裡先在欄位下方講。
 function blankError(value: string | null | undefined): string {
@@ -163,7 +183,7 @@ function blankError(value: string | null | undefined): string {
           <a v-if="mapPreviewUrl" :href="mapPreviewUrl" target="_blank" rel="noopener noreferrer">開啟看看 ↗</a>
         </span>
       </el-form-item>
-      <el-form-item label="參觀專線" required :error="blankError(editor.form.value.phone)">
+      <el-form-item label="參觀專線" required :error="blankError(editor.form.value.phone) || phoneError">
         <el-input v-model="editor.form.value.phone" inputmode="tel" placeholder="07-000-0000" />
         <span class="field-help">也會出現在頁首選單、頁尾、預約表單與家長修改頁。「各校預約方式」的洽詢電話原本是同一支時，發布後一起換。</span>
       </el-form-item>
@@ -231,6 +251,7 @@ function blankError(value: string | null | undefined): string {
       </el-form-item>
       <el-form-item label="LINE 官方帳號網址" :error="webUrlError(editor.form.value.line)">
         <el-input v-model="editor.form.value.line" inputmode="url" placeholder="https://lin.ee/…" />
+        <span v-if="lineMismatch" class="field-help line-mismatch" role="status">和「各校預約方式」存的 LINE（{{ lineMismatch.url }}）不同，{{ lineMismatch.inUse ? '官網現在會同時出現兩個 LINE' : '改成用 LINE 預約時會同時出現兩個' }}。請先確認哪一個有人回覆，再把兩處改成同一個。</span>
       </el-form-item>
       <el-form-item label="Instagram 網址" :error="webUrlError(editor.form.value.instagram)">
         <el-input v-model="editor.form.value.instagram" inputmode="url" placeholder="https://www.instagram.com/…" />
@@ -253,6 +274,7 @@ function blankError(value: string | null | undefined): string {
 </template>
 
 <style scoped>
+.line-mismatch { color: var(--el-color-warning-dark-2); overflow-wrap: anywhere; }
 .social-lead,
 .voices-lead {
   margin: 0 0 12px;

@@ -189,22 +189,23 @@ function versionChange(change: ReleaseOut['changes'][number]): string {
 // 每一筆一定都已載入）：每項內容最新一次變動後的版本是現在官網上的，目標之後
 // 第一次變動前的版本就是目標當時的。之後才第一次上線的（前一版是空的）維持
 // 現狀，換過又換回同一版的也不會變，都不列。
-function restorePreview(target: ReleaseOut): string[] {
+function restorePreview(target: ReleaseOut): { label: string; kind: string }[] {
   const index = releases.value.findIndex((r) => r.id === target.id)
   if (index <= 0) return []
-  const items = new Map<string, { label: string; current: number; atTarget: number | null }>()
+  const items = new Map<string, { label: string; kind: string; current: number; atTarget: number | null }>()
   for (const later of releases.value.slice(0, index)) {
     for (const change of later.changes) {
       const seen = items.get(change.content_item_id)
       if (seen) seen.atTarget = change.previous_revision_version
       else items.set(change.content_item_id, {
         label: contentItemLabel(change.kind, change.campus_key),
+        kind: change.kind,
         current: change.revision_version,
         atTarget: change.previous_revision_version,
       })
     }
   }
-  return [...items.values()].filter((item) => item.atTarget !== null && item.atTarget !== item.current).map((item) => item.label)
+  return [...items.values()].filter((item) => item.atTarget !== null && item.atTarget !== item.current).map(({ label, kind }) => ({ label, kind }))
 }
 
 async function restoreRelease(release: ReleaseOut) {
@@ -213,9 +214,12 @@ async function restoreRelease(release: ReleaseOut) {
   const lines = [
     `會把官網每一項內容換回 ${formatDateTime(release.created_at)} 那次發布時的版本，存成一筆新的發布紀錄。`,
     preview.length
-      ? `預計換回 ${preview.length} 項：${preview.slice(0, 8).join('、')}${preview.length > 8 ? ' 等' : ''}。`
+      ? `預計換回 ${preview.length} 項：${preview.slice(0, 8).map((item) => item.label).join('、')}${preview.length > 8 ? ' 等' : ''}。`
       : '依目前的紀錄，官網內容和那次一樣，預計不會換掉任何內容。',
-    '那次之後才第一次上線的內容維持現狀；各頁的草稿、預約設定、場次與案件都不會變。',
+    '那次之後才第一次上線的內容維持現狀；各頁的草稿、預約方式、場次與案件都不會變。',
+    ...(preview.some((item) => item.kind === 'campus_profile')
+      ? ['五校介紹的參觀專線換回舊號碼時，「各校預約方式」原本同一支的洽詢電話會一起換回。']
+      : []),
     '實際換回哪些以還原後的訊息為準；原本的紀錄都會保留，之後可以再還原回來。',
   ]
   try {

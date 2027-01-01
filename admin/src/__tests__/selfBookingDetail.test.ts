@@ -10,10 +10,12 @@ import { useAuthStore } from '../stores/auth'
 import { api } from '../api/client'
 import type { UserOut } from '../api/types'
 import { testUser } from './fixtures'
+import { boxText } from './visitCaseKit'
 
 const wrappers: VueWrapper[] = []
 afterEach(() => { wrappers.forEach(wrapper => wrapper.unmount()); wrappers.length = 0; vi.restoreAllMocks() })
-const slot = { id: 'held-slot', slot_date: '2026-09-26', start_time: '10:00:00', end_time: '10:30:00' }
+// 還沒到的場次：已經開始的不會再寄取消信（2027-01-01）。
+const slot = { id: 'held-slot', slot_date: '2099-09-26', start_time: '10:00:00', end_time: '10:30:00' }
 // 預設是已確認的案件（官網送單與後台補登都是當場排進場次）。
 const details = (changes: Record<string, unknown> = {}) => ({ ...({ id: 'local-case', campus_key: 'yihua', status: 'confirmed', parent_name: '測試家長', phone: '0912345678', child_name: '測試孩子', child_birthdate: '2022-06-18', email: 'parent@example.org', referral_sources: ['facebook', 'friends_family'], age: null, preferred_time: null, questions: null, slot_id: slot.id, slot, created_at: '2026-09-22T00:00:00Z' }), display_status: 'upcoming', cancel_reason: null, access_link: { created_at: '2026-09-30T00:00:00Z', expires_at: '2026-10-20T00:00:00Z' }, ...changes })
 // bookingConfig：undefined＝沿用 data（舊行為）、null＝讀不到（模擬沒有權限）、物件＝該校預約設定。
@@ -43,7 +45,7 @@ describe('自選場次後的案件明細', () => {
     const prompt = vi.spyOn(ElMessageBox, 'prompt').mockRejectedValue('cancel')
     const wrapper = await mountDetail(details({ status: 'confirmed', display_status: 'upcoming', email: 'wang@example.com' }), testUser('super_admin'), { parent_email_enabled: true })
     await wrapper.findAll('button').find(b => b.text() === '取消預約')!.trigger('click')
-    expect(String(prompt.mock.calls[0]?.[0])).toContain('會寄信通知家長（w***@example.com）')
+    expect(boxText(prompt.mock.calls[0]?.[0])).toContain('會寄信通知家長（w***@example.com）')
   })
 
   it('家長連結區可以重寄確認信', async () => {
@@ -93,7 +95,7 @@ describe('審查修正：寄信說明與下一筆', () => {
     const prompt = vi.spyOn(ElMessageBox, 'prompt').mockRejectedValue('cancel')
     const wrapper = await mountDetail(data, testUser('super_admin'), config)
     await wrapper.findAll('button').find(b => b.text().includes('取消'))!.trigger('click')
-    return String(prompt.mock.calls[0]?.[0])
+    return boxText(prompt.mock.calls[0]?.[0])
   }
 
   it('沒設定寄信：說請電話通知，不說會寄信', async () => {

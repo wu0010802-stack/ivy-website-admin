@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, h, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { api, ApiError } from '../api/client'
 import { apiErrorMessage } from '../api/errors'
 import type { BookingConfigOut, BookingReadinessOut } from '../api/types'
+import { contactPhoneError } from '../utils/contactPhone'
+import { lineAccountKey, loadProfileLine } from '../composables/campusLine'
 import { BOOKING_MODE_LABELS, campusLabel, configChangeLines, parentDeadlineLabel } from '../api/labels'
+import { confirmOpening } from '../composables/openingChecks'
 import { asReadiness, impactLines, modeLabel, modeReasons, reasonAction, type ModeReason } from '../composables/bookingReadiness'
 import { useCampusScope } from '../composables/useCampusScope'
 import { useAuthStore } from '../stores/auth'
@@ -15,6 +18,7 @@ import CampusSelect from '../components/CampusSelect.vue'
 import { useUnsavedChanges } from '../composables/useUnsavedChanges'
 import { useRequestSequence } from '../composables/useRequestSequence'
 import CampusStatusCard from '../components/CampusStatusCard.vue'
+import HolidayImportDialog from '../components/sessions/HolidayImportDialog.vue'
 
 const { visibleCampusKeys, selected: selectedCampus } = useCampusScope()
 // 停用／重新啟用分校（後端 campuses.activate）：看權限，不看角色。
@@ -126,6 +130,26 @@ const selectedReasonRows = computed(() =>
     return { ...reason, action: action && 'to' in action && action.to === '/visit-calendar' ? { ...action, to: sessionsPath.value } : action }
   }),
 )
+
+// 五種方式共用同一個說明欄。自選場次切進或切出時，原本的說明是替原本的方式寫的（例如開放後還寫「線上預約即將開放」），
+// 沒改過就清掉；改回同一邊就放回來。後端也是同一條規則。
+const messageCleared = ref(false)
+const crossesSlots = (mode: Mode) => Boolean(config.value) && mode !== config.value!.mode && (mode === 'slots' || config.value!.mode === 'slots')
+const savedMessage = computed(() => config.value?.message?.trim() ?? '')
+watch(() => form.value.mode, (mode) => {
+  if (!config.value) return
+  if (crossesSlots(mode)) {
+    if (!savedMessage.value || form.value.message.trim() !== savedMessage.value) return
+    form.value.message = ''
+    messageCleared.value = true
+  } else if (messageCleared.value) {
+    if (!form.value.message.trim()) form.value.message = config.value.message ?? ''
+    messageCleared.value = false
+  }
+})
+// 存檔後家長就看不到的那一句；重打一模一樣的也一樣會拿掉。
+const droppedMessage = computed(() =>
+  crossesSlots(form.value.mode) && ['', savedMessage.value].includes(form.value.message.trim()) ? savedMessage.value : '')
 const modeChanged = computed(() => Boolean(config.value) && form.value.mode !== config.value!.mode)
 // 這一頁任何欄位存檔都會讓預約設定的版本加一（含只改家長異動期限），正在
 // 官網填表單的家長送出時會被請確認一次再送。只有收表單的方式才有人在填。
@@ -147,16 +171,43 @@ const lineUrlError = computed(() => linkFormatError(form.value.line_url, 'https:
 const externalUrlError = computed(() => linkFormatError(form.value.external_url, 'https://forms.gle/xxxx'))
 // 兩個連結都會一起送出，換了方式、欄位藏起來後格式不對一樣會被擋：兩格都檢查。
 // 藏起來的那一格在儲存鈕旁講清楚是哪一格、要怎麼改，不讓錯誤指向看不到的欄位。
-const linkInvalid = computed(() => Boolean(lineUrlError.value || externalUrlError.value))
+const phoneError = computed(() => contactPhoneError(form.value.phone, config.value?.phone))
+const linkInvalid = computed(() => Boolean(lineUrlError.value || externalUrlError.value || phoneError.value))
 const hiddenLinkError = computed(() => {
   const hidden = [
     form.value.mode !== 'line' && lineUrlError.value ? 'line' : '',
     form.value.mode !== 'external' && externalUrlError.value ? 'external' : '',
   ].filter(Boolean)
-  if (!hidden.length) return ''
   const names = hidden.map((mode) => `「${BOOKING_MODE_LABELS[mode]}」`).join('與')
-  return `先前在${names}填的連結要以 https:// 開頭，請切回該方式修正或清空後再儲存。`
+  return [
+    hidden.length ? `先前在${names}填的連結要以 https:// 開頭，請切回該方式修正或清空後再儲存。` : '',
+    form.value.mode !== 'phone' && phoneError.value ? `先前在「${BOOKING_MODE_LABELS.phone}」填的電話格式不對，請切回該方式修正或清空後再儲存。` : '',
+  ].join('')
 })
+
+// 同一校的 LINE 存在兩處（這裡與「五校介紹」），官網會各放一顆：不是同一個帳號時先提醒。讀不到就不提。
+const profileLine = ref('')
+const otherProfileLine = computed(() =>
+  form.value.line_url.trim() && profileLine.value && lineAccountKey(form.value.line_url) !== lineAccountKey(profileLine.value) ? profileLine.value : '')
+watch(selectedCampus, async (key) => {
+  profileLine.value = ''
+  const line = key ? await loadProfileLine(key) : ''
+  if (selectedCampus.value === key) profileLine.value = line
+}, { immediate: true })
+
+function applyConfig(saved: BookingConfigOut) {
+  config.value = saved
+  messageCleared.value = false
+  form.value = {
+    mode: saved.mode,
+    line_url: saved.line_url ?? '',
+    phone: saved.phone ?? '',
+    external_url: saved.external_url ?? '',
+    message: saved.message ?? '',
+    parent_change_deadline_hours: saved.parent_change_deadline_hours ?? 24,
+  }
+  snapshot.value = JSON.stringify(form.value)
+}
 
 async function load(campusKey: string) {
   const request = requests.begin()
@@ -173,17 +224,8 @@ async function load(campusKey: string) {
       fetchReadiness(campusKey),
     ])
     if (!requests.isCurrent(request)) return
-    config.value = result
     readiness.value = ready
-    form.value = {
-      mode: config.value.mode,
-      line_url: config.value.line_url ?? '',
-      phone: config.value.phone ?? '',
-      external_url: config.value.external_url ?? '',
-      message: config.value.message ?? '',
-      parent_change_deadline_hours: config.value.parent_change_deadline_hours ?? 24,
-    }
-    snapshot.value = JSON.stringify(form.value)
+    applyConfig(result)
   } catch {
     if (requests.isCurrent(request)) loadError.value = '無法讀取預約設定，請重新載入。'
   } finally {
@@ -203,31 +245,30 @@ watch(selectedCampus, (key) => load(key), { immediate: true })
 
 // 規格 L181：切換方式立即生效，先顯示受影響範圍再確認。數字在按下儲存時
 // 重讀，不用頁面載入時的舊值。
-async function confirmModeSwitch(campusKey: string): Promise<boolean> {
+const holidayOpen = ref(false)
+async function confirmModeSwitch(campusKey: string): Promise<'confirm' | 'cancel' | 'import'> {
   const fresh = await fetchReadiness(campusKey)
   if (fresh) readiness.value = fresh
   const saved = config.value!
   const to = form.value.mode
+  const dropped = droppedMessage.value
+  // 會拿掉的說明另外寫一句（整句列出），不和其他欄位擠在「一起修改」。
   const alsoChanged = configChangeLines(
-    { line_url: saved.line_url, phone: saved.phone, external_url: saved.external_url, message: saved.message },
-    { line_url: form.value.line_url || null, phone: form.value.phone || null, external_url: form.value.external_url || null, message: form.value.message || null },
+    { line_url: saved.line_url, phone: saved.phone, external_url: saved.external_url, message: dropped ? null : saved.message },
+    { line_url: form.value.line_url || null, phone: form.value.phone || null, external_url: form.value.external_url || null, message: dropped ? null : form.value.message || null },
   )
   const message = h('div', { class: 'publish-diff' }, [
     h('p', null, `${campusLabel(campusKey)}校官網的「預約參觀」會從「${modeLabel(saved.mode)}」改成「${modeLabel(to)}」，儲存後立即生效。`),
     h('ul', { class: 'switch-impact' }, impactLines(fresh?.impact, to, saved.mode).map((line, index) => h('li', { key: index }, line))),
+    dropped ? h('p', null, `官網目前的說明「${dropped}」會一併拿掉。`) : null,
     alsoChanged.length ? h('p', { class: 'hint' }, `一起修改：${alsoChanged.join('；')}`) : null,
   ])
-  try {
-    await ElMessageBox.confirm(message, '切換預約方式？', {
-      confirmButtonText: '切換預約方式',
-      cancelButtonText: '先不要',
-      type: 'warning',
-      customClass: 'publish-confirm',
-    })
-    return true
-  } catch {
-    return false
-  }
+  return confirmOpening(message, to === 'slots' ? fresh : null, '切換預約方式？', {
+    confirmButtonText: '切換預約方式',
+    cancelButtonText: '先不要',
+    type: 'warning',
+    customClass: 'publish-confirm',
+  })
 }
 
 async function save() {
@@ -235,21 +276,23 @@ async function save() {
   const campusKey = selectedCampus.value
   saving.value = true
   saveError.value = null
-  if (modeChanged.value && !(await confirmModeSwitch(campusKey))) {
+  const choice = modeChanged.value ? await confirmModeSwitch(campusKey) : 'confirm'
+  if (choice !== 'confirm') {
     saving.value = false
+    holidayOpen.value = choice === 'import'
     return
   }
   try {
-    config.value = await api.patch<BookingConfigOut>(`/admin/booking-config/${campusKey}`, {
-      expected_version: config.value.version,
+    const expectedVersion = config.value.version
+    applyConfig(await api.patch<BookingConfigOut>(`/admin/booking-config/${campusKey}`, {
+      expected_version: expectedVersion,
       mode: form.value.mode,
       line_url: form.value.line_url || null,
       phone: form.value.phone || null,
       external_url: form.value.external_url || null,
       message: form.value.message || null,
       parent_change_deadline_hours: form.value.parent_change_deadline_hours,
-    })
-    snapshot.value = JSON.stringify(form.value)
+    }))
     ElMessage.success(`已更新${campusLabel(campusKey)}校的預約方式，官網立即生效`)
     readiness.value = (await fetchReadiness(campusKey)) ?? readiness.value
   } catch (err) {
@@ -308,8 +351,9 @@ async function save() {
 
           <el-form-item v-if="form.mode === 'line'" label="LINE 官方帳號連結" required :error="lineUrlError">
             <el-input v-model="form.line_url" placeholder="https://lin.ee/…" inputmode="url" maxlength="500" autocomplete="off" />
+            <p v-if="otherProfileLine" class="hint line-mismatch" role="status">和「五校介紹」的 LINE（{{ otherProfileLine }}）不同，官網會同時出現兩個 LINE。請先確認哪一個有人回覆，再把兩處改成同一個。</p>
           </el-form-item>
-          <el-form-item v-if="form.mode === 'phone'" label="洽詢電話" required>
+          <el-form-item v-if="form.mode === 'phone'" label="洽詢電話" required :error="phoneError">
             <el-input v-model="form.phone" placeholder="07-000-0000" inputmode="tel" maxlength="32" autocomplete="off" />
             <p class="hint">和「五校介紹」的參觀專線是同一支時，之後在那邊改號碼並發布，這裡會跟著換；填的是另一支就不會動，要在這裡改。</p>
           </el-form-item>
@@ -326,10 +370,11 @@ async function save() {
               <el-input-number v-model="form.parent_change_deadline_hours" :min="1" :max="336" :step="1" step-strictly controls-position="right" aria-label="參觀前幾小時截止" class="deadline__input" />
               <span>小時截止</span>
             </div>
-            <p class="hint">參觀前幾小時內，家長不能再線上改場次、修改資料或取消；最晚到{{ parentDeadlineLabel(form.parent_change_deadline_hours || 24) }}，之後頁面會請家長直接聯絡園所。<template v-if="form.mode !== 'slots'">改成其他預約方式後，已排定場次的家長仍照這個期限。</template></p>
+            <p class="hint">參觀前幾小時內，家長不能再線上改場次、修改資料或取消；最晚到{{ parentDeadlineLabel(form.parent_change_deadline_hours || 24) }}，之後頁面會請家長直接聯絡園所。<template v-if="form.mode !== 'slots'">改成其他預約方式後，已排定場次的家長仍照這個期限修改資料或取消，改時間要請家長來電。</template></p>
           </el-form-item>
           <el-form-item :label="form.mode === 'paused' ? '暫停說明' : '顯示給家長的說明（選填）'" :required="form.mode === 'paused'">
             <el-input v-model="form.message" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" maxlength="500" show-word-limit :placeholder="form.mode === 'paused' ? '例如：暑假期間暫停參觀，9 月起恢復' : '顯示在預約鈕附近的一句提醒'" />
+            <p v-if="droppedMessage" class="hint" role="status">原本的說明「{{ droppedMessage }}」是給「{{ modeLabel(config.mode) }}」寫的，不會沿用{{ form.mode === 'paused' ? '，請重新填寫' : '' }}。</p>
           </el-form-item>
 
           <div class="form-actions" :class="{ 'is-dirty': isDirty }">
@@ -356,6 +401,8 @@ async function save() {
       </div>
     </div>
 
+    <HolidayImportDialog v-if="selectedCampus" v-model="holidayOpen" :campus-keys="visibleCampusKeys" :default-campus="selectedCampus" />
+
     <!-- 影響整校的動作放在日常設定之後、用分隔線隔開（第四輪：破壞性動作不與主要動作相鄰）。 -->
     <!-- 狀態還在讀時不先擺一個沒有內容的標題與分隔線。 -->
     <section v-if="canActivateCampus && selectedCampus && campusActive !== false" class="campus-zone" :class="{ 'is-loading': campusActive === undefined }" aria-labelledby="campus-zone-title">
@@ -367,6 +414,7 @@ async function save() {
 
 <style scoped>
 .booking-email-hint { margin: 0 0 16px; }
+.line-mismatch { margin: 4px 0 0; color: var(--el-color-warning-dark-2); overflow-wrap: anywhere; }
 .deadline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .deadline__input { width: 120px; }
 .modes {

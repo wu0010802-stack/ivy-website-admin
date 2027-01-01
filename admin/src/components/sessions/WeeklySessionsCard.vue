@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { notifyError, notifyWarning } from '../../composables/notify'
 import { api, ApiError } from '../../api/client'
 import { apiErrorMessage, isVersionConflict } from '../../api/errors'
 import { useRequestSequence } from '../../composables/useRequestSequence'
+import { asReadiness } from '../../composables/bookingReadiness'
+import { confirmOpening } from '../../composables/openingChecks'
 import { takeFocus } from '../../composables/takeFocus'
 import { ADVANCE_OPTIONS, LEAD_OPTIONS, advanceLabel, leadLabel, slotSyncLines, type SlotSyncResult } from '../../api/labels'
 import { useUnsavedChanges } from '../../composables/useUnsavedChanges'
@@ -16,8 +18,9 @@ interface Reason { code: string; message: string }
 
 const props = defineProps<{ campusKey: string; canManage: boolean; canConfigureBooking: boolean }>()
 // mode：官網目前是自選場次以外的預約方式（空字串＝自選場次、還沒設場次或讀不到），由月曆頁寫在最上面；
-// day-link：點了警示裡的日期，名單在卡片上面，請頁面把名單捲進畫面。
-const emit = defineEmits<{ saved: []; mode: [mode: string]; 'day-link': [] }>()
+// day-link：點了警示裡的日期，名單在卡片上面，請頁面把名單捲進畫面；
+// import-holidays：開放前的確認框按了「匯入國定假日」，由頁面打開匯入對話框。
+const emit = defineEmits<{ saved: []; mode: [mode: string]; 'day-link': []; 'import-holidays': [] }>()
 
 const MINUTE_OPTIONS = [30, 45, 60, 90, 120]
 const CAPACITY_OPTIONS = Array.from({ length: 10 }, (_, i) => i + 1)
@@ -114,14 +117,21 @@ function timeOptions(current: string) {
   return SESSION_STARTS.includes(current) ? SESSION_STARTS : [...SESSION_STARTS, current].sort()
 }
 
+// 開放前要先讀假日與通知對象：讀取與確認期間再按一次不會開出第二個確認框。
+let confirming = false
 async function save(options: { open?: boolean } = {}) {
-  if (!schedule.value || problems.value.length || saving.value) return
+  if (!schedule.value || problems.value.length || saving.value || confirming) return
   const open = (options.open ?? true) && opensBooking.value
   if (open) {
-    try {
-      const note = bookingConfig.value?.message?.trim()
-      await ElMessageBox.confirm(`家長從現在起可以在官網預約這些場次。${note ? `官網目前的說明「${note}」會一併拿掉；要另外寫說明，之後到「各校預約方式」填。` : ''}`, '儲存並開放線上預約？', { confirmButtonText: '儲存並開放', cancelButtonText: '先不要', type: 'info' })
-    } catch { return }
+    const campusKey = props.campusKey
+    confirming = true
+    const readiness = await api.get<unknown>(`/admin/booking-config/${campusKey}/readiness`).then(asReadiness, () => null)
+    confirming = false
+    if (props.campusKey !== campusKey || !editing.value) return
+    const note = bookingConfig.value?.message?.trim()
+    const choice = await confirmOpening(`家長從現在起可以在官網預約這些場次。${note ? `官網目前的說明「${note}」會一併拿掉；要另外寫說明，之後到「各校預約方式」填。` : ''}`, readiness, '儲存並開放線上預約？', { confirmButtonText: '儲存並開放', cancelButtonText: '先不要', type: 'info', customClass: 'publish-confirm' })
+    if (choice === 'import') emit('import-holidays')
+    if (choice !== 'confirm') return
   }
   saving.value = true
   let failed = false

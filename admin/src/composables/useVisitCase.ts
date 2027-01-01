@@ -17,6 +17,7 @@ import { useVisitStaff } from './useVisitStaff'
 import { useFamilyAdmissions } from './useFamilyAdmissions'
 import { arrivalFormLead } from './useArrivalAdmissionsForm'
 import { ARRIVAL_BOX, ARRIVAL_FINAL, NO_SHOW_BOX, NO_SHOW_FINAL, arrivalAdmissionsNote, earlyArrivalNote } from './visitAttendance'
+import { cancelMessage, type CancelAskedBy } from '../components/visit/cancelMessage'
 import { touchDevice } from './focusField'
 import { readVisitNoteDraft, writeVisitNoteDraft } from './visitNoteDraft'
 import { followUpDue as isFollowUpDue, followUpTracked as isFollowUpTracked, staffSlotsRange, taipeiDay } from '../utils/visitSchedule'
@@ -312,12 +313,17 @@ export function useVisitCase(id: Readonly<Ref<string>>, hooks: VisitCaseHooks = 
   // 取消與改期會寄信給家長（有 Email 時）；說明寫在確認框裡，櫃台才知道不必再打電話。
   // 寄信是否啟用要看該校的預約設定；讀不到（沒有權限）時不保證，提醒自行確認。
   const emailEnabled = ref<boolean | null>(null)
+  // 家長能不能用連結自己改場次：只有自選場次的校區可以。讀不到是 null。
+  const parentCanReschedule = ref<boolean | null>(null)
   watch(() => detail.value?.campus_key, async (campus) => {
     emailEnabled.value = null
+    parentCanReschedule.value = null
     if (!campus) return
     try {
-      const config = await api.get<{ parent_email_enabled?: boolean }>(`/admin/booking-config/${campus}`)
-      if (detail.value?.campus_key === campus && typeof config?.parent_email_enabled === 'boolean') emailEnabled.value = config.parent_email_enabled
+      const config = await api.get<{ parent_email_enabled?: boolean; mode?: string }>(`/admin/booking-config/${campus}`)
+      if (detail.value?.campus_key !== campus) return
+      if (typeof config?.mode === 'string') parentCanReschedule.value = config.mode === 'slots'
+      if (typeof config?.parent_email_enabled === 'boolean') emailEnabled.value = config.parent_email_enabled
     } catch {
       emailEnabled.value = null
     }
@@ -352,10 +358,14 @@ export function useVisitCase(id: Readonly<Ref<string>>, hooks: VisitCaseHooks = 
     const { gen, current } = target
     // 參觀時間已過：家長沒來要按「沒來」（標記未到場），取消會被算成園方取消、名額也會釋出。
     const noShowNote = attendanceDue.value ? '家長沒來請改用上方的「沒來」。' : ''
+    // 場次開始後才補按的取消不會寄信（後端 workflow_service.cancel）。
+    const mailNote = attendanceDue.value ? '參觀時間已過，不會寄信給家長。' : parentMailNote.value
+    const asked = ref<CancelAskedBy | null>(null)
+    const askedMissing = ref(false)
     let reason: string | null = null
     try {
       const result = await ElMessageBox.prompt(
-        `${noShowNote}原場次的名額會釋出。案件會結案。${parentMailNote.value}家長之後想再約，可以在這一頁用「重新預約（另建新案）」接續，不必請家長重新送出。`,
+        () => cancelMessage(`${noShowNote}原場次的名額會釋出。案件會結案。${mailNote}家長之後想再約，可以在這一頁用「重新預約（另建新案）」接續，不必請家長重新送出。`, asked, askedMissing),
         '取消這筆預約？',
         {
           confirmButtonText: '取消預約',
@@ -366,6 +376,11 @@ export function useVisitCase(id: Readonly<Ref<string>>, hooks: VisitCaseHooks = 
           // 有輸入欄的確認框，自動聚焦是放進輸入欄，不是紅鈕；邊講電話就能直接打原因。
           inputType: 'textarea',
           autofocus: !touchDevice(),
+          customClass: 'publish-confirm',
+          beforeClose: (action, _box, done) => {
+            askedMissing.value = action === 'confirm' && !asked.value
+            if (!askedMissing.value) done()
+          },
           inputPlaceholder: '取消原因（選填，會記在案件歷程）',
           inputValidator: (value: string) => !value || value.length <= 500 || '原因最多 500 字',
           type: 'warning',
@@ -379,7 +394,7 @@ export function useVisitCase(id: Readonly<Ref<string>>, hooks: VisitCaseHooks = 
     if (switchedAway(gen)) return
     pendingAction.value = 'cancel'
     try {
-      await api.post(`/admin/visit-requests/${current.id}/cancel`, { reason })
+      await api.post(`/admin/visit-requests/${current.id}/cancel`, { reason, requested_by_parent: asked.value === 'parent' })
       ElMessage.success('已取消')
       openRequests.refresh(true)
       await load({ quiet: true })
@@ -713,7 +728,7 @@ export function useVisitCase(id: Readonly<Ref<string>>, hooks: VisitCaseHooks = 
 
   return reactive({
     detail, notes, availableSlots, slotsState, loading, error, notFound, newNote, followUpAt, rescheduleSlotId, rescheduleReason, manualRescheduleOpen, rescheduleAsked,
-    pendingAction, busy, bookingDataOpen, rebookOpen, detailsOpen, arrivalOpen, arrivalLead, emailEnabled, clockNow,
+    pendingAction, busy, bookingDataOpen, rebookOpen, detailsOpen, arrivalOpen, arrivalLead, emailEnabled, parentCanReschedule, clockNow,
     canHandle, canManage, canEditDetails, staff, family,
     canReadAdmissions: family.canRead, canCreateAdmissions: family.canWrite, admissionsVisit: family.visit,
     admissionsAvailable: family.available, creatingAdmissions: family.creating, lookupFailed: family.lookupFailed,

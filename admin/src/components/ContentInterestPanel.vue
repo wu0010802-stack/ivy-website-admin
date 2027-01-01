@@ -558,7 +558,9 @@ function exportCampusPrefs() {
                   </table>
                 </div>
                 <AnalyticsExplainer summary="怎麼幫貼文加活動代碼">
-                  <p>貼官網連結時，在網址最後加上 <code>?utm_source=facebook&amp;utm_campaign=open-day-1122</code>：<code>utm_source</code> 寫平台（facebook、line、instagram），<code>utm_campaign</code> 自己取，每則貼文或廣告用不同的代碼。</p>
+                  <p>貼官網連結時，在網址最後加上代碼：<code>utm_source</code> 寫平台（facebook、line、instagram），<code>utm_campaign</code> 自己取，每則貼文或廣告用不同的代碼。</p>
+                  <p>一般貼文：<code>?utm_source=facebook&amp;utm_campaign=open-day-1122</code></p>
+                  <p>付費廣告：<code>?utm_source=facebook&amp;utm_medium=paid&amp;utm_campaign=open-day-1122</code>。少了 <code>utm_medium=paid</code> 會算成一般貼文，「廣告成效」看不到。</p>
                   <p>代碼只能用英文小寫、數字、連字號與底線，最長 32 個字；中文會被略過。最多列 30 組。</p>
                 </AnalyticsExplainer>
               </div>

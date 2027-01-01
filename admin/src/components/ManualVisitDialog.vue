@@ -13,6 +13,7 @@ import { questionLabel } from '../utils/metaLeads'
 import { staffSlotsRange, taipeiDay } from '../utils/visitSchedule'
 import CampusSelect from './CampusSelect.vue'
 import DateInput from './DateInput.vue'
+import NoSlotHelp from './visit/NoSlotHelp.vue'
 import SlotSelect from './visit/SlotSelect.vue'
 import { focusField } from '../composables/focusField'
 import { usePhoneBookings } from '../composables/usePhoneBookings'
@@ -390,7 +391,7 @@ async function submit() {
         <span v-else-if="slotsError" class="field-help">
           讀不到這個校區的場次。<el-button link type="primary" @click="loadSlots">重新讀取</el-button>
         </span>
-        <span v-else-if="!slotsLoading && openSlots.length === 0" class="field-help">開放預約的期間內沒有可以排入的場次，請先到「參觀場次」開放場次。</span>
+        <NoSlotHelp v-else-if="!slotsLoading && openSlots.length === 0" />
         <span v-else-if="chosenSlot" class="field-help">已選：{{ slotOptionLabel(chosenSlot) }}{{ campusNote }}。送出後案件直接成為「預約正常」。</span>
         <span v-else class="field-help">送出後案件直接成為「預約正常」。</span>
       </el-form-item>

@@ -1,7 +1,7 @@
 // 案件明細與列表（2026-10-06 方向 B／C）新測試共用：案件假資料、用真的路由掛 view。
 // 檔名不是 *.test.ts，vitest 不會把它當測試跑。
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { defineComponent } from 'vue'
+import { defineComponent, type VNode } from 'vue'
 import { createPinia } from 'pinia'
 import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router'
 import ElementPlus from 'element-plus'
@@ -30,6 +30,14 @@ export function visitCase(extra: Record<string, unknown> = {}) {
 export function caseRoutes(data: { id?: unknown } & Record<string, unknown>, notes: unknown[] = []) {
   const id = String(data.id ?? VISIT_ID)
   return { [`/admin/visit-requests/${id}`]: data, [`/admin/visit-requests/${id}/contact-notes`]: notes }
+}
+
+/** 取消預約的確認框多了一組選項，內容是畫出來的（2027-01-01）：測試讀實際顯示的文字。 */
+export function boxText(message: unknown): string {
+  const holder = mount(defineComponent({ render: () => (typeof message === 'function' ? message() : message) as VNode }), { global: { plugins: [ElementPlus] } })
+  const text = holder.text()
+  holder.unmount()
+  return text
 }
 
 /** 用真的路由（/visit-requests、/visit-requests/:id）掛 RouterView；route.params.id、onBeforeRouteLeave 都正常。 */

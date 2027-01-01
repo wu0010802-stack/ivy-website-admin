@@ -107,6 +107,7 @@ test.describe('自選場次（義華）', () => {
     await preview.getByRole('link', { name: '打開完整案件頁 →' }).click()
     await expect(page.getByRole('heading', { level: 2, name: /後台對照家長/ })).toBeVisible()
     await page.getByRole('button', { name: '取消預約' }).click()
+    await page.getByRole('dialog').getByText('園方取消', { exact: true }).click()
     await page.getByRole('dialog').getByRole('button', { name: '取消預約' }).click()
     await expect(page.getByText('已取消', { exact: true }).first()).toBeVisible()
     expect((await findVisit(api, '後台對照家長')).status).toBe('cancelled')
