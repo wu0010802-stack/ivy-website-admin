@@ -65,7 +65,7 @@ Node 用 `.nvmrc` 的版本（22.x），系統預設版本可能不同；後端�
 | 契約 | `npm run contract:generate`、`npm run contract:check` |
 | 端到端 | 先 `npm run e2e:build`，再 `npm run test:e2e`（公開站四視口）、`npm run test:e2e:stack`（全站）；環境頁另有 `npm run test:e2e:environment` |
 | 部署腳本測試 | `python3 -m unittest discover -s deploy/tests` |
-| SEO 檢查（唯讀） | `node scripts/check-public-seo.mjs https://www.ivykidschool.com`（最新消息關閉時會停在 `/news: canonical`，屬預期，但後面的項目就沒驗到） |
+| SEO 檢查（唯讀） | `node scripts/check-public-seo.mjs https://www.ivykidschool.com`（會跟著後台的分頁開關決定要驗哪些頁） |
 | 版面位移 | `E2E_BASE_URL=<網址> node scripts/check-layout-stability.mjs` |
 
 - **測試庫**：每個 session 自己 `createdb` 一個名稱含 `test` 的庫，先 `alembic upgrade head`（需 `WEBSITE_ENVIRONMENT=test` 與 DATABASE_URL／SESSION_SECRET）；共用會互相清表。端到端測試每次都會刪掉重建自己的庫。
