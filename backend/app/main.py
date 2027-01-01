@@ -7,7 +7,7 @@ import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request, status
+from fastapi import Depends, FastAPI, Request, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
@@ -24,6 +24,7 @@ from app.auth.password_reset_routes import router as password_reset_router
 from app.common.body_limit import BodySizeLimitMiddleware
 from app.common.client_info import ClientInfoMiddleware
 from app.common.host_cookies import HostPrefixCookieMiddleware
+from app.common.json_guard import reject_unusable_json
 from app.common.request_id import REQUEST_ID_HEADER, RequestIdMiddleware, request_id_of
 from app.common.ratelimit import RateLimiter
 from app.auth.google import configure_google_oauth, router as google_auth_router
@@ -267,6 +268,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         docs_url="/docs" if docs else None,
         redoc_url="/redoc" if docs else None,
         openapi_url="/openapi.json" if docs else None,
+        dependencies=[Depends(reject_unusable_json)],
     )
     app.state.maintenance = None
     app.state.media_jobs = None

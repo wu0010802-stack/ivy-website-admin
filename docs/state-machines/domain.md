@@ -55,7 +55,7 @@ stateDiagram-v2
 |---|---|---|---|---|
 | （建立） | `confirmed` | `backend/app/booking/service.py` 的 `submit_visit_request` | 官網送單；同一個交易排進場次，名額不足整筆不成立 | 發家長管理連結、通知園方、有留 Email 才寄確認信 |
 | （建立） | `confirmed` | `backend/app/booking/service.py` 的 `create_manual_visit_request` | 後台補登（電話、LINE、親自到園） | — |
-| `confirmed` | `cancelled` | `backend/app/booking/workflow_service.py` 的 `cancel` | 已取消再取消是冪等的（直接回傳、不寫歷程）；未到場、已到場不能取消 | 寫 cancelled_at、cancel_reason；撤銷家長連結；通知園方；有場次才寄取消信；名額釋出 |
+| `confirmed` | `cancelled` | `backend/app/booking/workflow_service.py` 的 `cancel` | 已取消再取消是冪等的（直接回傳、不寫歷程）；未到場、已到場不能取消 | 寫 cancelled_at、cancel_reason；撤銷家長連結；通知園方；場次還沒開始才寄取消信；名額釋出 |
 | `confirmed` | `no_show` | `backend/app/booking/workflow_service.py` 的 `mark_no_show` | 場次開始後才能標；家長事先說不來走取消 | 撤銷家長連結；名額仍占用 |
 | `confirmed` | `completed` | `backend/app/booking/workflow_service.py` 的 `mark_completed` | 場次開始後才能標；提早到（early）不等場次開始 | 撤銷家長連結；排廣告到場回傳；招生入學開啟時同一個交易建招生訪視；提早到且場次在之後的日子會清掉 slot_id 釋出名額 |
 

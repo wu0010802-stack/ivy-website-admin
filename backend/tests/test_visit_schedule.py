@@ -183,7 +183,7 @@ async def test_exception_closes_existing_slots_without_cancelling(app, admin_cli
     removed = await admin_client.delete(f"{API}/admin/visit-schedule/yihua/exceptions/{body['id']}")
     assert removed.status_code == 200, removed.text
     # 三場都是休假日關的，取消休假就全部重開；場次本來就在，不必補。
-    assert removed.json() == {"reopened_slots": 3, "created_slots": 0}
+    assert removed.json() == {"reopened_slots": 3, "created_slots": 0, "notified_visits": []}
     assert (await admin_client.get(f"{API}/admin/visit-schedule/yihua")).json()["exceptions"] == []
 
 
@@ -245,7 +245,7 @@ async def test_removing_holiday_reopens_only_slots_it_closed(app, admin_client, 
 
     removed = await admin_client.delete(f"{API}/admin/visit-schedule/yihua/exceptions/{exc.json()['id']}")
     assert removed.status_code == 200, removed.text
-    assert removed.json() == {"reopened_slots": 2, "created_slots": 0}
+    assert removed.json() == {"reopened_slots": 2, "created_slots": 0, "notified_visits": []}
     after = {s["start_time"]: (s["closed"], s["closed_source"]) for s in await _slots_on(admin_client, wed)}
     assert after == {"09:00:00": (True, "manual"), "09:30:00": (False, None), "10:00:00": (False, None)}
 
@@ -334,7 +334,7 @@ async def test_removing_holiday_fills_slots_skipped_while_it_existed(app, admin_
     assert await _slots_on(admin_client, holiday) == []
 
     removed = await admin_client.delete(f"{API}/admin/visit-schedule/yihua/exceptions/{exc.json()['id']}")
-    assert removed.json() == {"reopened_slots": 0, "created_slots": 3}
+    assert removed.json() == {"reopened_slots": 0, "created_slots": 3, "notified_visits": []}
     assert [s["start_time"] for s in await _slots_on(admin_client, holiday)] == ["09:00:00", "09:30:00", "10:00:00"]
 
 
@@ -680,7 +680,7 @@ async def test_restoring_rules_keeps_holiday_slots_closed(admin_client, public_c
 
     # 取消休假：09:30 照常重開，並補上其餘兩場。
     removed = await admin_client.delete(f"{API}/admin/visit-schedule/yihua/exceptions/{exc_id}")
-    assert removed.json() == {"reopened_slots": 1, "created_slots": 2}
+    assert removed.json() == {"reopened_slots": 1, "created_slots": 2, "notified_visits": []}
     reopened = await _slots_on(admin_client, wed)
     assert _times(reopened) == [("09:00", "09:30"), ("09:30", "10:00"), ("10:00", "10:30")]
     assert not any(s["closed"] for s in reopened)

@@ -9,7 +9,7 @@
 一般週末沒有備註，不列。補行上班（週六上班）不加開參觀場次。
 
 套用時每一校走既有的 schedule_service.add_exception（鎖設定列、關閉當天已產生的場次），
-已經是休假日的不動；週末的假日只有那校每週規則有那一天才建。正式站曾經連不到高雄市
+已經是休假日的不動；不論平日週末、有沒有場次都建，之後才加週末場次也不會開在節日。正式站曾經連不到高雄市
 開放資料平台，所以下載失敗時畫面改用上傳同一份 CSV。"""
 from __future__ import annotations
 
@@ -19,14 +19,14 @@ import json
 import re
 import uuid
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 
 import httpx
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.booking import schedule_service, slot_service
-from app.booking.models import VisitRequest, VisitSlot
+from app.booking.models import VisitException, VisitRequest, VisitSlot
 from app.booking.service import get_or_create_config
 
 DATASET_URL = "https://data.gov.tw/api/v2/rest/dataset/14718"
@@ -228,7 +228,6 @@ class CampusApplyResult:
     campus_key: str
     created: int = 0
     skipped_existing: int = 0
-    skipped_weekend: int = 0
     affected_requests: int = 0
     affected_dates: list[date] = field(default_factory=list)
 
@@ -262,7 +261,6 @@ async def apply_holidays(
     if not dry_run:
         # 先鎖設定列再讀既有休假：同時有人在月曆上設休假時，不會把對方剛寫的原因蓋掉。
         await get_or_create_config(db, campus_key, for_update=True)
-    rule_weekdays = {rule.weekday for rule in await schedule_service.list_rules(db, campus_key)}
     existing = {
         e.exception_date
         for e in await schedule_service.list_exceptions(db, campus_key, since=min(h.day for h in holidays))
@@ -270,9 +268,6 @@ async def apply_holidays(
     for holiday in holidays:
         if holiday.day in existing:
             out.skipped_existing += 1
-            continue
-        if holiday.day.weekday() >= 5 and holiday.day.weekday() not in rule_weekdays:
-            out.skipped_weekend += 1
             continue
         if dry_run:
             affected = await _confirmed_on(db, campus_key, holiday.day)
@@ -287,3 +282,40 @@ async def apply_holidays(
             out.affected_dates.append(holiday.day)
     return out
 
+
+
+async def check_open_period(db: AsyncSession, campus_key: str, *, today: date, max_advance_days: int) -> dict:
+    """開放期間內的國定假日，這校設成休假了沒（開放線上預約前給園方看）。
+
+    辦公日曆沒有另外存檔，也不在這裡連外下載：靠匯入時寫的原因結尾（REASON_SUFFIX）認出國定假日。
+    別校匯入過、這校那天沒有休假的列進 unset；這校整年都沒有匯入紀錄的年度列進 years_not_imported。"""
+    end = today + timedelta(days=max_advance_days)
+    rows = (
+        await db.execute(
+            select(VisitException.campus_key, VisitException.exception_date, VisitException.reason)
+            .where(
+                VisitException.exception_date >= date(today.year, 1, 1),
+                VisitException.exception_date <= date(end.year, 12, 31),
+            )
+            .order_by(VisitException.campus_key, VisitException.exception_date)
+        )
+    ).all()
+    own_days: set[date] = set()
+    own_years: set[int] = set()
+    known: dict[date, str] = {}
+    for key, day, reason in rows:
+        imported = (reason or "").endswith(REASON_SUFFIX)
+        if key == campus_key:
+            own_days.add(day)
+            if imported:
+                own_years.add(day.year)
+        elif imported and today <= day <= end:
+            known.setdefault(day, reason.removesuffix(REASON_SUFFIX))
+    # 12/25 是一年最後一個國定假日，過了之後今年就沒有要匯入的（元旦的補假算在隔年的提醒裡）。
+    first_year = today.year + 1 if today > date(today.year, 12, 25) else today.year
+    return {
+        "date_from": today,
+        "date_to": end,
+        "unset": [{"date": day, "name": name} for day, name in sorted(known.items()) if day not in own_days],
+        "years_not_imported": [year for year in range(first_year, end.year + 1) if year not in own_years],
+    }

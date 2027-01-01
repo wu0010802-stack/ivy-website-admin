@@ -32,7 +32,7 @@ const summary = (): EngagementSummary => ({
     { key: 'class_young', visits: 4 }, { key: 'class_toddler', visits: 12 }, { key: 'class_small', visits: 20 },
     { key: 'class_middle', visits: 3 }, { key: 'class_big', visits: 1 }, { key: 'class_school', visits: 0 },
   ],
-  campaigns: [{ campaign: 'open-day-1122', source: 'facebook', sessions: 25, booked_sessions: 5, booked_rate: 0.2 }],
+  campaigns: [{ campaign: 'open-day-1122', source: 'facebook', sessions: 25, booked_sessions: 5, booked_rate: 0.2, phone_sessions: 6, line_sessions: 2 }],
   booking_form: {
     sessions: 40, no_slots_sessions: 6, invalid_sessions: 3,
     steps: [
@@ -92,8 +92,8 @@ const summary = (): EngagementSummary => ({
     { id: 'gone', title: null, visits: 3, previous_visits: 3, median_active_ms: 5_000, read_rate: 0 },
   ],
   sources: [
-    { source: 'facebook', sessions: 40, booked_sessions: 5, booked_rate: 0.125 },
-    { source: 'line', sessions: 6, booked_sessions: 1, booked_rate: 0.1667 },
+    { source: 'facebook', sessions: 40, booked_sessions: 5, booked_rate: 0.125, phone_sessions: 7, line_sessions: 3 },
+    { source: 'line', sessions: 6, booked_sessions: 1, booked_rate: 0.1667, phone_sessions: 0, line_sessions: 0 },
   ],
   conversion: [
     { kind: 'page', page: 'home', key: null, sessions: 90, booked_sessions: 6, booked_rate: 0.0667 },
@@ -660,13 +660,15 @@ describe('內容興趣面板', () => {
     expect(campaigns).toContain('open-day-1122')
     expect(campaigns).toContain('Facebook')
     expect(campaigns).toContain('20%')
+    // 只能用電話或 LINE 聯絡的學校，也看得出是哪一則廣告帶來的。
+    expect(wrapper.find('[data-test="interest-campaigns"] tbody tr').findAll('td').slice(-2).map((cell) => cell.text())).toEqual(['6', '2'])
   })
 
   // ---- 2026-11-20 可讀性 ----
   it('可讀性：次數與括號裡的比例分成兩格（次數對齊），文字內容不變', async () => {
     const { wrapper } = await mountPanel(summary(), 'journey')
     const cells = wrapper.findAll('[data-test="interest-sources"] tbody tr')[0]!.findAll('td')
-    expect(cells.map((cell) => cell.text())).toEqual(['40（40%）', '5（13%）'])
+    expect(cells.map((cell) => cell.text())).toEqual(['40（40%）', '5（13%）', '7', '3'])
     expect(cells[0]!.get('.count-note__count').text()).toBe('40')
     expect(cells[0]!.get('.count-note__note').text()).toBe('（40%）')
     // 可能寫「樣本太少」的欄位用寬一點的格子。
@@ -681,7 +683,7 @@ describe('內容興趣面板', () => {
   it('可讀性：來源名稱括號裡的補充拆成名稱下面的小字；匯出仍是完整名稱', async () => {
     const save = vi.spyOn(csvExport, 'saveAnalyticsCsv').mockImplementation(() => {})
     const data = summary()
-    data.sources = [{ source: 'direct', sessions: 60, booked_sessions: 3, booked_rate: 0.05 }, ...data.sources]
+    data.sources = [{ source: 'direct', sessions: 60, booked_sessions: 3, booked_rate: 0.05, phone_sessions: 0, line_sessions: 0 }, ...data.sources]
     data.browser!.sources = [{ source: 'direct', browsers: 30, booked_browsers: 2, booked_rate: 0.0667 }, ...data.browser!.sources]
     const { wrapper } = await mountPanel(data, 'journey')
     for (const name of ['interest-sources', 'interest-browser-sources']) {

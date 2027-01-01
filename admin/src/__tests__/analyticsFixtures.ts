@@ -19,7 +19,7 @@ export function engagementSummary(over: Partial<EngagementSummary> = {}): Engage
     previous: null,
     daily: DAILY,
     cohorts: [], stories: [], classes: [], hours: [], pages: [], sections: [], actions: [], news: [], conversion: [], campus_prefs: [],
-    campaigns: [{ campaign: 'open-day', source: 'facebook', sessions: 25, booked_sessions: 1, booked_rate: 0.04 }],
+    campaigns: [{ campaign: 'open-day', source: 'facebook', sessions: 25, booked_sessions: 1, booked_rate: 0.04, phone_sessions: 0, line_sessions: 0 }],
     booking_form: { sessions: 70, no_slots_sessions: 0, invalid_sessions: 0, steps: [] },
     journey: { sessions: 0, entries: [], exits: [], paths: [] },
     campus_destinations: {
@@ -37,9 +37,9 @@ export function engagementSummary(over: Partial<EngagementSummary> = {}): Engage
       { campus_key: 'renwu', tab_visits: 2, map_visits: 0, visit_sessions: 8, bookings: 0 },
     ],
     sources: [
-      { source: 'search', sessions: 60, booked_sessions: 3, booked_rate: 0.05 },
-      { source: 'direct', sessions: 100, booked_sessions: 4, booked_rate: 0.04 },
-      { source: 'facebook', sessions: 40, booked_sessions: 0, booked_rate: 0 },
+      { source: 'search', sessions: 60, booked_sessions: 3, booked_rate: 0.05, phone_sessions: 0, line_sessions: 0 },
+      { source: 'direct', sessions: 100, booked_sessions: 4, booked_rate: 0.04, phone_sessions: 0, line_sessions: 0 },
+      { source: 'facebook', sessions: 40, booked_sessions: 0, booked_rate: 0, phone_sessions: 0, line_sessions: 0 },
     ],
     ...over,
   }

@@ -36,6 +36,7 @@ from app.booking import (
 from app.booking.exceptions import slot_unavailable
 from app.booking.history import Actor
 from app.common import csv_export
+from app.common.dates import InputDate
 from app.common.timezones import OPERATING_TZ, local_day_bounds_utc, today_local
 from app.operations import audit_service
 from app.booking.models import (
@@ -118,8 +119,8 @@ class VisitRequestFilters:
         q: str | None = Query(default=None, max_length=100, description="家長或寶貝姓名、電話或 Email 片段"),
         follow_up_due: bool = Query(default=False, description="只列已到預定聯絡時間、尚未結案的案件"),
         source: str | None = Query(default=None, description="案件來源：web／phone／line／walk_in／external"),
-        created_from: date | None = Query(default=None, description="送出日期起（含），台灣日期"),
-        created_to: date | None = Query(default=None, description="送出日期迄（含），台灣日期"),
+        created_from: InputDate | None = Query(default=None, description="送出日期起（含），台灣日期"),
+        created_to: InputDate | None = Query(default=None, description="送出日期迄（含），台灣日期"),
         needs_attention: bool = Query(
             default=False,
             description="只列待人工處理：時段已關閉（含休假日）但家長仍要來，或分校已停用但尚未結案",
@@ -324,12 +325,16 @@ async def visit_request_view_counts(
     return VisitViewCountsOut(upcoming=upcoming, past_unmarked=unmarked)
 
 
+def _awaiting_attendance(r: VisitRequest) -> bool:
+    return r.status == VisitRequestStatus.CONFIRMED.value and r.slot is not None and slot_service.has_started(r.slot)
+
+
 def _export_row(r: VisitRequest, visited_on: date | None) -> list[str]:
     """visited_on 和列表同一個算法（_visited_on_column）：提早到場釋出了場次的案件沒有場次，
     只讀 r.slot 的話已到場的家庭就像沒有參觀日期（2026-11-12 QA M8）。開始與結束時間沒有場次仍留空。"""
     return [
         csv_export.safe_cell(export_labels.campus_label(r.campus_key)),
-        csv_export.safe_cell(export_labels.status_label(r.status)),
+        csv_export.safe_cell(export_labels.visit_status_label(r.status, unmarked=_awaiting_attendance(r))),
         csv_export.safe_cell(export_labels.source_label(r.source)),
         csv_export.safe_cell(r.parent_name),
         csv_export.safe_cell(export_labels.format_phone(r.phone)),
@@ -793,12 +798,18 @@ async def cancel_visit_request(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ) -> VisitRequestDetailOut:
-    """本文可省略；有填原因就記在案件歷程。"""
+    """本文可省略；有填原因就記在案件歷程。requested_by_parent＝家長要求取消，由同仁代按。"""
     visit_request = await _lock_for_transition(db, current_user, visit_request_id)
     before_status = visit_request.status
     reason = payload.reason if payload else None
     try:
-        await workflow_service.cancel(db, visit_request, actor=Actor.staff(current_user.id), reason=reason)
+        await workflow_service.cancel(
+            db,
+            visit_request,
+            actor=Actor.staff(current_user.id),
+            reason=reason,
+            requested_by_parent=payload is not None and payload.requested_by_parent,
+        )
     except workflow_service.InvalidTransition as exc:
         await db.rollback()
         raise HTTPException(

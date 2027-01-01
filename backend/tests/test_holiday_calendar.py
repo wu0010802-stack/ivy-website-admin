@@ -316,7 +316,8 @@ async def test_apply_creates_holidays_and_keeps_existing_ones(admin_client, db_s
 
 
 @pytest.mark.asyncio
-async def test_weekend_holidays_only_for_campuses_open_that_weekday(admin_client, db_session):
+async def test_weekend_holidays_apply_to_every_campus(admin_client, db_session):
+    """2026-12-31 起週末節日不看有沒有場次都建：只建有週末場次的學校時，之後才加週末場次會開在節日。"""
     # add_weekly_rule 給義華一條星期六的固定場次；明華沒有週末場次。
     await add_weekly_rule(admin_client, "yihua")
     saturday = today_local() + timedelta(days=14)
@@ -331,13 +332,18 @@ async def test_weekend_holidays_only_for_campuses_open_that_weekday(admin_client
     assert response.status_code == 200, response.text
     by_campus = {c["campus_key"]: c for c in response.json()["campuses"]}
     assert by_campus["yihua"]["created"] == 1
-    assert by_campus["minghua"]["skipped_weekend"] == 1
+    assert by_campus["minghua"]["created"] == 1
+    assert by_campus["minghua"]["skipped_weekend"] == 0
     db_session.expire_all()
     assert saturday in await _exceptions(db_session, "yihua")
-    assert await _exceptions(db_session, "minghua") == {}
+    assert saturday in await _exceptions(db_session, "minghua")
     # 義華那天依規則產生的場次跟著關掉，來源記休假。
     slots = (await db_session.execute(select(VisitSlot).where(VisitSlot.campus_key == "yihua", VisitSlot.slot_date == saturday))).scalars().all()
     assert slots and all(s.closed and s.closed_source == "exception" for s in slots)
+    # 明華之後才加星期六場次：別的星期六有場次，節日那天沒有。
+    await add_weekly_rule(admin_client, "minghua")
+    days = set((await db_session.execute(select(VisitSlot.slot_date).where(VisitSlot.campus_key == "minghua", VisitSlot.closed.is_(False)))).scalars())
+    assert any(day.weekday() == 5 for day in days) and saturday not in days
 
 
 @pytest.mark.asyncio
