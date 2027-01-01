@@ -175,7 +175,11 @@ async def test_booking_remembers_the_visit_on_this_device(admin_client, public_c
     assert found.status_code == 200, found.text
     body = found.json()
     assert body["campus_key"] == "yihua" and body["slot_date"] == booked["slot_date"]
-    assert set(body) == {"campus_key", "campus_name", "slot_date", "start_time", "end_time"}
+    # 不回姓名、電話、Email：共用裝置的其他人也看得到這一列。
+    assert set(body) == {
+        "campus_key", "campus_name", "slot_date", "start_time", "end_time", "day_closed", "can_modify", "campus_phone",
+    }
+    assert body["day_closed"] is False and body["can_modify"] is True
     assert found.headers["cache-control"] == "private, no-store"
 
     opened = await public_client.post(f"{REMEMBERED}/open")

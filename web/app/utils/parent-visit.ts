@@ -39,3 +39,24 @@ export function parentVisitCampus(
     listed: Boolean(published) && !paused
   }
 }
+
+/**
+ * 這個分頁在管理頁沒收到結果的事，重新整理後還要記得；只記是哪一種，不存連結也不存預約內容。
+ * link：點開的修改連結還沒換到登入，不能直接顯示這台裝置上一筆的登入。
+ * cancel：取消送出了但沒收到回應，登入失效時很可能其實已經取消。
+ */
+export type ManageUnsettled = 'link' | 'cancel'
+const UNSETTLED_KEY = 'ivy-visit-manage-unsettled'
+
+export function manageUnsettled(): ManageUnsettled | null {
+  try {
+    const value = sessionStorage.getItem(UNSETTLED_KEY)
+    return value === 'link' || value === 'cancel' ? value : null
+  } catch { return null }
+}
+export function setManageUnsettled(value: ManageUnsettled | null) {
+  try {
+    if (value) sessionStorage.setItem(UNSETTLED_KEY, value)
+    else sessionStorage.removeItem(UNSETTLED_KEY)
+  } catch {}
+}

@@ -37,7 +37,7 @@ describe('parent visit management', () => {
     await state.initialize()
     expect(state.unavailable.value).toBe(true)
     expect(state.error.value).toBe('')
-    expect(state.notice.value).toContain('園所傳給你的')
+    expect(state.notice.value).toContain('園所傳給您的')
     expect(state.notice.value).not.toContain('失效')
   })
 
