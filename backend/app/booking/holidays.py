@@ -283,7 +283,6 @@ async def apply_holidays(
     return out
 
 
-
 async def check_open_period(db: AsyncSession, campus_key: str, *, today: date, max_advance_days: int) -> dict:
     """開放期間內的國定假日，這校設成休假了沒（開放線上預約前給園方看）。
 

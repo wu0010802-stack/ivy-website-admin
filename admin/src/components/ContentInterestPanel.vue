@@ -530,7 +530,7 @@ function exportCampusPrefs() {
                 </div>
                 <AnalyticsExplainer>
                   <p>只看這次造訪的第一頁是從哪裡點進來的，分成幾類，不保留來源網址。LINE、Facebook 的 App 常不帶來源，認不出來的會算在「直接進站」。</p>
-                  <p>「按電話」「按 LINE」是這次造訪按過任一校聯絡方式的次數，不算預約，也不代表真的打通或傳了訊息。</p>
+                  <p>「按電話」「按 LINE」是按過任一校電話或 LINE 的造訪次數，同一次造訪按幾下都算一次；不算預約，也不代表真的打通或傳了訊息。</p>
                   <p>貼連結時加上 <code>?utm_source=line</code>（或 facebook、instagram）可以分得更準；付費廣告加 <code>utm_medium=cpc</code>。</p>
                 </AnalyticsExplainer>
               </div>

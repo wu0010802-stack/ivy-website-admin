@@ -455,11 +455,12 @@ async def public_media_fingerprint(db: AsyncSession, media_ids: set[uuid.UUID] |
 
 
 def display_size(asset: MediaAsset) -> tuple[int | None, int | None]:
-    """素材實際顯示的寬高。2026-12-31 以前上傳的直拍影片，寬高存的是轉正前的；轉檔版一定是轉正後的，方向和它相反就對調。"""
+    """素材實際顯示的寬高。2026-12-31 以前上傳的直拍影片，寬高存的是轉正前的；
+    封面與轉檔版一定是轉正後的，方向和它相反就對調。封面也看：影片夠小、沿用原檔時沒有轉檔版。"""
     width, height = asset.width, asset.height
     if asset.kind == MediaKind.VIDEO and width and height:
         for variant in asset.variants:
-            if variant.kind in (VariantKind.VIDEO_DESKTOP, VariantKind.VIDEO_MOBILE) and variant.width and variant.height:
+            if variant.width and variant.height:
                 if (width - height) * (variant.width - variant.height) < 0:
                     return height, width
                 break

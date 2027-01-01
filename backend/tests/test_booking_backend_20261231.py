@@ -218,7 +218,7 @@ def test_contact_phone_is_normalized(raw, expected):
     assert normalize_contact_phone(expected) == expected
 
 
-@pytest.mark.parametrize("raw", ["請洽園所", "375-7081", "07-375", "07-375-7081 或 07-375-7082", "07-375-7081 轉", "轉 12", "1234567890"])
+@pytest.mark.parametrize("raw", ["請洽園所", "375-7081", "07-375", "07-375-7081 或 07-375-7082", "07-375-7081 轉", "轉 12", "1234567890", "+886-07-375-7081", "0\u0667-375-7081"])
 def test_contact_phone_rejects_undialable_values(raw):
     with pytest.raises(ValueError):
         normalize_contact_phone(raw)
@@ -231,6 +231,9 @@ async def test_booking_phone_is_checked_only_when_changed(admin_client, db_sessi
     bad = await _patch(admin_client, phone="請洽園所")
     assert bad.status_code == 422
     assert bad.json()["detail"][0]["loc"] == ["body", "phone"]
+    # 剛好填滿欄位長度的號碼，分機改寫後會超過：要回 422，不能到存檔才失敗。
+    long = await _patch(admin_client, phone="07 - 375 - 7081 . . . . . . #123")
+    assert long.status_code == 422, long.text
 
     # 檢查上線前就存著的號碼：讀得出來，也不擋同一頁的其他欄位。
     config = (await db_session.execute(select(BookingConfig).where(BookingConfig.campus_key == "yihua"))).scalar_one()
@@ -334,7 +337,9 @@ def test_existing_portrait_videos_use_the_transcoded_orientation():
 
     assert display_size(asset(MediaKind.VIDEO, 1280, 720, (VariantKind.VIDEO_MOBILE, 720, 1280))) == (720, 1280)
     assert display_size(asset(MediaKind.VIDEO, 1280, 720, (VariantKind.VIDEO_DESKTOP, 1280, 720))) == (1280, 720)
-    assert display_size(asset(MediaKind.VIDEO, 1280, 720, (VariantKind.POSTER, 270, 480))) == (1280, 720)
+    assert display_size(asset(MediaKind.VIDEO, 1280, 720, (VariantKind.POSTER, 270, 480))) == (720, 1280)
+    assert display_size(asset(MediaKind.VIDEO, 1280, 720, (VariantKind.POSTER, 480, 270))) == (1280, 720)
+    assert display_size(asset(MediaKind.VIDEO, 1280, 720)) == (1280, 720)
     assert display_size(asset(MediaKind.IMAGE, 1280, 720)) == (1280, 720)
 
 
