@@ -22,7 +22,7 @@
   - 進入 `/visit/manage`、`/admin` 時不送事件（SPA 換頁到那裡也一樣）。
 - CSP（`web/server/utils/security-headers.ts`、`script-csp.ts`）：只有在對應 ID 有設定時才加來源，未設定時 CSP 字串與現在完全相同。
   - GA：script-src `https://www.googletagmanager.com`；connect-src `https://*.google-analytics.com https://*.analytics.google.com https://*.google.com https://www.googletagmanager.com`；img-src `https://*.google-analytics.com https://www.googletagmanager.com`。（`https://*.google.com` 為 2026-11-19 補上：GA4 連結 Google Ads 後事件改送 `analytics.google.com`／`www.google.com`，原本全被擋。）
-  - Pixel：script-src `https://connect.facebook.net`；connect-src `https://www.facebook.com https://connect.facebook.net`；img-src `https://www.facebook.com`。
+  - Pixel：script-src 只放 `https://connect.facebook.net/en_US/fbevents.js` 與 `https://connect.facebook.net/signals/config/`（2027-01-01 起，不放行整個網域）；connect-src `https://www.facebook.com` 與同兩個路徑；img-src `https://www.facebook.com`。
   - 後台 CSP 不動。
 - 文件：`docs/website-admin/seo-performance.md:33` 的「未新增 Cookie／外部分析服務」改寫成現況；後台隱私權政策初稿 `admin/src/composables/privacyPolicyDraft.ts` 第 5 段（Cookie／分析）寫進 GA4、Meta Pixel 用途、DNT／GPC 不載、可用瀏覽器設定拒絕。
 - 測試：外掛的條件判斷與 page_location 清洗寫成可單測的純函式；CSP 在有／無 ID 兩種情況各一個測試。

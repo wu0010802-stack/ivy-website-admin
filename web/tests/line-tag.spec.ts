@@ -106,7 +106,7 @@ describe('CSP', () => {
   it('刻意不放行 LINE Yahoo 的 apm.yahoo.co.jp；四家都設：各家來源都在', () => {
     const p = parts(publicCsp([], ALL))
     for (const key of ['script-src', 'connect-src', 'img-src']) expect(p[key]!.join(' ')).not.toContain('yahoo')
-    expect(p['script-src']).toEqual(expect.arrayContaining(['https://www.googletagmanager.com', 'https://connect.facebook.net', 'https://bzrcdn.openai.com', 'https://d.line-scdn.net', 'https://tag.flvcdn.net']))
+    expect(p['script-src']).toEqual(expect.arrayContaining(['https://www.googletagmanager.com', 'https://connect.facebook.net/en_US/fbevents.js', 'https://connect.facebook.net/signals/config/', 'https://bzrcdn.openai.com', 'https://d.line-scdn.net', 'https://tag.flvcdn.net']))
     expect(p['img-src']).toEqual(expect.arrayContaining(['https://www.facebook.com', 'https://bzr.openai.com', 'https://tr.line.me']))
   })
 

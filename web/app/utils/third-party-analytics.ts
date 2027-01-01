@@ -1,4 +1,4 @@
-import { analyticsPageLocation, analyticsSuppressedPath, GA_SCRIPT_ORIGIN, lineTagSearch, LINE_TAG_SCRIPT_ORIGIN, META_PIXEL_SCRIPT_ORIGIN, OPENAI_PIXEL_CONFIG_PREFIX, OPENAI_PIXEL_SCRIPT_ORIGIN, type AnalyticsIds } from '#shared/third-party-analytics'
+import { analyticsPageLocation, analyticsSuppressedPath, GA_SCRIPT_ORIGIN, lineTagSearch, LINE_TAG_SCRIPT_ORIGIN, META_PIXEL_SCRIPT_SOURCES, OPENAI_PIXEL_CONFIG_PREFIX, OPENAI_PIXEL_SCRIPT_ORIGIN, type AnalyticsIds } from '#shared/third-party-analytics'
 import { isCampusKey, isCtaEntry } from './cta-analytics'
 
 // GA4 與 Meta Pixel 的瀏覽器端（2026-11-12，規格 docs/specs/2026-11-12-external-integrations-design.md 第 1 節）。
@@ -62,6 +62,7 @@ interface Fbq {
   loaded: boolean
   version: string
   disablePushState?: boolean
+  allowDuplicatePageViews?: boolean
 }
 interface Oaiq {
   (...args: unknown[]): void
@@ -108,6 +109,9 @@ function setupPixel(win: AnalyticsWindow, doc: Document, id: string): void {
     fbq.version = '2.0'
     // fbevents.js 預設在 pushState／popstate 時自己送 PageView；換頁由 pageView() 送，不關會重複計次。
     fbq.disablePushState = true
+    // fbevents.js 預設同一份文件只送第一個 PageView；站內換頁不重新載入，不開這個就只記到進站那一頁（2027-01-01）。
+    // 同一路徑 pageView() 本來就不重送，不會重複計次。
+    fbq.allowDuplicatePageViews = true
     win.fbq = fbq
     win._fbq = fbq
   }
@@ -325,7 +329,7 @@ export function createThirdPartyAnalytics(ids: AnalyticsIds, win: AnalyticsWindo
     if (ids.metaPixelId) {
       if (pixelPageViewPending) win.fbq?.('track', 'PageView')
       pixelPageViewPending = false
-      loadScript(doc, `${META_PIXEL_SCRIPT_ORIGIN}/en_US/fbevents.js`)
+      loadScript(doc, META_PIXEL_SCRIPT_SOURCES[0])
     }
     if (ids.openaiPixelId) loadScript(doc, `${OPENAI_PIXEL_SCRIPT_ORIGIN}/sdk/oaiq.min.js`)
     if (ids.lineTagId) {

@@ -118,7 +118,7 @@ describe('CSP', () => {
     expect(publicCsp([], NONE)).toBe(publicCsp())
     expect(publicCsp()).not.toContain('openai')
     const p = parts(publicCsp([], ALL))
-    expect(p['script-src']).toEqual(expect.arrayContaining(['https://www.googletagmanager.com', 'https://connect.facebook.net', 'https://bzrcdn.openai.com']))
+    expect(p['script-src']).toEqual(expect.arrayContaining(['https://www.googletagmanager.com', 'https://connect.facebook.net/en_US/fbevents.js', 'https://connect.facebook.net/signals/config/', 'https://bzrcdn.openai.com']))
     expect(p['connect-src']).toEqual(expect.arrayContaining(['https://www.facebook.com', 'https://bzr.openai.com']))
   })
 

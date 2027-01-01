@@ -78,6 +78,8 @@ describe('載入與第一頁', () => {
 
     // fbevents.js 不自己在 pushState 時送 PageView（換頁由程式送，否則重複計次）
     expect((win.fbq as { disablePushState?: boolean }).disablePushState).toBe(true)
+    // 站內換頁的 PageView 也要送出（SDK 預設同一份文件只送第一筆）
+    expect((win.fbq as { allowDuplicatePageViews?: boolean }).allowDuplicatePageViews).toBe(true)
   })
 
   it('dataLayer 放的是 arguments 物件，不是陣列（gtag.js 只認 arguments）', () => {

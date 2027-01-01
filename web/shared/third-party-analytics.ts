@@ -18,7 +18,12 @@ export interface AnalyticsIds {
 }
 
 export const GA_SCRIPT_ORIGIN = 'https://www.googletagmanager.com'
-export const META_PIXEL_SCRIPT_ORIGIN = 'https://connect.facebook.net'
+/**
+ * Meta Pixel 只放行這兩個路徑，不放行整個 connect.facebook.net（2027-01-01）：主程式與這顆像素的設定檔。
+ * 隱私權政策寫明不傳送家長的聯絡資料，其他自動比對用的端點一律由 CSP 擋下；
+ * 瀏覽（PageView）與預約成功（Lead）走 www.facebook.com，不受影響。
+ */
+export const META_PIXEL_SCRIPT_SOURCES = ['https://connect.facebook.net/en_US/fbevents.js', 'https://connect.facebook.net/signals/config/'] as const
 /** OpenAI 評估像素的 SDK 來源（oaiq.min.js）；事件送到 OPENAI_PIXEL_EVENT_ORIGIN。 */
 export const OPENAI_PIXEL_SCRIPT_ORIGIN = 'https://bzrcdn.openai.com'
 export const OPENAI_PIXEL_EVENT_ORIGIN = 'https://bzr.openai.com'
@@ -106,8 +111,8 @@ export function analyticsCspSources(ids: AnalyticsIds): AnalyticsCspSources {
     sources.img.push('https://*.google-analytics.com', GA_SCRIPT_ORIGIN)
   }
   if (ids.metaPixelId) {
-    sources.script.push(META_PIXEL_SCRIPT_ORIGIN)
-    sources.connect.push('https://www.facebook.com', META_PIXEL_SCRIPT_ORIGIN)
+    sources.script.push(...META_PIXEL_SCRIPT_SOURCES)
+    sources.connect.push('https://www.facebook.com', ...META_PIXEL_SCRIPT_SOURCES)
     sources.img.push('https://www.facebook.com')
   }
   if (ids.openaiPixelId) {

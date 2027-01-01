@@ -169,10 +169,16 @@ describe('CSP 來源（analyticsCspSources）', () => {
     })
   })
 
+  it('Meta：不放行整個 connect.facebook.net，只放主程式與設定檔', () => {
+    const { script, connect } = analyticsCspSources(PIXEL)
+    expect([...script, ...connect]).not.toContain('https://connect.facebook.net')
+    expect([...script, ...connect].filter(source => 'https://connect.facebook.net/signals/pdl/query/'.startsWith(source))).toEqual([])
+  })
+
   it('只有 Pixel：只加 Meta 的網域', () => {
     expect(analyticsCspSources(PIXEL)).toEqual({
-      script: ['https://connect.facebook.net'],
-      connect: ['https://www.facebook.com', 'https://connect.facebook.net'],
+      script: ['https://connect.facebook.net/en_US/fbevents.js', 'https://connect.facebook.net/signals/config/'],
+      connect: ['https://www.facebook.com', 'https://connect.facebook.net/en_US/fbevents.js', 'https://connect.facebook.net/signals/config/'],
       img: ['https://www.facebook.com']
     })
   })
@@ -210,8 +216,8 @@ describe('公開頁 CSP', () => {
   it('只有 Pixel：加 Meta 網域，沒有 Google', () => {
     const csp = publicCsp([], PIXEL)
     const p = parts(csp)
-    expect(p['script-src']).toEqual([...publicScriptSources().split(' '), 'https://connect.facebook.net'])
-    expect(p['connect-src']).toEqual(["'self'", 'https://challenges.cloudflare.com', 'https://www.facebook.com', 'https://connect.facebook.net'])
+    expect(p['script-src']).toEqual([...publicScriptSources().split(' '), 'https://connect.facebook.net/en_US/fbevents.js', 'https://connect.facebook.net/signals/config/'])
+    expect(p['connect-src']).toEqual(["'self'", 'https://challenges.cloudflare.com', 'https://www.facebook.com', 'https://connect.facebook.net/en_US/fbevents.js', 'https://connect.facebook.net/signals/config/'])
     expect(p['img-src']).toEqual(["'self'", 'data:', 'blob:', 'https://i.ytimg.com', 'https://www.facebook.com'])
     expect(csp).not.toMatch(/google|googletagmanager/)
   })
@@ -220,7 +226,7 @@ describe('公開頁 CSP', () => {
     const csp = publicCsp([scriptHashSource('window.__NUXT__={}')], BOTH)
     const p = parts(csp)
     expect(p['script-src']).toContain('https://www.googletagmanager.com')
-    expect(p['script-src']).toContain('https://connect.facebook.net')
+    expect(p['script-src']).toEqual(expect.arrayContaining(['https://connect.facebook.net/en_US/fbevents.js', 'https://connect.facebook.net/signals/config/']))
     expect(p['script-src']).toContain(scriptHashSource('window.__NUXT__={}'))
     expect(p['script-src']!.filter(source => source.includes('*'))).toEqual([])
     expect(csp).not.toContain('unsafe-inline')
