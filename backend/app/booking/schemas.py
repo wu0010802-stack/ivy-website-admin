@@ -787,6 +787,11 @@ class RememberedVisitOut(BaseModel):
     slot_date: date
     start_time: time
     end_time: time
+    # 那天園方休假或停課：提示列改請家長改時間或取消（同家長管理頁的 day_closed）。
+    day_closed: bool = False
+    # 還在線上修改期限內；過了期限提示列改成「查看預約」並附該校電話。
+    can_modify: bool = True
+    campus_phone: str | None = None
 
 
 class ParentVisitRequestOut(BaseModel):
