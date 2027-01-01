@@ -118,7 +118,7 @@ export function privacyPolicyDraft(): PrivacyPolicyPayload {
           '- 瀏覽器分頁暫存：開場動畫是否看過、首頁「孩子的一天」照片翻面動畫是否播過，以及第 4 段所說、用來統計同一次造訪的隨機代碼，關閉分頁後就會清除。',
           '',
           '為了了解網站的使用情形與廣告的成效，本網站使用三項第三方工具：',
-          '- Google Analytics 4（Google）：統計瀏覽的頁面、使用的裝置與瀏覽器、大致的地區，以及您是從哪裡來到本網站，也用來計算 Google 廣告的成效。Google 會在您的瀏覽器設定 cookie（名稱以 _ga 開頭，從 Google 廣告進站時另有 _gcl_ 開頭）。',
+          '- Google Analytics 4（Google）：統計瀏覽的頁面、使用的裝置與瀏覽器、大致的地區，以及您是從哪裡來到本網站，也用來計算 Google 廣告的成效。Google 會在您的瀏覽器設定 cookie（名稱以 _ga 開頭；計算 Google 廣告成效的以 _gcl_ 開頭）。',
           '- Meta 像素（Meta Platforms, Inc.，Facebook 與 Instagram 的經營者）：計算 Facebook、Instagram 廣告帶來多少人造訪與預約。Meta 會在您的瀏覽器設定 cookie（名稱為 _fbp；從 Facebook、Instagram 的連結進站時另有 _fbc，記錄點擊代碼）。',
           '- OpenAI 評估像素（OpenAI，ChatGPT 的經營者）：計算 ChatGPT 廣告帶來多少人預約。OpenAI 會在您的瀏覽器設定 cookie（名稱以 __o 開頭）。',
           '',

@@ -117,7 +117,9 @@ async function reloadLatest() {
 // 規格 L179：缺資料的方式在後台顯示不可啟用原因。每個選項下方列出，
 // 目前選的方式有原因時不能儲存。
 function reasonsFor(mode: Mode): ModeReason[] {
-  return modeReasons(mode, form.value, config.value?.mode ?? null, readiness.value)
+  // 不會沿用的說明當作沒填：改成暫停時重打同一句，後端一樣不收。
+  const fields = droppedMessage.value ? { ...form.value, message: '' } : form.value
+  return modeReasons(mode, fields, config.value?.mode ?? null, readiness.value)
 }
 function dataReasons(mode: Mode): ModeReason[] {
   return reasonsFor(mode).filter((reason) => reason.code !== 'FIELD')
