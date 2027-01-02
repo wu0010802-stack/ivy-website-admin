@@ -20,10 +20,11 @@ describe('預約表單接線', () => {
     expect(source).toContain('<div v-if="form.email"><dt>聯絡 Email</dt><dd>{{ form.email }}</dd></div>')
   })
 
+  // 2027-01-01：前端不知道先前那筆留了什麼 Email，改成條件句；兩種情況的實際文字見 visit-form-20270101.spec.ts。
   it('沒填 Email 的家長沒有確認信：重複送出的提示不能叫他去信裡找連結', () => {
-    expect(source).not.toContain("(bookingConfig.value?.parent_email_enabled\n          ? '你先前")
-    expect(source.match(/\(mailedToParent\.value\n\s+\? '/g)).toHaveLength(2)
-    expect(source).toContain('const mailedToParent = computed(() => Boolean(bookingConfig.value?.parent_email_enabled && form.email))')
+    expect(source).not.toContain('請從確認信裡的連結管理預約')
+    expect(source.match(/\$\{await earlierVisitHelp\(/g)).toHaveLength(2)
+    expect(source).toContain('先前預約有留 Email 的話，請用確認信裡的連結；沒有的話，請直接聯絡園所。')
   })
 
   it('結果頁有修改連結與複製按鈕，文案由 visitResultCopy 決定', () => {

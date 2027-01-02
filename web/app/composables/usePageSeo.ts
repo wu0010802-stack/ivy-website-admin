@@ -1,5 +1,5 @@
 import type { NewsArticle, SiteContent } from '~/types/site-content'
-import { aboutSeo, admissionSeo, anniversarySeo, newsArticleSeo, newsListSeo, privacySeo, crawlerIndexable, curriculumSeo, environmentSeo, normalizeSiteOrigin, pageSeo, serializeJsonLd, type StaticPage } from '~/utils/seo'
+import { aboutSeo, admissionSeo, anniversarySeo, newsArticleSeo, newsListSeo, privacySeo, crawlerIndexable, curriculumSeo, environmentSeo, normalizeSiteOrigin, pageSeo, serializeJsonLd, shareImageSize, type StaticPage } from '~/utils/seo'
 import { admissionHeroImage, heroPreloadLink } from '~/utils/responsive-image'
 import { aboutHeroAttrs, curriculumHeroAttrs, environmentHeroPreloads, heroImageAttrs } from '~/utils/media-image'
 import { isSampleNews } from '~/utils/news-content'
@@ -27,6 +27,13 @@ export function usePageSeo(site: Ref<SiteContent | undefined>, page?: StaticPage
     if (page === 'news') return newsListSeo(site.value, origin)
     return pageSeo(site.value, origin)
   })
+  const imageSize = computed(() => {
+    if (!site.value || !seo.value?.image) return undefined
+    // 單篇消息的分享圖是封面原檔，寬高也取封面的。
+    if (page !== 'news' || !article?.value) return shareImageSize(site.value, seo.value.imagePath)
+    const { width, height } = responsiveTourImage(article.value.image, '', true, article.value.imageMedia)
+    return width && height ? { width, height } : undefined
+  })
   // 預載的 imagesizes 要跟頁面上 <img sizes> 一致（首頁 HeroVideo.vue）。
   const hero = computed(() => {
     if (!site.value) return undefined
@@ -53,6 +60,8 @@ export function usePageSeo(site: Ref<SiteContent | undefined>, page?: StaticPage
     ogDescription: () => seo.value?.description,
     ogUrl: () => seo.value?.canonical,
     ogImage: () => seo.value?.image,
+    ogImageWidth: () => imageSize.value?.width,
+    ogImageHeight: () => imageSize.value?.height,
     ogImageAlt: () => seo.value?.imageAlt,
     // 單篇消息標成文章並帶發布日期，其他頁是 website；站名給分享預覽與搜尋結果的網站名稱用。
     ogType: () => articleMeta.value?.ogType ?? 'website',

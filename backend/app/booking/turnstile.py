@@ -3,8 +3,10 @@
 部署同時設定 WEBSITE_TURNSTILE_SITE_KEY 與 WEBSITE_TURNSTILE_SECRET_KEY 才啟用；
 沒設定時送單不要求 token，其他防線（限流、占位與每校上限）照常。
 
-驗證服務本身失效時放行並記 warning：Cloudflare 故障時讓家長照常預約，比整站
-無法送單重要；限流與上限仍會擋大量灌單。「失效」只限連線錯誤、逾時、5xx，以及
+後端問 siteverify 失敗時放行並記 warning：家長已經在瀏覽器完成驗證、只是後端連
+不到 Cloudflare，讓他照常預約；限流與上限仍會擋大量灌單。Cloudflare 整個中斷時
+不在此列：驗證框是同一個網域，家長拿不到 token，前端會請家長改打電話，沒帶 token
+的送單也一律擋下。「失效」只限連線錯誤、逾時、5xx，以及
 回應的 error-codes 含 internal-error（Cloudflare 自己叫呼叫端重試的情況）。其他
 情況（4xx、回應不是 JSON 物件、success 不是 true）一律當驗證失敗（稽核
 turnstile-fail-open-on-4xx：原本任何非 2xx 或解析失敗都放行）。

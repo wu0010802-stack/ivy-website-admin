@@ -205,7 +205,11 @@ async def test_new_details_roundtrip_stays_private_and_within_campus(
     ]
     by_kind = {message.kind: message.payload for message in messages}
     assert by_kind["parent_visit_booked"] == {"campus_key": "yihua", "receipt_id": receipt_id, "by_parent": True}
-    assert by_kind["parent_visit_changed"] == {"campus_key": "yihua", "receipt_id": receipt_id}
+    # 已變更信另帶「改了什麼」（2027-01-01）：換了連結、當時的場次 id，同樣不是個資。
+    visit = await db_session.get(VisitRequest, uuid.UUID(receipt_id))
+    assert by_kind["parent_visit_changed"] == {
+        "campus_key": "yihua", "receipt_id": receipt_id, "new_link": True, "slot_id": str(visit.slot_id),
+    }
     assert by_kind["visit_request_created"] == {"campus_key": "yihua", "receipt_id": receipt_id}
 
 

@@ -29,6 +29,7 @@ from app.booking.parent_policy import (
     parent_change_deadline,
     parent_change_open,
 )
+from app.common.dates import InputDate
 from app.common.timezones import today_local
 
 # 2026-10-03 起官網只問追蹤看不到的管道：friends_family、nearby、online、other；2026-10-05
@@ -42,12 +43,16 @@ _REFERRAL_SOURCE_ORDER = (
 )
 
 _PHONE_PATTERN = re.compile(r"09[0-9]{8}")
-# 全形數字（U+FF10–FF19）轉半形。刻意不用 NFKC：它還會把圈圈數字、上標數字也當成數字收進來，
+# 全形數字（U+FF10–FF19）與加號轉半形。刻意不用 NFKC：它還會把圈圈數字、上標數字也當成數字收進來，
 # 只想補輸入法切到全形時打出的數字。web/app/utils/visit-form.ts 的 normalizeVisitPhone 是同一張對照。
-_FULLWIDTH_DIGITS = {ord("０") + i: str(i) for i in range(10)}
-# 規格 190：「先移除空格與連字號」。含全形空白與各種破折號變體，家長從
-# 通訊錄貼過來的 0912-345-678 或 0912 345 678 都要能通過。
-_PHONE_STRIP_RE = re.compile(r"[\s\-\u2010-\u2015\u2212\uFF0D\u3000]")
+_FULLWIDTH_DIGITS = {**{ord("０") + i: str(i) for i in range(10)}, ord("＋"): "+"}
+# 規格 190：「先移除空格與連字號」。含全形空白與各種破折號變體；2026-12-31 起再去掉括號、點與隱形的方向字元，
+# 家長從通訊錄、訊息貼過來的 (0912)345-678、0912.345.678 都要能通過。
+_PHONE_STRIP_RE = re.compile(
+    r"[\s\-\u2010-\u2015\u2212\uFF0D\u3000().\uFF08\uFF09\uFF0E\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]"
+)
+# 帶國碼的手機（+886 912…、00886 0912…）換回 09 開頭。
+_PHONE_COUNTRY_RE = re.compile(r"(?:\+|00)?8860?9")
 
 # 規格 190 的固定選項。API 只存代碼；中文是顯示用，後台與官網各自對照。
 AgeCode = Literal["unknown", "under_2", "2-3", "3-4", "4-5", "5-6"]
@@ -95,6 +100,8 @@ def normalize_phone(value: str) -> str:
     # 回傳正規化後的值：validator 的回傳值就是實際落庫的內容，這樣
     # DB 裡一律是乾淨的 10 碼，後台搜尋與匯出才不會被空格分岔。
     normalized = _PHONE_STRIP_RE.sub("", value.translate(_FULLWIDTH_DIGITS))
+    if country := _PHONE_COUNTRY_RE.match(normalized):
+        normalized = "09" + normalized[country.end():]
     # fullmatch 而不是 match：`$` 會允許結尾多一個換行，
     # "0912345678\n" 原本可以通過驗證。
     if not _PHONE_PATTERN.fullmatch(normalized):
@@ -236,6 +243,32 @@ class BookingImpactOut(BaseModel):
     weekly_rules: int
 
 
+class UnsetHolidayOut(BaseModel):
+    date: date
+    name: str
+
+
+class HolidayCheckOut(BaseModel):
+    """開放期間（今天到最遠開放天數）內，國定假日設成休假了沒。
+
+    系統不另存辦公日曆，只知道各校匯入過的：unset 是別校已匯入、這校還沒設休假的日子；
+    years_not_imported 是這校完全沒匯入過的年度，那幾年有哪些假日要先匯入才知道。"""
+
+    date_from: date
+    date_to: date
+    unset: list[UnsetHolidayOut]
+    years_not_imported: list[int]
+
+
+class BookingRecipientOut(BaseModel):
+    """會收到新預約通知的帳號。"""
+
+    email: str
+    display_name: str | None
+    # 管全部校區的總管理者。名單裡全是這種帳號，代表這校自己沒有人會收到。
+    all_campuses: bool
+
+
 class BookingReadinessOut(BaseModel):
     """各預約方式要讀資料才知道的啟用條件（場次或規則）與影響範圍。
     連結、電話、暫停說明這類表單欄位由後台畫面即時判斷；存檔時後端會把全部
@@ -245,6 +278,9 @@ class BookingReadinessOut(BaseModel):
     current_mode: BookingMode
     blockers: dict[BookingMode, list[BookingReadinessReason]]
     impact: BookingImpactOut
+    holidays: HolidayCheckOut | None = None
+    # 只給能改預約設定的人看；其他人是 None。
+    notify_recipients: list[BookingRecipientOut] | None = None
 
 
 class PrivacySectionOut(BaseModel):
@@ -509,7 +545,7 @@ class PublicVisitSlotOut(BaseModel):
 
 
 class VisitSlotCreateRequest(BaseModel):
-    slot_date: date
+    slot_date: InputDate
     start_time: time
     end_time: time
     capacity: int = Field(gt=0, le=200)
@@ -787,6 +823,11 @@ class RememberedVisitOut(BaseModel):
     slot_date: date
     start_time: time
     end_time: time
+    # 那天園方休假或停課：提示列改請家長改時間或取消（同家長管理頁的 day_closed）。
+    day_closed: bool = False
+    # 還在線上修改期限內；過了期限提示列改成「查看預約」並附該校電話。
+    can_modify: bool = True
+    campus_phone: str | None = None
 
 
 class ParentVisitRequestOut(BaseModel):
@@ -904,6 +945,8 @@ class VisitRequestRescheduleRequest(BaseModel):
 
 class VisitRequestCancelRequest(BaseModel):
     reason: ReasonText = None
+    # 家長來電或傳訊息說不來、由同仁代為取消：取消原因記成家長，信件與統計才不會寫成園方取消。
+    requested_by_parent: bool = False
 
 
 VisitExcludeReason = Literal["test", "duplicate", "other"]
@@ -1083,7 +1126,7 @@ class VisitRuleOut(VisitRuleIn):
 
 
 class VisitExceptionIn(BaseModel):
-    exception_date: date
+    exception_date: InputDate
     reason: Annotated[str | None, Field(max_length=200), AfterValidator(_reject_control_chars)] = None
 
 
@@ -1101,11 +1144,24 @@ class VisitExceptionCreatedOut(VisitExceptionOut):
     affected_requests: int
 
 
+class NotifiedVisitOut(BaseModel):
+    """這天的停課通知已經寄給家長、預約仍是已確認的案件：取消休假後要去電說明照常參觀。"""
+
+    id: uuid.UUID
+    parent_name: str
+    phone: str
+    slot_date: date
+    start_time: time
+    end_time: time
+
+
 class VisitExceptionRemovedOut(BaseModel):
     # 因這個休假日關閉、現在重新開放的時段（手動關閉的不動）。
     reopened_slots: int
     # 休假期間沒產生的場次，依每週規則補上的數量。
     created_slots: int
+    # 要去電說明的家長（系統不會再寄「照常參觀」）。
+    notified_visits: list[NotifiedVisitOut] = Field(default_factory=list)
 
 
 class VisitScheduleSlotSyncOut(BaseModel):
@@ -1243,7 +1299,7 @@ HolidayName = Annotated[
 
 
 class HolidayIn(BaseModel):
-    date: date
+    date: InputDate
     name: HolidayName
 
 
@@ -1267,7 +1323,7 @@ class HolidayApplyCampusOut(BaseModel):
     created: int
     # 那天已經是休假日，維持原樣。
     skipped_existing: int
-    # 週末的節日，但這校每週固定場次沒有那一天。
+    # 2026-12-31 起週末的節日也一律建休假日，固定是 0；欄位留著給舊版後台讀。
     skipped_weekend: int
     # 新休假日上已確認的預約（不會自動取消，要通知家長改約）。
     affected_requests: int
@@ -1287,7 +1343,7 @@ ClosureReason = Annotated[
 
 
 class VisitClosureIn(BaseModel):
-    closure_date: date
+    closure_date: InputDate
     campus_keys: Annotated[CampusKeyList, AfterValidator(_unique_campus_keys)]
     # 會寫進給家長的停課通知，例如「颱風停班停課」。
     reason: ClosureReason

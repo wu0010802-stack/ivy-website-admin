@@ -34,6 +34,7 @@ import { pickVoices } from '~/utils/testimonials'
 import { foundingYear } from '~/utils/seo'
 import { taipeiIsoDate } from '~/utils/taipei-date'
 import { countWord } from '~/utils/campus-count'
+import { telHref } from '~/utils/tel-href'
 import {
   DOMAINS, HERO_ALT, HOPE_ALT, HOPE_CAPTION, LITERACIES, STORY_TITLE_ORIGINAL,
   aboutHeroLede, quotePhrases, storyYearTitle, yearsRunning
@@ -181,7 +182,10 @@ function onResize() {
   clearTimeout(resizeTimer)
   resizeTimer = window.setTimeout(watchStops, 200)
 }
+// 列印：結尾的年份還沒捲到時停在上一站，先換成今年（2027-01-01）
+const onBeforePrint = () => { finaleYear.value = thisYear }
 onMounted(() => {
+  window.addEventListener('beforeprint', onBeforePrint)
   if (!('IntersectionObserver' in window) || !root.value) return
   live.value = true
   watchStops()
@@ -213,6 +217,7 @@ onBeforeUnmount(() => {
   clearTimeout(hoverTimer)
   clearTimeout(resizeTimer)
   window.removeEventListener('resize', onResize)
+  window.removeEventListener('beforeprint', onBeforePrint)
 })
 </script>
 
@@ -271,7 +276,7 @@ onBeforeUnmount(() => {
                 <p class="abh-stop-line">{{ item.text }}</p>
                 <p v-if="item.campus" class="abh-contact" :data-campus-key="item.campus.key">
                   <span><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-map-pin" /></svg>{{ item.campus.address }}</span>
-                  <a :href="`tel:${item.campus.phone.replace(/[^0-9+]/g, '')}`"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-phone" /></svg>{{ item.campus.phone }}</a>
+                  <a :href="telHref(item.campus.phone)"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-phone" /></svg>{{ item.campus.phone }}</a>
                 </p>
               </div>
             </li>

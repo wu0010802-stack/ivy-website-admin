@@ -23,7 +23,7 @@ from app.booking.models import VisitRequest, VisitRequestStatus, VisitSlot
 from app.campuses.models import Campus
 from app.common.timezones import OPERATING_TZ, now_utc
 from app.config import Settings
-from app.notifications import line_flex
+from app.notifications import closed_days, line_flex
 from app.notifications import line_group_reports as reports
 from app.notifications.line import LineMessagingClient, LinePushError
 from app.notifications.line_flex import VisitRow
@@ -83,6 +83,7 @@ async def _rows(db: AsyncSession, campus_keys: list[str], conditions: list, *, o
             VisitRequest.attendance_confirmed_slot_id,
             VisitSlot,
             Campus.name,
+            closed_days.condition(),
         )
         .join(VisitSlot, VisitRequest.slot_id == VisitSlot.id)
         .join(Campus, Campus.key == VisitRequest.campus_key)
@@ -103,9 +104,20 @@ async def _rows(db: AsyncSession, campus_keys: list[str], conditions: list, *, o
             status=VisitRequestStatus.CONFIRMED.value,
             party_size=party_size,
             attendance_confirmed=confirmed_at is not None and confirmed_slot_id == slot.id,
+            day_closed=day_closed,
         )
-        for visit_id, parent_name, party_size, confirmed_at, confirmed_slot_id, slot, campus_name in result.all()
+        for visit_id, parent_name, party_size, confirmed_at, confirmed_slot_id, slot, campus_name, day_closed
+        in result.all()
     ]
+
+
+def day_title(word: str, when: str, rows: list[VisitRow]) -> str:
+    """單日名單的標題：word 是「今日」「明日」或空字串，when 是「1/2 週六」。這天要來的全是停課的就改寫；
+    總部群組只有部分學校停課時照常，停課的由各筆與總覽標示。"""
+    if rows and all(row.day_closed for row in rows):
+        head = f"{word}停課，還有 {len(rows)} 組家長未改約"
+        return f"{head}（{when}）" if word else f"{when}{head}"
+    return f"{word}參觀（{when}）" if word else f"{when}參觀"
 
 
 async def rows_for_day(db: AsyncSession, campus_keys: list[str], day: date) -> list[VisitRow]:
@@ -138,7 +150,7 @@ async def send_due_digests(
             db, reports.ordered(campus_keys), names, day - timedelta(days=1), with_unassigned=target.is_hq
         )
         message = line_flex.visit_list_message(
-            f"今日參觀（{day.month}/{day.day} 週{_WEEKDAYS[day.weekday()]}）", rows, empty_text="", contact=contact
+            day_title("今日", f"{day.month}/{day.day} 週{_WEEKDAYS[day.weekday()]}", rows), rows, empty_text="", contact=contact
         )
         key = uuid.uuid5(uuid.NAMESPACE_URL, f"digest:{target.target_id}:{day.isoformat()}")
         try:

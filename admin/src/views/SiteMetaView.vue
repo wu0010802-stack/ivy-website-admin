@@ -283,7 +283,7 @@ onMounted(editor.load)
           active-text="在官網顯示最新消息"
           aria-label="在官網顯示最新消息"
         />
-        <span class="field-help">發布後生效。開啟時，首頁有「最新消息」那一段，也有最新消息列表與每一則消息的頁面。關閉後，首頁那一段、主選單與頁尾連到最新消息的連結都拿掉，最新消息的網址會回到首頁。關閉期間照常可以在後台新增、修改消息，再打開就會顯示。</span>
+        <span class="field-help">發布後生效。開啟時，首頁有「最新消息」那一段，也有最新消息列表與每一則消息的頁面。關閉後，首頁那一段、主選單與頁尾連到最新消息的連結都拿掉，最新消息的網址會回到首頁。關閉期間照常可以在後台新增、修改消息，再打開就會顯示。打開後主選單不會自動多出「最新消息」，要在下方「主選單」另外加入。</span>
       </el-form-item>
 
       <h3 id="section-meta-admission" class="meta-section" data-section-anchor tabindex="-1">入學資訊分頁</h3>

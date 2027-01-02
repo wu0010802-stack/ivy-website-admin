@@ -51,6 +51,7 @@ from app.booking.models import VisitRequest, VisitRequestStatus
 from app.common import ratelimit
 from app.common.timezones import OPERATING_TZ, today_local
 from app.insights.cache import TtlCache
+from app.notifications import closed_days
 from app.notifications import line as line_api
 from app.notifications.line_group_settings import campuses_served
 from app.operations import audit_service
@@ -107,6 +108,7 @@ EXPIRED_REPLY = "這個確認已過期，請重新按一次"
 # 只說「已取消」會讀成預約被取消；這裡是確認卡的「取消」，什麼都沒寫入。
 CANCEL_REPLY = "已取消這次標記，沒有寫入"
 FUTURE_DAY_REPLY = "要到參觀當天才能標記"
+DAY_CLOSED_REPLY = "這天停課，不能在這裡標記到場。請聯絡家長改約，或到後台處理。"
 NOSHOW_TOO_EARLY_REPLY = "參觀時段開始後才能標記未到場"
 STATUS_REPLIES = {
     VisitRequestStatus.COMPLETED.value: "已標記已到場",
@@ -266,13 +268,16 @@ async def _load(db: AsyncSession, receipt_id: str) -> VisitRequest | None:
     return result.scalar_one_or_none()
 
 
-def _refusal(visit_request: VisitRequest, served: list[str], *, attend: bool) -> str | None:
+def _refusal(visit_request: VisitRequest, served: list[str], *, attend: bool, day_closed: bool) -> str | None:
     """不能在這個群組標記的原因（回覆文字）；可以就回 None。先看授權，別校案件不透露狀態。
-    時間規則同後台：已到場要場次是今天或之前（今天還沒開始＝提早到）；未到場要場次已開始。"""
+    時間規則同後台：已到場要場次是今天或之前（今天還沒開始＝提早到）；未到場要場次已開始。
+    停課日的參觀沒有發生，兩種都不能標（舊卡片上的按鈕也會走到這裡）。"""
     if visit_request.campus_key not in served:
         return NO_PERMISSION_REPLY
     if visit_request.status != VisitRequestStatus.CONFIRMED.value:
         return STATUS_REPLIES.get(visit_request.status, GONE_REPLY)
+    if day_closed:
+        return DAY_CLOSED_REPLY
     slot = visit_request.slot
     if attend:
         if slot is not None and slot.slot_date > today_local():
@@ -288,12 +293,13 @@ def _who(visit_request: VisitRequest) -> str:
     return line_parent_name(visit_request.parent_name) or NAMELESS
 
 
-def _ask(request: Request, visit_request: VisitRequest, served: list[str], action: str) -> dict:
+async def _ask(request: Request, db: AsyncSession, visit_request: VisitRequest, served: list[str], action: str) -> dict:
     """按「已到場」「未到場」：不寫入，檢查過就回確認卡。"""
     from app.notifications import line_flex
     from app.notifications.service import push_slot_text
 
-    refusal = _refusal(visit_request, served, attend=action == ATTEND_ASK)
+    closed = await closed_days.is_closed(db, visit_request.slot)
+    refusal = _refusal(visit_request, served, attend=action == ATTEND_ASK, day_closed=closed)
     if refusal is not None:
         return line_api.text_message(refusal)
     receipt_id = str(visit_request.id)
@@ -326,7 +332,8 @@ async def _confirm(
     loaded_slot_id = visit_request.slot.id if visit_request.slot is not None else None
     if loaded_slot_id != visit_request.slot_id:
         await db.refresh(visit_request, attribute_names=["slot"])
-    refusal = _refusal(visit_request, served, attend=attend)
+    closed = await closed_days.is_closed(db, visit_request.slot)
+    refusal = _refusal(visit_request, served, attend=attend, day_closed=closed)
     if refusal is not None:
         await db.rollback()  # 放掉列鎖
         return line_api.text_message(refusal)
@@ -601,7 +608,7 @@ async def _respond(
         return line_api.text_message(GONE_REPLY)
     if action in _CONFIRMS:
         return await _confirm(request, db, event, group_id, served, action, visit_request, display_name)
-    return _ask(request, visit_request, served, action)
+    return await _ask(request, db, visit_request, served, action)
 
 
 async def handle(request: Request, db: AsyncSession, events: list[dict]) -> None:

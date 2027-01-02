@@ -117,3 +117,13 @@ export function classPlan(birth: YMD, currentYear: number, today: YMD = taipeiYm
   const position = status === 'enrolled' ? index : status === 'young' ? 0 : rows.length - 1
   return { summary, rows, cohort, status, position, next, turnsTwo }
 }
+
+/**
+ * 生日下拉用鍵盤打數字（2027-01-01）：瀏覽器內建的搜尋遇到連續相同的字會改成輪流切換，打 111 或 11 會選到別的。
+ * options 每一項列出它認得的寫法（年：民國與西元；月、日：有沒有補 0）。typed 是已經打的字；
+ * 接不下去就從這一個字重新開始。打完整了才回 value，打到一半不先跳到別的年份。
+ */
+export function typeBirthNumber(typed: string, digit: string, options: readonly { value: number; keys: readonly string[] }[]): { typed: string; value: number | null } {
+  const next = [typed + digit, digit].find((text) => options.some((option) => option.keys.some((key) => key.startsWith(text)))) ?? ''
+  return { typed: next, value: options.find((option) => option.keys.includes(next))?.value ?? null }
+}

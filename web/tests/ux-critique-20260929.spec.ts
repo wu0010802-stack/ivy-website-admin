@@ -35,7 +35,7 @@ describe('預約頁', () => {
     expect(form).not.toContain('#i-clock')
   })
   it('送出失敗與送太多次時附上所選校區的電話', () => {
-    expect(form).toContain('送出失敗，請稍後再試一次；你填寫的內容還保留著。${callFallback.value}')
+    expect(form).toContain('送出失敗，請稍後再試一次；您填寫的內容還保留著。${callFallback.value}')
     expect(form.match(/送出太多次了，請稍後再試一次。\$\{callFallback\.value\}/g)).toHaveLength(2)
   })
   it('送出鈕用頁首同一個金黃色，不用低彩度杏色', () => {

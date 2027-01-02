@@ -2,7 +2,7 @@
 import { responsiveTourImage } from '~/utils/tour-image'
 import { prefetchImage } from '~/utils/avif-support'
 import { eventTimeDetail, isSampleNews, newsPath, safeWebUrl, tidyNewsText, titleClauses } from '~/utils/news-content'
-import { countdownLabel, dateParts, type HomeStory } from '~/utils/news-home'
+import { countdownLabel, dateParts, monthDay, type HomeStory } from '~/utils/news-home'
 import { mayAutoplay, type ConnectionInfo } from '~/utils/media-policy'
 import { youtubeEmbed } from '~/utils/filmCarousel'
 import type { Campus, HomeFilm } from '~/types/site-content'
@@ -81,7 +81,6 @@ const who = computed(() => {
 })
 const filmTitle = (film: HomeFilm) => film.title.replace(/^[^：]*校：/, '')
 const isFileFilm = computed(() => story.value?.kind === 'film' && story.value.film.type === 'file')
-const monthDay = (date: string) => `${dateParts(date).month} 月 ${dateParts(date).day} 日`
 const backdrop = computed(() => {
   const s = story.value
   const src = s?.kind === 'news' ? responsiveTourImage(s.article.image, '100vw', false, s.article.imageMedia).src
@@ -440,7 +439,7 @@ defineExpose({ open })
           <ResponsivePicture v-bind="responsiveTourImage(story.article.image, '100vw', false, story.article.imageMedia)" :style="story.article.imageMedia?.position ? { objectPosition: story.article.imageMedia.position } : undefined" :alt="story.article.alt" />
         </div>
         <div class="hsv-caption">
-          <small><template v-if="story.article.category">{{ story.article.category }}・</template>{{ monthDay(story.article.date) }}<template v-if="isSample(story.article)">・示意</template></small>
+          <small><template v-if="story.article.category">{{ story.article.category }}・</template>{{ monthDay(story.article.date, today) }}<template v-if="isSample(story.article)">・示意</template></small>
           <h3><span v-for="(part, k) in titleClauses(story.article.title)" :key="k" class="hs-clause">{{ part }}</span></h3>
           <p>{{ tidyNewsText(story.article.description) }}</p>
           <div class="hsv-actions"><NuxtLink class="hsv-btn" :to="newsPath(story.article.id)">看完整消息</NuxtLink></div>

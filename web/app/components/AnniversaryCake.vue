@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { nextTick } from 'vue'
 import { CAKE_H, CAKE_W, CANDLE_COUNT } from '~/utils/anniversary/candles'
 import type { CakeController } from '~/utils/anniversary/cake'
 import { birthdaySong, stopSong } from '~/utils/anniversary/sound'
@@ -43,12 +44,23 @@ function say(text: string) {
   announceTimer = window.setTimeout(() => { announce.value = text }, 700)
 }
 
-const setHold = (on: boolean) => { holding.value = on; ctl?.setHold(on) }
+const blowButton = ref<HTMLButtonElement | null>(null)
+const micButton = ref<HTMLButtonElement | null>(null)
+const relightButton = ref<HTMLButtonElement | null>(null)
+/** 按著鍵盤吹氣中。全部吹熄時「按住吹氣」先不停用，放開才把焦點交出去：停用的按鈕會丟掉焦點，
+ *  還按著的空白鍵就變成整頁往下捲（2027-01-01）。 */
+let keyHeld = false
+const focusRelight = () => nextTick(() => relightButton.value?.focus())
+function onBlowBlur() { keyHeld = false; setHold(false) }
+
+const setHold = (on: boolean) => { if (on && allOut.value) return; holding.value = on; ctl?.setHold(on) }
 const onKey = (e: KeyboardEvent, on: boolean) => {
   if (e.key !== ' ' && e.key !== 'Enter') return
   e.preventDefault()
   if (on && e.repeat) return
+  keyHeld = on
   setHold(on)
+  if (!on && allOut.value) void focusRelight()
 }
 /** 這個文件准不准用麥克風：站上只有 /anniversary 的回應標頭開了 microphone=(self)，標頭跟著「這個文件最初載入的網址」。
  *  從別頁點選單進來（Nuxt 站內換頁）時沿用的是那一頁的標頭（document.featurePolicy 這時也不可靠），要重新載入這一頁才會生效。 */
@@ -75,6 +87,8 @@ function relightAll() {
   blowing.value = false
   stopSong()
   ctl?.relightAll()
+  // 按過的「再點一次蠟燭」會收掉，焦點接回「按住吹氣」
+  void nextTick(() => blowButton.value?.focus())
 }
 
 onMounted(() => {
@@ -103,7 +117,12 @@ onMounted(() => {
           else if (n > 0 && !allOut.value) say(`還有 ${n} 支蠟燭亮著`)
         },
         onAllOut: () => {
+          // 停用前先看焦點在哪：在這兩顆按鈕上才接手，不搶別處的焦點
+          const focused = document.activeElement
+          const ours = Boolean(focused) && (focused === blowButton.value || focused === micButton.value)
           allOut.value = true
+          setHold(false)
+          if (ours && !keyHeld) void focusRelight()
           if (mic.value === 'on') mic.value = 'off'
           say('30 支蠟燭全部吹熄了，生日快樂！')
           birthdaySong()
@@ -129,29 +148,31 @@ onBeforeUnmount(() => { disposed = true; motion?.removeEventListener('change', o
         <h2 id="anni-cake-title">幫常春藤吹蠟燭</h2>
         <div class="anni-cake-tools">
           <button
+            ref="blowButton"
             type="button"
             class="button primary anni-blow"
             :class="{ 'is-holding': holding }"
             :aria-pressed="holding"
-            :disabled="!ready || allOut"
+            :disabled="!ready"
+            :aria-disabled="allOut || undefined"
             @pointerdown.prevent="setHold(true)"
             @pointerup="setHold(false)"
             @pointercancel="setHold(false)"
             @pointerleave="setHold(false)"
             @keydown="onKey($event, true)"
             @keyup="onKey($event, false)"
-            @blur="setHold(false)"
+            @blur="onBlowBlur"
             @contextmenu.prevent
           >
             按住吹氣
           </button>
-          <button type="button" class="button outline" :aria-busy="micBusy" :disabled="!ready || allOut || micBusy" @click="toggleMic">{{ micLabel }}</button>
+          <button ref="micButton" type="button" class="button outline" :aria-busy="micBusy" :disabled="!ready || allOut || micBusy" @click="toggleMic">{{ micLabel }}</button>
           <AnniversarySoundToggle />
         </div>
         <p v-if="micNote" class="anni-cake-note">{{ micNote }}</p>
         <p v-if="counter" class="anni-cake-count" aria-hidden="true"><b>{{ counter }}</b></p>
         <p class="sr-only" aria-live="polite">{{ announce }}</p>
-        <button v-if="allOut" type="button" class="button outline anni-relight" @click="relightAll">再點一次蠟燭</button>
+        <button v-if="allOut" ref="relightButton" type="button" class="button outline anni-relight" @click="relightAll">再點一次蠟燭</button>
       </div>
       <div ref="stage" class="anni-cake-stage" :class="{ 'is-done': allOut }" aria-hidden="true">
         <svg class="anni-cake-art" :viewBox="`0 0 ${CAKE_W} ${CAKE_H}`" focusable="false" />
@@ -177,6 +198,8 @@ onBeforeUnmount(() => { disposed = true; motion?.removeEventListener('change', o
 }
 .anni-blow { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; transition: transform .15s, background-color .2s; }
 .anni-blow.is-holding { transform: scale(.96); background: var(--deep); }
+/* 全部吹熄後為了留住焦點不用 disabled，外觀照停用的按鈕（2027-01-01） */
+.anni-blow[aria-disabled='true'] { cursor: not-allowed; opacity: .5; }
 .anni-cake-note { font-size: var(--fs-sm); color: var(--muted); }
 /* 2026-10-13：提示兩行時最後一行常只剩兩三個字，改 balance（AnniversaryContent 的 .anni :where(p) pretty 權重相同、載入在後，要多一層） */
 .anni-cake-copy > .anni-cake-note { text-wrap: balance; }

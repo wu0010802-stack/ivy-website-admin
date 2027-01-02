@@ -958,6 +958,16 @@ a.stat:hover {
 /* 切換預約方式的影響範圍：一行一句，不套欄位差異的四欄格線。 */
 .publish-diff .switch-impact { list-style: disc; padding-left: 18px; }
 .publish-diff .switch-impact li { display: list-item; padding: 3px 0; border-top: 0; font-size: var(--text-base); line-height: 1.6; }
+/* 取消預約：誰要取消（家長要求／園方）。 */
+.cancel-box p { margin: 0 0 8px; }
+.cancel-box__asked { margin: 0; padding: 0; border: 0; }
+.cancel-box__asked legend { padding: 0; color: var(--ink); font-weight: 600; }
+.cancel-box__asked .el-radio { min-height: 44px; }
+.cancel-box .cancel-box__error { min-height: 1.5em; margin: 0; color: var(--el-color-danger); font-size: var(--text-sm); }
+/* 開放線上預約前還沒處理好的事（國定假日、通知對象）。 */
+.opening-warn { margin: 0 0 10px; padding: 10px 12px; border: 1px solid var(--el-color-warning-light-5); border-radius: var(--radius); background: var(--el-color-warning-light-9); color: var(--ink-2); overflow-wrap: anywhere; }
+.publish-diff .opening-warn p { margin: 4px 0 0; }
+.opening-warn__action { min-height: 44px; padding: 0; border: 0; background: none; color: var(--admin-accent-hover); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 @media (max-width: 720px) {
   .publish-diff li { grid-template-columns: 1fr; }
   .publish-diff__arrow { display: none; }

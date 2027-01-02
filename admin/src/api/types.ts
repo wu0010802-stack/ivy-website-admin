@@ -720,6 +720,8 @@ export type ProgressChange = components['schemas']['ProgressChange']
 export type AdmissionsMonthGradeRow = components['schemas']['AdmissionsMonthGradeRow']
 
 // 國定假日匯入、停班停課（2026-10-14）
+export type NotifiedVisitOut = components['schemas']['NotifiedVisitOut']
+export type VisitExceptionRemovedOut = components['schemas']['VisitExceptionRemovedOut']
 export type HolidayCalendarOut = components['schemas']['HolidayCalendarOut']
 export type HolidayApplyOut = components['schemas']['HolidayApplyOut']
 export type HolidayApplyCampusOut = components['schemas']['HolidayApplyCampusOut']

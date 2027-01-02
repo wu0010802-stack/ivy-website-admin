@@ -253,8 +253,8 @@ function exportCampuses() {
     campuses.value.map((row) => [row.label, row.tab_visits, row.map_visits, row.visit_sessions, ...(showBookings.value ? [row.bookings ?? ''] : [])]))
 }
 function exportCampaigns() {
-  saveAnalyticsCsv(csv('活動代碼'), ['活動代碼', '來源', '造訪次數', '送出預約的造訪', '比例'],
-    campaigns.value.map((row) => [row.campaign, row.sourceLabel, row.sessions, row.booked_sessions, formatShare(row.booked_rate)]))
+  saveAnalyticsCsv(csv('活動代碼'), ['活動代碼', '來源', '造訪次數', '送出預約的造訪', '比例', '按電話的造訪', '按 LINE 的造訪'],
+    campaigns.value.map((row) => [row.campaign, row.sourceLabel, row.sessions, row.booked_sessions, formatShare(row.booked_rate), row.phone_sessions, row.line_sessions]))
 }
 function exportPages() {
   saveAnalyticsCsv(csv('各頁瀏覽與停留'), ['頁面', viewsMissing.value ? '瀏覽次數（離開時有回報的）' : '瀏覽次數', '和上一期比', '停留（中位數）', '10 秒內離開', '捲動深度（中位數）'],
@@ -272,8 +272,8 @@ function exportNews() {
     news.value.map((row) => [row.label, row.visits, delta(row.visits, row.previous_visits), formatDuration(row.median_active_ms), formatShare(row.read_rate)]))
 }
 function exportSources() {
-  saveAnalyticsCsv(csv('造訪來源'), ['來源', '造訪次數', '送出預約的造訪', '比例'],
-    sources.value.map((row) => [row.label, row.sessions, row.booked_sessions, formatShare(row.booked_rate)]))
+  saveAnalyticsCsv(csv('造訪來源'), ['來源', '造訪次數', '送出預約的造訪', '比例', '按電話的造訪', '按 LINE 的造訪'],
+    sources.value.map((row) => [row.label, row.sessions, row.booked_sessions, formatShare(row.booked_rate), row.phone_sessions, row.line_sessions]))
 }
 function exportConversion() {
   const noun = unitNoun.value
@@ -514,20 +514,23 @@ function exportCampusPrefs() {
               </div>
               <div class="panel__body interest__body">
                 <p v-if="!sources.length" class="hint">這段期間還沒有紀錄。</p>
-                <div v-else class="interest__scroll">
+                <div v-else class="interest__scroll" role="region" tabindex="0" aria-label="從哪裡來（可左右捲動）">
                   <table class="interest__table interest__table--rows" data-test="interest-sources">
-                    <thead><tr><th scope="col">來源</th><th scope="col" class="num">造訪<span class="interest__of">占全部造訪</span></th><th scope="col" class="num">送出預約<span class="interest__of">占這個來源的造訪</span></th></tr></thead>
+                    <thead><tr><th scope="col">來源</th><th scope="col" class="num">造訪<span class="interest__of">占全部造訪</span></th><th scope="col" class="num">送出預約<span class="interest__of">占這個來源的造訪</span></th><th scope="col" class="num">按電話</th><th scope="col" class="num">按 LINE</th></tr></thead>
                     <tbody>
                       <tr v-for="row in sources" :key="row.source">
                         <th scope="row">{{ row.name }}<span v-if="row.note" class="interest__label-note">{{ row.note }}</span></th>
                         <td class="num"><CountNote :count="row.sessions" :note="formatPortion(row.share)" /></td>
                         <td class="num"><CountNote :count="row.booked_sessions" :note="few(row.sessions) ? '樣本太少' : formatShare(row.booked_rate)" wide /></td>
+                        <td class="num">{{ formatCount(row.phone_sessions) }}</td>
+                        <td class="num">{{ formatCount(row.line_sessions) }}</td>
                       </tr>
                     </tbody>
                   </table>
                 </div>
                 <AnalyticsExplainer>
                   <p>只看這次造訪的第一頁是從哪裡點進來的，分成幾類，不保留來源網址。LINE、Facebook 的 App 常不帶來源，認不出來的會算在「直接進站」。</p>
+                  <p>「按電話」「按 LINE」是按過任一校電話或 LINE 的造訪次數，同一次造訪按幾下都算一次；不算預約，也不代表真的打通或傳了訊息。</p>
                   <p>貼連結時加上 <code>?utm_source=line</code>（或 facebook、instagram）可以分得更準；付費廣告加 <code>utm_medium=cpc</code>。</p>
                 </AnalyticsExplainer>
               </div>
@@ -541,19 +544,23 @@ function exportCampusPrefs() {
                 <p v-if="!campaigns.length" class="hint">這段期間沒有帶活動代碼的造訪。貼連結時在網址後面加上代碼，這裡才分得出是哪一則（做法見下方說明）。</p>
                 <div v-else class="interest__scroll" role="region" tabindex="0" aria-label="哪一則貼文或廣告帶來的（可左右捲動）">
                   <table class="interest__table interest__table--rows" data-test="interest-campaigns">
-                    <thead><tr><th scope="col">活動代碼</th><th scope="col">來源</th><th scope="col" class="num">造訪</th><th scope="col" class="num">送出預約<span class="interest__of">占這個代碼的造訪</span></th></tr></thead>
+                    <thead><tr><th scope="col">活動代碼</th><th scope="col">來源</th><th scope="col" class="num">造訪</th><th scope="col" class="num">送出預約<span class="interest__of">占這個代碼的造訪</span></th><th scope="col" class="num">按電話</th><th scope="col" class="num">按 LINE</th></tr></thead>
                     <tbody>
                       <tr v-for="row in campaigns" :key="`${row.campaign}-${row.source}`">
                         <th scope="row"><code>{{ row.campaign }}</code></th>
                         <td>{{ row.sourceLabel }}</td>
                         <td class="num">{{ formatCount(row.sessions) }}</td>
                         <td class="num"><CountNote :count="row.booked_sessions" :note="few(row.sessions) ? '樣本太少' : formatShare(row.booked_rate)" wide /></td>
+                        <td class="num">{{ formatCount(row.phone_sessions) }}</td>
+                        <td class="num">{{ formatCount(row.line_sessions) }}</td>
                       </tr>
                     </tbody>
                   </table>
                 </div>
                 <AnalyticsExplainer summary="怎麼幫貼文加活動代碼">
-                  <p>貼官網連結時，在網址最後加上 <code>?utm_source=facebook&amp;utm_campaign=open-day-1122</code>：<code>utm_source</code> 寫平台（facebook、line、instagram），<code>utm_campaign</code> 自己取，每則貼文或廣告用不同的代碼。</p>
+                  <p>貼官網連結時，在網址最後加上代碼：<code>utm_source</code> 寫平台（facebook、line、instagram），<code>utm_campaign</code> 自己取，每則貼文或廣告用不同的代碼。</p>
+                  <p>一般貼文：<code>?utm_source=facebook&amp;utm_campaign=open-day-1122</code></p>
+                  <p>付費廣告：<code>?utm_source=facebook&amp;utm_medium=paid&amp;utm_campaign=open-day-1122</code>。少了 <code>utm_medium=paid</code> 會算成一般貼文，「廣告成效」看不到。</p>
                   <p>代碼只能用英文小寫、數字、連字號與底線，最長 32 個字；中文會被略過。最多列 30 組。</p>
                 </AnalyticsExplainer>
               </div>

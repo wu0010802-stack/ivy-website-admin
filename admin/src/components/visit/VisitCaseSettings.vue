@@ -72,6 +72,7 @@ function retrySlots() {
       :status="vc.detail.status"
       :email="vc.detail.email ?? null"
       :email-enabled="vc.emailEnabled"
+      :can-reschedule="vc.parentCanReschedule"
       :deadline-hours="vc.detail.parent_change_deadline_hours"
       @changed="vc.refreshDetail()"
     />

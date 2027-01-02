@@ -1,18 +1,28 @@
 <script setup lang="ts">
 import { useParentVisit } from '~/composables/useParentVisit'
-import { changeDeadlineRule, earliestChildBirthdate, expectedStartOptions, expectedStartText, focusNextFieldOnEnter, taipeiDate, type VisitErrors } from '~/utils/visit-form'
+import { changeDeadlineRule, earliestChildBirthdate, errorSummary, expectedStartOptions, expectedStartText, focusNextFieldOnEnter, taipeiDate, type VisitErrors, type VisitField } from '~/utils/visit-form'
 import { slotRange, slotWhen } from '~/utils/visit-session'
 import { shortDateLabel, slotCountsByDate } from '~/utils/visit-month'
 import { editBaseFrom, editedChanges, rebaseEdit, validateEdit, type EditForm } from '~/utils/visit-edit'
-import { parentVisitCampus } from '~/utils/parent-visit'
+import { manageUnsettled, parentVisitCampus } from '~/utils/parent-visit'
+import { telHref } from '~/utils/tel-href'
 
 const { data } = await usePublishedSite()
 const route = useRoute()
 const router = useRouter()
 const {
-  visit, pending, busy, unavailable, error, notice, slots, slotsPending, slotsError, detailErrors,
-  initialize, reload, loadSlots, cancelVisit, reschedule, updateDetails, dispose
+  visit, pending, busy, unavailable, error, notice, retryHint, slots, slotsPending, slotsError, detailErrors,
+  initialize, reload, loadSlots, cancelVisit, reschedule, updateDetails, endSession, dispose
 } = useParentVisit()
+// 沒有登入時，這台裝置有沒有記住預約（VisitRememberedNotice 查完才知道）。有就放重新開啟的按鈕，不叫家長找連結。
+const remembered = ref<boolean | null>(null)
+const ended = ref(false)
+// 取消沒收到結果：取消成功會讓記住的預約一起失效，還查得到的那一筆就是沒取消成。
+const cancelUnsettled = ref(false)
+watch(unavailable, () => {
+  remembered.value = null
+  cancelUnsettled.value = manageUnsettled() === 'cancel'
+})
 const showCancel = ref(false)
 const showReschedule = ref(false)
 const showEdit = ref(false)
@@ -20,6 +30,10 @@ const selectedSlotId = ref('')
 const slotError = ref('')
 const feedback = ref<HTMLElement | null>(null)
 const cancelPanel = ref<HTMLElement | null>(null)
+const cancelSubmit = ref<HTMLButtonElement | null>(null)
+const rescheduleSubmit = ref<HTMLButtonElement | null>(null)
+const editSubmit = ref<HTMLButtonElement | null>(null)
+const endButton = ref<HTMLButtonElement | null>(null)
 const rescheduleForm = ref<HTMLFormElement | null>(null)
 // 改場次和預約頁同一個月曆（2026-10-02 取代列出全部場次的下拉）：先選一天，再選當天的場次。
 const selectedDate = ref('')
@@ -75,6 +89,7 @@ function consumeLink(initial = false) {
   showCancel.value = false
   showReschedule.value = false
   showEdit.value = false
+  ended.value = false
   selectedDate.value = ''
   selectedSlotId.value = ''
   slotError.value = ''
@@ -107,6 +122,7 @@ async function focusFeedback() {
 // 收起面板回到打開它的那顆，重新載入交給訊息區，重新載入場次交給月曆。
 const actions = ref<HTMLElement | null>(null)
 async function closePanel(panel: 'cancel' | 'reschedule' | 'edit') {
+  retryHint.value = ''
   showCancel.value = false
   showReschedule.value = false
   showEdit.value = false
@@ -114,6 +130,12 @@ async function closePanel(panel: 'cancel' | 'reschedule' | 'edit') {
   const opener = actions.value?.querySelector<HTMLElement>(`[data-opens="${panel}"]`)
   if (opener) opener.focus()
   else await focusFeedback()
+}
+// 原封不動再按一次就好的失敗：說明在按鈕上方、焦點還給按鈕（送出中按鈕停用，焦點會掉），畫面不跳走。
+async function settleAt(button: HTMLElement | null) {
+  if (!retryHint.value) return focusFeedback()
+  await nextTick()
+  button?.focus({ preventScroll: true })
 }
 async function reloadVisit() {
   await reload()
@@ -126,6 +148,7 @@ async function reloadSlots() {
   next?.focus()
 }
 async function openCancel() {
+  retryHint.value = ''
   showCancel.value = true
   showReschedule.value = false
   showEdit.value = false
@@ -134,10 +157,22 @@ async function openCancel() {
 }
 async function confirmCancel() {
   await cancelVisit()
-  showCancel.value = false
+  // 沒取消成就留著面板；已經不能取消（成功、過了期限、登入失效）才收。
+  if (!visit.value?.can_cancel) showCancel.value = false
+  await settleAt(cancelSubmit.value)
+}
+async function forgotten() {
+  remembered.value = false
   await focusFeedback()
 }
+async function endAndClear() {
+  // 先標記：登出完成的那一刻不要再去查這台裝置記住的預約。
+  ended.value = true
+  ended.value = await endSession()
+  await settleAt(endButton.value)
+}
 async function openReschedule() {
+  retryHint.value = ''
   showReschedule.value = true
   showCancel.value = false
   showEdit.value = false
@@ -154,7 +189,7 @@ async function submitReschedule() {
   slotError.value = ''
   const done = await reschedule(selectedSlotId.value)
   if (done) showReschedule.value = false
-  await focusFeedback()
+  await settleAt(rescheduleSubmit.value)
 }
 
 const editForm = reactive<EditForm>({ parentName: '', phone: '', email: '', childName: '', childBirthdate: '', expectedStart: '' })
@@ -162,6 +197,26 @@ const editForm = reactive<EditForm>({ parentName: '', phone: '', email: '', chil
 const editBase = ref<EditForm>({ ...editForm })
 const editErrors = ref<VisitErrors>({})
 const editPanel = ref<HTMLElement | null>(null)
+// 讀屏的錯誤清單只在按下儲存那一次念（同預約表單）；單欄的錯誤各欄自己有 aria-describedby。
+const editSummary = ref('')
+const editSummaries = ref(0)
+async function showEditErrors() {
+  editSummary.value = errorSummary(editErrors.value)
+  editSummaries.value++
+  await nextTick()
+  editPanel.value?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+}
+function clearEditError(field: VisitField) {
+  if (!editErrors.value[field]) return
+  delete editErrors.value[field]
+  if (Object.keys(editErrors.value).length) return
+  editSummary.value = ''
+  // 後端擋下的欄位也都改過了：頁首「有幾個欄位需要修正」一起收掉。
+  if (Object.keys(detailErrors.value).length) {
+    detailErrors.value = {}
+    error.value = ''
+  }
+}
 // 預計入學時間的選項依今天重算；原值不在選項裡（送單後跨了學期）時保留顯示原值（規格 §3.2）。
 const editStartChoices = computed(() => {
   const options = expectedStartOptions(taipeiDate())
@@ -172,6 +227,7 @@ const editStartChoices = computed(() => {
 // Gecko 在 keyup 才合成 click，所以 @keyup.space.prevent 也要掛（只擋預設行為、不呼叫 toggle，細節同預約表單）。
 function toggleEditStart(value: string) {
   editForm.expectedStart = editForm.expectedStart === value ? '' : value
+  clearEditError('expectedStart')
 }
 
 async function openEdit() {
@@ -179,6 +235,8 @@ async function openEdit() {
   editBase.value = editBaseFrom(visit.value)
   Object.assign(editForm, editBase.value)
   editErrors.value = {}
+  editSummary.value = ''
+  retryHint.value = ''
   showEdit.value = true
   showCancel.value = false
   showReschedule.value = false
@@ -188,26 +246,21 @@ async function openEdit() {
 
 async function submitEdit() {
   editErrors.value = validateEdit(visit.value!, editForm, editBase.value, taipeiDate())
-  if (Object.keys(editErrors.value).length) {
-    await nextTick()
-    editPanel.value?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
-    return
-  }
+  editSummary.value = ''
+  if (Object.keys(editErrors.value).length) return showEditErrors()
   const versionBefore = visit.value?.version
   const done = await updateDetails(editedChanges(visit.value!, editForm, editBase.value))
   if (done) showEdit.value = false
   else if (Object.keys(detailErrors.value).length) {
     editErrors.value = { ...detailErrors.value }
-    await nextTick()
-    editPanel.value?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
-    return
+    return showEditErrors()
   } else if (visit.value && visit.value.version !== versionBefore) {
     // 版本衝突：換成最新資料為底，保留家長自己改過的欄位，再次儲存不會把別人的修改改回去。
     const next = rebaseEdit(editForm, editBase.value, visit.value)
     editBase.value = next.base
     Object.assign(editForm, next.form)
   }
-  await focusFeedback()
+  await settleAt(editSubmit.value)
 }
 </script>
 
@@ -220,39 +273,34 @@ async function submitEdit() {
         <header class="parent-visit-heading">
           <p class="eyebrow">校園參觀</p>
           <h1>管理參觀預約</h1>
-          <p>查看預約進度，或調整你的參觀安排。</p>
+          <p>查看預約進度，或調整您的參觀安排。</p>
         </header>
 
-        <p v-if="pending" class="parent-visit-card" role="status">正在讀取你的預約…</p>
+        <p v-if="pending" class="parent-visit-card" role="status">正在讀取您的預約…</p>
         <div v-else class="parent-visit-card" :aria-busy="busy">
           <div ref="feedback" tabindex="-1">
             <p v-if="error" class="parent-visit-error" role="alert">{{ error }}</p>
-            <p v-if="notice" class="parent-visit-notice" role="status">{{ notice }}</p>
+            <p v-if="notice && (!unavailable || ended || remembered === false)" class="parent-visit-notice" role="status">{{ notice }}</p>
+          </div>
+          <div v-if="unavailable && !ended" class="parent-visit-reopen">
+            <p v-if="remembered === null" role="status">正在讀取您的預約…</p>
+            <p v-else-if="remembered" class="parent-visit-muted">{{ cancelUnsettled ? '如果下面就是這一筆，表示還沒有取消成功，請重新開啟再取消一次。' : '這台裝置記得您的預約，按下面的按鈕就能重新開啟。' }}</p>
+            <VisitRememberedNotice @resolved="remembered = $event" @dismissed="forgotten" />
           </div>
           <template v-if="visit">
             <div class="parent-visit-summary">
               <h2>{{ visitCampus?.name || '參觀預約' }}</h2>
               <strong class="parent-visit-status">{{ statusLabel }}</strong>
             </div>
-            <dl class="parent-visit-details">
+            <dl class="parent-visit-when">
               <div><dt>{{ visit.status === 'cancelled' ? '原參觀場次' : '參觀場次' }}</dt><dd>{{ visit.slot ? slotLabel(visit.slot) : '尚未排定，請聯絡園所' }}</dd></div>
-              <div v-if="visit.party_size"><dt>參觀人數</dt><dd>{{ visit.party_size }} 位</dd></div>
-              <div><dt>家長稱呼</dt><dd>{{ visit.parent_name }}</dd></div>
-              <div><dt>聯絡手機</dt><dd>{{ visit.phone }}</dd></div>
-              <div v-if="visit.email"><dt>Email</dt><dd>{{ visit.email }}</dd></div>
-              <div v-if="visit.child_name"><dt>寶貝姓名</dt><dd>{{ visit.child_name }}</dd></div>
-              <div v-if="visit.child_birthdate"><dt>出生年月日</dt><dd>{{ visit.child_birthdate }}</dd></div>
-              <div v-if="visit.expected_start"><dt>預計入學</dt><dd>{{ expectedStartText(visit.expected_start) }}</dd></div>
-              <div v-if="visit.questions"><dt>想了解的事</dt><dd>{{ visit.questions }}</dd></div>
             </dl>
             <p v-if="dayClosed" class="parent-visit-notice" role="status" data-test="day-closed">園方這天停課，原本的參觀無法進行。<template v-if="visit.can_reschedule">請選擇新的時間，或取消這次預約。</template></p>
             <p v-if="visitCampus?.paused" class="parent-visit-notice">
-              {{ visitCampus.name || '這所分校' }}目前暫停開放，暫不受理線上預約與改期。<template v-if="visitCampus.phone">如需協助，請來電 <a :data-campus-key="visitCampus.key" :href="`tel:${visitCampus.phone}`">{{ visitCampus.phone }}</a>。</template><template v-else>如需協助，請直接聯絡園所。</template>
+              {{ visitCampus.name || '這所分校' }}目前暫停開放，暫不受理線上預約與改期。<template v-if="visitCampus.phone">如需協助，請來電 <a :data-campus-key="visitCampus.key" :href="telHref(visitCampus.phone)">{{ visitCampus.phone }}</a>。</template><template v-else>如需協助，請直接聯絡園所。</template>
             </p>
-            <VisitCalendarActions v-if="calendarCampus && visit.slot" :campus="calendarCampus" :slot="visit.slot" :uid="`visit-${visit.id}@ivy-website`" />
-            <VisitLineNotify v-if="visit.status === 'confirmed' && !dayClosed" :key="visit.id" :visit-id="visit.id" check />
-            <p v-if="visit.can_edit && !visit.can_reschedule" class="parent-visit-muted">目前不開放線上改場次，要改時間請來電<template v-if="campusPhone"> <a :href="`tel:${campusPhone}`">{{ campusPhone }}</a></template><template v-else>聯絡園所</template>；資料修改與取消仍可在這裡進行。</p>
-            <p v-if="changeClosed" class="parent-visit-muted">已超過線上修改時間{{ deadlineRule ? `（${deadlineRule}截止）` : '' }}。要更改請來電<template v-if="campusPhone"> <a :href="`tel:${campusPhone}`">{{ campusPhone }}</a></template><template v-else>聯絡園所</template>。</p>
+            <p v-if="visit.can_edit && !visit.can_reschedule" class="parent-visit-muted">目前不開放線上改場次，要改時間請來電<template v-if="campusPhone"> <a :href="telHref(campusPhone)">{{ campusPhone }}</a></template><template v-else>聯絡園所</template>；資料修改與取消仍可在這裡進行。</p>
+            <p v-if="changeClosed" class="parent-visit-muted">已超過線上修改時間{{ deadlineRule ? `（${deadlineRule}截止）` : '' }}。要更改請來電<template v-if="campusPhone"> <a :href="telHref(campusPhone)">{{ campusPhone }}</a></template><template v-else>聯絡園所</template>。</p>
             <p v-else-if="deadlineLabel && visit.can_cancel" class="parent-visit-muted">線上修改截止：{{ deadlineLabel }}（台灣時間）。</p>
 
             <div v-if="!cancelOpen && !rescheduleOpen && !editOpen" ref="actions" class="parent-visit-actions">
@@ -266,9 +314,10 @@ async function submitEdit() {
             <section v-if="cancelOpen" ref="cancelPanel" class="parent-visit-confirm" tabindex="-1" aria-labelledby="parent-cancel-title">
               <h3 id="parent-cancel-title">確定要取消這次預約嗎？</h3>
               <p>取消後這個場次會釋出給其他家長，這條連結也會失效。</p>
+              <p v-if="retryHint" class="parent-visit-error parent-visit-retry" role="alert">{{ retryHint }}<template v-if="campusPhone">還是不行請來電 <a :href="telHref(campusPhone)">{{ campusPhone }}</a>。</template></p>
               <div class="parent-visit-actions">
                 <button class="button outline" type="button" :disabled="busy" @click="closePanel('cancel')">保留預約</button>
-                <button class="button primary" type="button" :disabled="busy" @click="confirmCancel">{{ busy ? '正在取消…' : '確認取消預約' }}</button>
+                <button ref="cancelSubmit" class="button primary" type="button" :disabled="busy" @click="confirmCancel">{{ busy ? '正在取消…' : '確認取消預約' }}</button>
               </div>
             </section>
 
@@ -290,33 +339,54 @@ async function submitEdit() {
                 <p id="parent-slot-error" class="parent-visit-error" role="alert">{{ slotError }}</p>
               </fieldset>
               <p v-else role="status">目前沒有其他可選的場次，請直接聯絡園所。</p>
+              <p v-if="retryHint" class="parent-visit-error parent-visit-retry" role="alert">{{ retryHint }}<template v-if="campusPhone">還是不行請來電 <a :href="telHref(campusPhone)">{{ campusPhone }}</a>。</template></p>
               <div class="parent-visit-actions">
-                <button class="button primary" type="submit" :disabled="busy || slotsPending || Boolean(slotsError) || !slots.length">{{ busy ? '正在改…' : '確認改到這個場次' }}</button>
+                <button ref="rescheduleSubmit" class="button primary" type="submit" :disabled="busy || slotsPending || Boolean(slotsError) || !slots.length">{{ busy ? '正在改…' : '確認改到這個場次' }}</button>
                 <button class="button outline" type="button" :disabled="busy" @click="closePanel('reschedule')">返回預約</button>
               </div>
             </form>
 
             <form v-if="editOpen" ref="editPanel" class="parent-visit-confirm parent-visit-edit" novalidate @submit.prevent="submitEdit" @keydown.enter="focusNextFieldOnEnter($event, editPanel)">
               <h3>修改預約資料</h3>
+              <p v-if="editSummary" :key="editSummaries" class="sr-only" role="alert">{{ editSummary }}</p>
               <div class="parent-visit-fields">
-                <label>家長稱呼<input v-model="editForm.parentName" autocomplete="name" maxlength="40" enterkeyhint="next" :aria-invalid="Boolean(editErrors.parentName)"></label>
-                <p class="parent-visit-error">{{ editErrors.parentName }}</p>
-                <label>聯絡手機<input v-model="editForm.phone" type="tel" inputmode="tel" autocomplete="tel" enterkeyhint="next" :aria-invalid="Boolean(editErrors.phone)"></label>
-                <p class="parent-visit-error">{{ editErrors.phone }}</p>
-                <label>Email<input v-model="editForm.email" type="email" inputmode="email" autocomplete="email" maxlength="254" enterkeyhint="next" :aria-invalid="Boolean(editErrors.email)"></label>
-                <p class="parent-visit-error">{{ editErrors.email }}</p>
-                <label>寶貝姓名<input v-model="editForm.childName" maxlength="64" enterkeyhint="next" :aria-invalid="Boolean(editErrors.childName)"></label>
-                <p class="parent-visit-error">{{ editErrors.childName }}</p>
-                <label>寶貝出生年月日<input v-model="editForm.childBirthdate" type="date" :min="earliestChildBirthdate(taipeiDate())" :max="taipeiDate()" :aria-invalid="Boolean(editErrors.childBirthdate)"></label>
-                <p class="parent-visit-error">{{ editErrors.childBirthdate }}</p>
-                <fieldset class="parent-visit-start"><legend>預計入學時間（選填）</legend><div><label v-for="option in editStartChoices" :key="option.value"><input type="radio" name="editExpectedStart" :value="option.value" :checked="editForm.expectedStart === option.value" @click="toggleEditStart(option.value)" @keydown.space.prevent="toggleEditStart(option.value)" @keyup.space.prevent><span>{{ option.label }}</span></label></div></fieldset>
-                <p class="parent-visit-error">{{ editErrors.expectedStart }}</p>
+                <label>家長稱呼<input v-model="editForm.parentName" autocomplete="name" maxlength="40" enterkeyhint="next" :aria-invalid="Boolean(editErrors.parentName)" aria-describedby="edit-parentName-error" @input="clearEditError('parentName')"></label>
+                <p id="edit-parentName-error" class="parent-visit-error">{{ editErrors.parentName }}</p>
+                <label>聯絡手機<input v-model="editForm.phone" type="tel" inputmode="tel" autocomplete="tel" enterkeyhint="next" :aria-invalid="Boolean(editErrors.phone)" aria-describedby="edit-phone-error" @input="clearEditError('phone')"></label>
+                <p id="edit-phone-error" class="parent-visit-error">{{ editErrors.phone }}</p>
+                <label>Email<input v-model="editForm.email" type="email" inputmode="email" autocomplete="email" maxlength="254" enterkeyhint="next" :aria-invalid="Boolean(editErrors.email)" aria-describedby="edit-email-error" @input="clearEditError('email')"></label>
+                <p id="edit-email-error" class="parent-visit-error">{{ editErrors.email }}</p>
+                <label>寶貝姓名<input v-model="editForm.childName" maxlength="64" enterkeyhint="next" :aria-invalid="Boolean(editErrors.childName)" aria-describedby="edit-childName-error" @input="clearEditError('childName')"></label>
+                <p id="edit-childName-error" class="parent-visit-error">{{ editErrors.childName }}</p>
+                <label>寶貝出生年月日<input v-model="editForm.childBirthdate" type="date" :min="earliestChildBirthdate(taipeiDate())" :max="taipeiDate()" :aria-invalid="Boolean(editErrors.childBirthdate)" aria-describedby="edit-childBirthdate-error" @input="clearEditError('childBirthdate')"></label>
+                <p id="edit-childBirthdate-error" class="parent-visit-error">{{ editErrors.childBirthdate }}</p>
+                <fieldset class="parent-visit-start" aria-describedby="edit-expectedStart-error"><legend>預計入學時間（選填）</legend><div><label v-for="option in editStartChoices" :key="option.value"><input type="radio" name="editExpectedStart" :value="option.value" :checked="editForm.expectedStart === option.value" @click="toggleEditStart(option.value)" @keydown.space.prevent="toggleEditStart(option.value)" @keyup.space.prevent><span>{{ option.label }}</span></label></div></fieldset>
+                <p id="edit-expectedStart-error" class="parent-visit-error">{{ editErrors.expectedStart }}</p>
               </div>
+              <p v-if="retryHint" class="parent-visit-error parent-visit-retry" role="alert">{{ retryHint }}<template v-if="campusPhone">還是不行請來電 <a :href="telHref(campusPhone)">{{ campusPhone }}</a>。</template></p>
               <div class="parent-visit-actions">
-                <button class="button primary" type="submit" :disabled="busy">{{ busy ? '正在儲存…' : '儲存修改' }}</button>
+                <button ref="editSubmit" class="button primary" type="submit" :disabled="busy">{{ busy ? '正在儲存…' : '儲存修改' }}</button>
                 <button class="button outline" type="button" :disabled="busy" @click="closePanel('edit')">返回預約</button>
               </div>
             </form>
+
+            <VisitCalendarActions v-if="calendarCampus && visit.slot" :campus="calendarCampus" :slot="visit.slot" :uid="`visit-${visit.id}@ivy-website`" />
+            <VisitLineNotify v-if="visit.status === 'confirmed' && !dayClosed" :key="visit.id" :visit-id="visit.id" check />
+            <dl class="parent-visit-details">
+              <div v-if="visit.party_size"><dt>參觀人數</dt><dd>{{ visit.party_size }} 位</dd></div>
+              <div><dt>家長稱呼</dt><dd>{{ visit.parent_name }}</dd></div>
+              <div><dt>聯絡手機</dt><dd>{{ visit.phone }}</dd></div>
+              <div v-if="visit.email"><dt>Email</dt><dd>{{ visit.email }}</dd></div>
+              <div v-if="visit.child_name"><dt>寶貝姓名</dt><dd>{{ visit.child_name }}</dd></div>
+              <div v-if="visit.child_birthdate"><dt>出生年月日</dt><dd>{{ visit.child_birthdate }}</dd></div>
+              <div v-if="visit.expected_start"><dt>預計入學</dt><dd>{{ expectedStartText(visit.expected_start) }}</dd></div>
+              <div v-if="visit.questions"><dt>想了解的事</dt><dd>{{ visit.questions }}</dd></div>
+            </dl>
+            <div v-if="visit.status !== 'cancelled' && !cancelOpen && !rescheduleOpen && !editOpen" class="parent-visit-end">
+              <p class="parent-visit-muted">在共用裝置上看完，可以清除登入。清除後這台裝置不會再記得這筆預約，要再開啟請用修改連結，或聯絡園所。</p>
+              <p v-if="retryHint" class="parent-visit-error" role="alert">{{ retryHint }}</p>
+              <button ref="endButton" type="button" class="parent-visit-end-button" :disabled="busy" @click="endAndClear">結束並清除這台裝置的登入</button>
+            </div>
           </template>
           <div v-else-if="!unavailable" class="parent-visit-actions">
             <button class="button primary" type="button" @click="reloadVisit">重新載入預約</button>
@@ -328,11 +398,11 @@ async function submitEdit() {
           <p>若連結失效，或需要其他協助，請直接與園所聯繫。</p>
           <div class="parent-visit-actions">
             <template v-if="visitCampus">
-              <a v-if="visitCampus.phone" class="text-link" :data-campus-key="visitCampus.key" :href="`tel:${visitCampus.phone}`">致電{{ visitCampus.name || '園所' }} {{ visitCampus.phone }}</a>
+              <a v-if="telHref(visitCampus.phone)" class="text-link" :data-campus-key="visitCampus.key" :href="telHref(visitCampus.phone)">致電{{ visitCampus.name || '園所' }} {{ visitCampus.phone }}</a>
               <NuxtLink v-else class="text-link" to="/">返回官網查看園所聯絡方式</NuxtLink>
             </template>
             <template v-else>
-              <a v-for="item in (data?.content.campuses || []).filter(c => c.phone)" :key="item.key" class="text-link" :href="`tel:${item.phone}`">致電{{ item.name }} {{ item.phone }}</a>
+              <a v-for="item in (data?.content.campuses || []).filter(c => telHref(c.phone))" :key="item.key" class="text-link" :href="telHref(item.phone)">致電{{ item.name }} {{ item.phone }}</a>
               <NuxtLink v-if="!data" class="text-link" to="/">返回官網查看園所聯絡方式</NuxtLink>
             </template>
           </div>
@@ -358,14 +428,24 @@ async function submitEdit() {
 .parent-visit-summary h2 { font-size: 1.375rem; }
 .parent-visit-status { color: var(--green); background: var(--cream); padding: 4px 12px; border-radius: 4px; }
 .parent-visit-details { margin: 24px 0; }
-.parent-visit-details > div { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
-.parent-visit-details dt { color: var(--muted); }
-.parent-visit-details dd { margin: 0; overflow-wrap: anywhere; }
+.parent-visit-when { margin: 16px 0; }
+.parent-visit-details > div, .parent-visit-when > div { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.parent-visit-when > div { border-bottom: 0; }
+.parent-visit-details dt, .parent-visit-when dt { color: var(--muted); }
+.parent-visit-details dd, .parent-visit-when dd { margin: 0; overflow-wrap: anywhere; }
+/* 這台裝置記住的預約（VisitRememberedNotice）讀預約頁的 --visit-* 色票，管理頁不在 .visit-page 裡，這裡補上。 */
+.parent-visit-reopen { --visit-ink: var(--green); --visit-muted: var(--muted); --visit-line: var(--line); --visit-soft: var(--cream); --visit-cta-bg: var(--green); --visit-cta-fg: var(--paper); --visit-cta-hover-bg: var(--deep); --visit-cta-hover-fg: var(--paper); }
+.parent-visit-reopen > p { margin-bottom: 16px; }
+.parent-visit-reopen > :last-child { margin-bottom: 0; }
+.parent-visit-end p { margin-bottom: 8px; font-size: var(--fs-sm); }
+.parent-visit-end-button { min-height: 44px; padding: 0; border: 0; background: none; color: var(--green); font: inherit; font-size: var(--fs-sm); text-align: start; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.parent-visit-end-button:disabled { cursor: wait; opacity: .6; }
 .parent-visit-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
 .parent-visit-error { color: var(--error); }
 .parent-visit-error:not(:empty), .parent-visit-notice { margin-bottom: 20px; }
 .parent-visit-notice { padding: 16px; background: var(--cream); color: var(--green); border: 1px solid var(--line); border-radius: 4px; }
-.parent-visit-notice a { text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+.parent-visit-confirm .parent-visit-retry { margin: 20px 0 0; }
+.parent-visit-notice a, .parent-visit-retry a { text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
 .parent-visit-confirm { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--line); }
 .parent-visit-confirm h3 { font-size: 1.2rem; margin-bottom: 12px; }
 .parent-visit-confirm label { display: block; margin-top: 20px; }
@@ -390,7 +470,7 @@ async function submitEdit() {
   /* 改場次的月曆七欄：320 寬原本每格只剩 31px（預約頁同寬 38px），外框與卡片內距各收 4px（2026-10-12）。 */
   .parent-visit-shell { width: calc(100% - 32px); }
   .parent-visit-card { padding: 16px; }
-  .parent-visit-details > div { grid-template-columns: 1fr; gap: 4px; }
+  .parent-visit-details > div, .parent-visit-when > div { grid-template-columns: 1fr; gap: 4px; }
   .parent-visit-actions .button { width: 100%; padding-inline: 16px; }
 }
 .parent-visit-fields{display:grid;gap:4px}

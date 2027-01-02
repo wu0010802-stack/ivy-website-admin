@@ -6,6 +6,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { button, cleanup, mockGet, mockPost, visit as admissionsVisit } from './admissionsTestKit'
 import { caseRoutes, mountRoutes, pastSlot, visitCase, VISIT_ID } from './visitCaseKit'
 import { testUser } from './fixtures'
+import { boxText } from './visitCaseKit'
 import { defineComponent } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -312,8 +313,8 @@ describe('2026-09-29 第六輪 UX：案件頁與下一筆', () => {
       await flushPromises()
       const [message, title, options] = prompt.mock.calls[0]!
       expect(title).toBe('取消這筆預約？')
-      expect(String(message)).toContain('名額會釋出')
-      expect(String(message)).toContain('請電話通知家長')
+      expect(boxText(message)).toContain('名額會釋出')
+      expect(boxText(message)).toContain('請電話通知家長')
       expect(options).toMatchObject({ confirmButtonText: '取消預約', confirmButtonClass: 'el-button--danger' })
     })
   })

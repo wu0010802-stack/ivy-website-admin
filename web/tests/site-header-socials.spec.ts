@@ -19,6 +19,7 @@ vi.stubGlobal('useRoute', () => ({ path: '/' }))
 // 記住的校區 cookie（ivy_campus）：測試用一個可替換的 ref 代替 useCookie。
 const rememberedCookie = ref<unknown>(undefined)
 vi.stubGlobal('useCookie', () => rememberedCookie)
+vi.stubGlobal('useState', (_key: string, init: () => unknown) => ref(init()))
 vi.stubGlobal('useRememberedCampus', useRememberedCampus)
 
 const site = fixture as unknown as SiteContent
@@ -57,9 +58,9 @@ describe('SiteHeader 選單預設校區（cookie ivy_campus）', () => {
     const app = createSSRApp({ render: () => h(SiteHeader as Component, { content }) })
     app.component('NuxtLink', NuxtLink)
     const html = await renderToString(app)
-    expect(html).toContain('href="tel:07-000-1234"')
+    expect(html).toContain('href="tel:070001234"')
     expect(html).toContain(`${first.name}參觀專線`)
-    expect(html).not.toContain(`href="tel:${site.siteMeta.headerPhone.number}"`)
+    expect(html).not.toContain(`href="tel:${site.siteMeta.headerPhone.number.replace(/-/g, '')}"`)
   })
 
   it('不認得的值忽略，沿用 headerPhone 對應的那一校', async () => {

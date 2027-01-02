@@ -32,7 +32,7 @@ from app.booking.outbox import (
 from app.config import Settings
 from app.notifications import line as line_api
 from app.notifications.models import LineParentCampusAccount, LinePnpMessage
-from app.notifications.parent_email import ParentEmail, _deadline_text
+from app.notifications.parent_email import ParentEmail, _deadline_text, visit_when
 
 logger = logging.getLogger("app.line")
 
@@ -80,8 +80,19 @@ def template_body(mail: ParentEmail) -> dict:
         detail += f"（{mail.start_time:%H:%M}–{mail.end_time:%H:%M}）"
     if mail.campus_address and mail.kind != PARENT_VISIT_CANCELLED:
         detail += f"；地址：{mail.campus_address}"
+    if mail.kind == PARENT_VISIT_CHANGED:
+        if mail.previous_date and mail.previous_start:
+            detail += f"；原本是 {visit_when(mail.previous_date, mail.previous_start)}"
+        elif mail.details_changed:
+            detail += "；資料已更新，參觀時間不變"
+        if mail.new_link and mail.manage_url:
+            detail += "；先前的修改連結已失效"
     if mail.kind != PARENT_VISIT_CANCELLED:
-        if mail.manage_url and mail.change_deadline:
+        if mail.manage_url and not mail.can_reschedule:
+            call = f"請來電 {mail.campus_phone}" if mail.campus_phone else "請來電洽詢"
+            before = f"{_deadline_text(mail.change_deadline)} 前可" if mail.change_deadline else "可"
+            detail += f"；要改時間，{call}；{before}按「查看詳情」修改資料或取消"
+        elif mail.manage_url and mail.change_deadline:
             detail += f"；{_deadline_text(mail.change_deadline)} 前可按「查看詳情」改期或取消"
         elif mail.manage_url:
             detail += "；要改期或取消，請按「查看詳情」"
@@ -95,7 +106,9 @@ def template_body(mail: ParentEmail) -> dict:
     body["items"] = items
 
     # 取消：按鈕開重新預約頁（分校停用就沒有）；其他：開修改連結（過了修改期限就沒有）。
-    url = mail.rebook_url if mail.kind == PARENT_VISIT_CANCELLED else mail.manage_url
+    # 不是自選場次的學校不能線上預約，也不放重新預約頁。
+    rebook_url = mail.rebook_url if mail.can_reschedule else None
+    url = rebook_url if mail.kind == PARENT_VISIT_CANCELLED else mail.manage_url
     if url and len(url) <= MAX_BUTTON_URL:
         body["buttons"] = [{"buttonKey": BUTTON_DETAILS, "url": url}]
     return body

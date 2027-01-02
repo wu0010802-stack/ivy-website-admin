@@ -166,6 +166,21 @@ def _positive_int(value: object) -> int | None:
     return number if number > 0 else None
 
 
+def _quarter_turned(stream: dict) -> bool:
+    """手機直拍的影片常存成橫的像素加一個旋轉標記，播放時才轉正；寬高要記轉正後的，官網才會用直的框。
+    新版 ffprobe 寫在 side data，舊版寫在 rotate 標籤。"""
+    side_data = stream.get("side_data_list")
+    tags = stream.get("tags")
+    values = [item.get("rotation") for item in side_data if isinstance(item, dict)] if isinstance(side_data, list) else []
+    values.append(tags.get("rotate") if isinstance(tags, dict) else None)
+    for value in values:
+        try:
+            return round(float(value)) % 180 == 90  # type: ignore[arg-type]
+        except (TypeError, ValueError, OverflowError):
+            continue
+    return False
+
+
 def probe_video(video_path: Path) -> VideoProbe:
     """用 ffprobe 讀影片的寬高與時長。ffprobe 不存在、逾時或讀不懂都回全
     None——這些是補充資訊，不能因此讓上傳失敗（抽 poster 另有 ffmpeg 把關）。
@@ -181,7 +196,7 @@ def probe_video(video_path: Path) -> VideoProbe:
                 "-select_streams",
                 "v:0",
                 "-show_entries",
-                "stream=width,height:format=duration",
+                "stream=width,height:stream_side_data=rotation:stream_tags=rotate:format=duration",
                 "-of",
                 "json",
                 str(video_path),
@@ -210,9 +225,12 @@ def probe_video(video_path: Path) -> VideoProbe:
         duration = None
     if duration is not None and not duration > 0:
         duration = None
+    width, height = _positive_int(stream.get("width")), _positive_int(stream.get("height"))
+    if _quarter_turned(stream):
+        width, height = height, width
     return VideoProbe(
-        width=_positive_int(stream.get("width")),
-        height=_positive_int(stream.get("height")),
+        width=width,
+        height=height,
         duration_seconds=round(duration, 2) if duration is not None else None,
     )
 

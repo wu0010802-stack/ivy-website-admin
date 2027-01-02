@@ -2,6 +2,10 @@
 import type { SiteContent } from '~/types/site-content'
 import { siteLink } from '~/utils/site-links'
 import { footerPrivacyEntry } from '~/utils/privacy-policy'
+import { telHref } from '~/utils/tel-href'
+import { isPlainLeftClick } from '~/utils/campusPhotoMorph'
+import { copyrightThisYear } from '~/utils/copyright'
+import { taipeiIsoDate } from '~/utils/taipei-date'
 
 const props = defineProps<{ content: SiteContent }>()
 const campuses = computed(() => props.content.campuses)
@@ -14,13 +18,24 @@ const links = computed(() => props.content.footer.links.flatMap((item) => {
 const privacyNotice = computed(() => props.content.booking.privacyNotice ?? null)
 // 政策已發布：頁尾放固定的「隱私權政策」連結，取代個資使用說明的對話框按鈕（避免兩個隱私入口）。
 const privacyEntry = computed(() => footerPrivacyEntry(Boolean(props.content.privacyPolicy), Boolean(privacyNotice.value)))
+const copyright = computed(() => copyrightThisYear(props.content.footer.copyright ?? '', Number.parseInt(taipeiIsoDate(), 10)))
+
+// 連到目前這一頁的 NuxtLink 不會導覽也不會捲動：改成瞬間回到頂端（同頁首膠囊校徽，不用 smooth）。
+// 鍵盤觸發（detail 為 0）時焦點一起移到內容開頭，不留在頁尾。
+const route = useRoute()
+function onSamePageClick(event: MouseEvent, path: string) {
+  if (route.path !== path || !isPlainLeftClick(event)) return
+  event.preventDefault()
+  window.scrollTo({ top: 0, behavior: 'auto' })
+  if (event.detail === 0) document.getElementById('main')?.focus({ preventScroll: true })
+}
 </script>
 
 <template>
   <footer class="footer" data-cta-entry="footer">
     <div class="container footer-main">
       <div class="footer-brand">
-        <NuxtLink to="/" class="footer-name">
+        <NuxtLink to="/" class="footer-name" @click="onSamePageClick($event, '/')">
           {{ content.footer.brandName }}<span lang="en">{{ content.footer.brandNameEn }}</span>
         </NuxtLink>
         <p>{{ content.footer.tagline }}</p>
@@ -41,14 +56,14 @@ const privacyEntry = computed(() => footerPrivacyEntry(Boolean(props.content.pri
           <li v-for="c in campuses" :key="c.key" :data-campus-key="c.key">
             <span class="footer-campus-name">{{ c.name }}</span>
             <span class="footer-campus-area">{{ c.district }}</span>
-            <a v-if="c.phone" class="footer-campus-phone" :href="`tel:${c.phone}`" :aria-label="`撥打${c.name}電話 ${c.phone}`">{{ c.phone }}</a>
+            <a v-if="c.phone" class="footer-campus-phone" :href="telHref(c.phone)" :aria-label="`撥打${c.name}電話 ${c.phone}`">{{ c.phone }}</a>
           </li>
         </ul>
       </div>
     </div>
     <div v-if="content.footer.copyright || content.footer.bottomNote || privacyEntry !== 'none'" class="container footer-bottom">
-      <span v-if="content.footer.copyright">{{ content.footer.copyright }}</span>
-      <NuxtLink v-if="privacyEntry === 'policy-link'" to="/privacy" class="footer-privacy-link">隱私權政策</NuxtLink>
+      <span v-if="copyright">{{ copyright }}</span>
+      <NuxtLink v-if="privacyEntry === 'policy-link'" to="/privacy" class="footer-privacy-link" @click="onSamePageClick($event, '/privacy')">隱私權政策</NuxtLink>
       <PrivacyNoticeDialog v-else-if="privacyEntry === 'notice-dialog' && privacyNotice" :notice="privacyNotice" trigger-class="footer-privacy" />
       <span v-if="content.footer.bottomNote">{{ content.footer.bottomNote }}</span>
     </div>

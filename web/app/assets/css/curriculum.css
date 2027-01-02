@@ -66,6 +66,17 @@
 .cur.is-live [data-reveal]:not(.is-in) { opacity: 0; transform: translateY(28px); }
 .cur.is-live [data-reveal]:not(.is-in) .cur-blot { opacity: 0; transform: scale(.4) rotate(-10deg); }
 
+/* 列印（2027-01-01）：沒捲到的內容還藏著、照片還沒暈開，直接印會是白紙；印的時候一律顯示。
+   頁首是固定的，會每一頁重複壓在內容上，不印（同入學頁）。 */
+@media print {
+  :global(.header:has(~ main.cur)) { display: none; }
+  .cur.is-live [data-reveal] { transition: none; }
+  .cur.is-live [data-reveal]:not(.is-in) { opacity: 1; transform: none; }
+  .cur-frame.has-mask { --bloom: 468%; transition: none; }
+  /* 紙紋與顏料團是背景圖，列印時不印卻會變成白色蓋住字和照片 */
+  .cur-grain, .cur-blot { display: none; }
+}
+
 /* ---------- 共用 ---------- */
 .cur-sec { padding-block: clamp(72px, 8.5vw, 124px); }
 .cur-kicker { display: flex; align-items: center; gap: 12px; margin: 0 0 20px; font: 600 var(--fs-xs)/1 var(--font-date); letter-spacing: .2em; text-transform: uppercase; color: var(--leaf); }

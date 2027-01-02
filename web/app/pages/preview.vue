@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { watch } from 'vue'
 import type { DraftPreviewRender } from '~/composables/useDraftPreview'
-import { taipeiToday } from '~/utils/news-content'
+import { findArticle, taipeiToday } from '~/utils/news-content'
 import {
   isLivePreview,
   isPreviewEmbed,
@@ -8,6 +9,7 @@ import {
   PREVIEW_MOBILE_WIDTH,
   previewDate,
   previewFrameSrc,
+  previewNewsQuery,
   previewPage,
   previewViewport,
   type PreviewViewport
@@ -28,7 +30,7 @@ useHead({
 
 // ?page=admission 入學資訊頁、?page=privacy 隱私權政策、?page=visit
 // 預約頁的同意說明、?page=curriculum 特色教學頁、?page=about 關於常春藤頁、?page=environment 常春藤環境頁（校園探索）、
-// ?page=news 最新消息列表頁，其餘預覽首頁。?viewport=mobile 用手機寬度看，?date= 換
+// ?page=news 最新消息列表頁（加 &article=<id> 是單篇），其餘預覽首頁。?viewport=mobile 用手機寬度看，?date= 換
 // 判斷消息上下架的日期（參數規則在 utils/draft-preview.ts）。
 // ?embed=1&live=1：後台內容編輯頁右側的即時預覽（2026-10-06 方向 D）。後台把還沒存的表單
 // 用 postMessage 傳進來，只放在這一頁的記憶體裡（不進網址、storage 或任何快取），蓋在已存
@@ -76,6 +78,8 @@ const rendered = computed(() => {
   return lastRendered
 })
 const draft = computed(() => rendered.value?.content ?? null)
+const articleId = computed(() => (typeof route.query.article === 'string' ? route.query.article : ''))
+const article = computed(() => (articleId.value ? findArticle(draft.value?.news.articles ?? [], articleId.value) : undefined))
 const hiddenNews = computed(() => rendered.value?.hiddenNews ?? [])
 
 function setQuery(patch: Record<string, string | undefined>) {
@@ -120,6 +124,34 @@ async function showLiveDraft(next: LiveDraft, receiver: LiveReceiver) {
 function stayOnPreview(event: MouseEvent) {
   if (event.target instanceof Element && event.target.closest('a[href]')) event.preventDefault()
 }
+
+// 消息連結留在預覽裡看（utils/draft-preview.ts 的 previewNewsQuery）；即時預覽整頁不換頁，不在這裡處理。
+async function openNewsInPreview(event: MouseEvent) {
+  if (live || event.defaultPrevented || !(event.target instanceof Element)) return
+  const link = event.target.closest<HTMLAnchorElement>('a[href]')
+  const query = link && link.origin === location.origin ? previewNewsQuery(link.pathname, link.search, route.query) : null
+  if (!query) return
+  event.preventDefault()
+  if (event.ctrlKey || event.metaKey || event.shiftKey) {
+    window.open(router.resolve({ query }).href, '_blank')
+    return
+  }
+  await router.push({ query })
+  window.scrollTo(0, 0)
+}
+
+// 頁首固定在視窗頂端，會被預覽列蓋住：讓到預覽列底下。預覽列會換行，量實際高度（2027-01-01）。
+const banner = ref<HTMLElement | null>(null)
+const bannerHeight = ref(0)
+let bannerObserver: ResizeObserver | null = null
+watch(banner, (el) => {
+  bannerObserver?.disconnect()
+  bannerObserver = null
+  bannerHeight.value = el?.offsetHeight ?? 0
+  if (!el || typeof ResizeObserver === 'undefined') return
+  bannerObserver = new ResizeObserver(() => { bannerHeight.value = el.offsetHeight })
+  bannerObserver.observe(el)
+}, { flush: 'post' })
 
 // 第二道防線：官網元件自己呼叫 navigateTo／router.push（例如首頁五校「預約參觀」的照片接續換頁）
 // 不經過連結點擊，攔不到。即時模式下一律不准離開 /preview：離開會卸載這一頁、拆掉訊息 listener，
@@ -178,11 +210,12 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   unmounted = true
   stopLive?.()
+  bannerObserver?.disconnect()
 })
 </script>
 
 <template>
-  <div class="preview-shell">
+  <div class="preview-shell" :style="{ '--preview-banner': `${bannerHeight}px` }" @click.capture="openNewsInPreview">
     <!-- 三種提示都是 <main id="main">：「跳至主要內容」才有目標（2026-12-24）。 -->
     <main v-if="status === 'checking'" id="main" class="preview-notice" tabindex="-1">
       <p>正在確認管理身分…</p>
@@ -195,7 +228,7 @@ onBeforeUnmount(() => {
       <p>草稿內容沒有讀到，請重新整理這一頁。</p>
     </main>
     <template v-else-if="draft">
-      <div v-if="!embedded" class="preview-banner" role="note">
+      <div v-if="!embedded" ref="banner" class="preview-banner" role="note">
         <p>草稿預覽 · 尚未發布的內容，僅管理者可見</p>
         <div class="preview-tools">
           <div class="preview-switch" role="group" aria-label="預覽寬度">
@@ -227,6 +260,10 @@ onBeforeUnmount(() => {
         <CurriculumContent v-else-if="page === 'curriculum'" :page="draft.curriculumPage" />
         <AboutContent v-else-if="page === 'about'" :campuses="draft.campuses" :page="draft.aboutPage" :anniversary="anniversaryEnabled(draft.siteMeta)" :admission="admissionEnabled(draft.siteMeta)" />
         <EnvironmentContent v-else-if="page === 'environment'" :campuses="draft.campuses" :page="draft.environmentPage" :day-moments="draft.dayExperience.moments.length" :admission="admissionEnabled(draft.siteMeta)" />
+        <NewsArticleContent v-else-if="page === 'news' && article" :key="article.id" :article="article" :news="draft.news" :campuses="draft.campuses" />
+        <main v-else-if="page === 'news' && articleId" id="main" tabindex="-1">
+          <div class="container breadcrumb">{{ date === today ? '今天' : date }}不會顯示這則消息。<NuxtLink to="/news">回消息列表</NuxtLink></div>
+        </main>
         <NewsIndexContent v-else-if="page === 'news'" :news="draft.news" :campuses="draft.campuses" :today="date" />
         <PrivacyPolicyContent v-else-if="page === 'privacy' && draft.privacyPolicy" :policy="draft.privacyPolicy" />
         <main v-else-if="page === 'privacy'" id="main" tabindex="-1">
@@ -269,6 +306,23 @@ onBeforeUnmount(() => {
   text-align: center;
   padding: 8px 16px;
   font-size: var(--fs-sm);
+}
+.preview-shell :deep(.header) {
+  top: var(--preview-banner);
+}
+/* 環境頁釘在頁首下緣的舞台跟著往下讓（頁首高度見 environment.css 的 --renv-hh） */
+.preview-shell :deep(.renv) {
+  --renv-hh: calc(93px + var(--preview-banner));
+}
+@media (max-width: 900px) {
+  .preview-shell :deep(.renv) {
+    --renv-hh: calc(81px + var(--preview-banner));
+  }
+}
+@media (max-width: 760px) {
+  .preview-shell :deep(.renv) {
+    --renv-hh: calc(79px + var(--preview-banner));
+  }
 }
 .preview-banner p {
   margin: 0;

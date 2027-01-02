@@ -4,7 +4,7 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Body, Cookie, Depends, Header, HTTPException, Request, Response, status
+from fastapi import APIRouter, Body, Cookie, Depends, Header, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
@@ -156,6 +156,10 @@ def _already_booked(message: str) -> HTTPException:
     return _conflict("ALREADY_BOOKED", message)
 
 
+def _campus_phone(profile: dict) -> str | None:
+    return str(profile.get("phone") or "").strip() or None
+
+
 async def _parent_output(db: AsyncSession, visit_request: VisitRequest) -> ParentVisitRequestOut:
     campus = await db.get(Campus, visit_request.campus_key)
     config = await db.get(BookingConfig, visit_request.campus_key)
@@ -165,7 +169,7 @@ async def _parent_output(db: AsyncSession, visit_request: VisitRequest) -> Paren
         deadline_hours=await change_deadline_hours(db, visit_request.campus_key),
         campus_name=str(profile.get("name") or "").strip() or (campus.name if campus is not None else ""),
         campus_active=campus is None or campus.active,
-        campus_phone=str(profile.get("phone") or "").strip() or None,
+        campus_phone=_campus_phone(profile),
         slots_open=config is not None and config.mode == BookingMode.SLOTS,
         day_closed=await day_closed(db, visit_request),
     )
@@ -188,10 +192,7 @@ async def exchange_parent_token(
         await db.rollback()
         # 開啟另一條失效連結時，也清除這個瀏覽器上一筆案件的 cookie，
         # 避免重新整理後意外顯示上一筆預約。
-        response.delete_cookie(
-            PARENT_SESSION_COOKIE, path="/", httponly=True,
-            secure=request.app.state.settings.environment == "production", samesite="lax",
-        )
+        _clear_parent_session(response, request)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "TOKEN_INVALID", "message": "連結已失效或過期"},
@@ -214,6 +215,13 @@ def _set_parent_session(response: Response, request: Request, raw_session_token:
     )
 
 
+def _clear_parent_session(response: Response, request: Request) -> None:
+    response.delete_cookie(
+        PARENT_SESSION_COOKIE, path="/", httponly=True,
+        secure=request.app.state.settings.environment == "production", samesite="lax",
+    )
+
+
 # 這台裝置記住預約（2026-11-16，docs/specs/2026-11-16-cookie-features-design.md §3、booking/remember.py）。
 # 三個端點都要 X-Ivy-Parent（和其他家長端點同一道跨站防線與限流）。
 
@@ -222,6 +230,12 @@ def _forget(request: Request, *, status_code: int = status.HTTP_204_NO_CONTENT) 
     out = Response(status_code=status_code, headers={"Cache-Control": "private, no-store"})
     remember.clear_cookie(out, request.app.state.settings)
     return out
+
+
+async def _remembers(db: AsyncSession, remembered: str | None, visit_request_id: uuid.UUID) -> bool:
+    """這台裝置記住的是不是這一筆：從信裡開連結的共用電腦、記著另一筆預約的裝置都不算。"""
+    found = await access_service.visit_request_for_token(db, remembered) if remembered else None
+    return found is not None and found.id == visit_request_id
 
 
 @router.get(
@@ -234,6 +248,7 @@ async def get_remembered_visit(
     request: Request,
     response: Response,
     remembered: str | None = Cookie(default=None, alias=remember.REMEMBER_COOKIE),
+    check: bool = Query(default=False, description="只是送單前後核對，畫面沒有顯示那一列：不計入顯示次數"),
     db: AsyncSession = Depends(get_db_session),
 ):
     """只回日期、場次與校區。案件已不是「已確認」（取消、完成、未到場時連結也已撤銷）、場次已結束、
@@ -250,16 +265,27 @@ async def get_remembered_visit(
     ):
         return _forget(request)
     campus = await db.get(Campus, visit_request.campus_key)
-    # 使用次數（2026-11-19 §7）：預約頁顯示了「您已預約…」那一列。
-    await remembered_stats.record_safely(db, visit_request, "shown")
-    await db.commit()
+    profile = await content_service.published_payload(db, "campus_profile", visit_request.campus_key) or {}
+    closed = await day_closed(db, visit_request)
+    hours = await change_deadline_hours(db, visit_request.campus_key)
+    token = await access_service.active_access_token(db, visit_request.id)
+    # 使用次數（2026-11-19 §7）：預約頁或管理頁顯示了「您已預約…」那一列。
+    if not check:
+        await remembered_stats.record_safely(db, visit_request, "shown")
+        await db.commit()
     response.headers["Cache-Control"] = "private, no-store"
+    # 改期（包含園方代改）會延長連結：cookie 跟著校正，才不會比連結早消失。
+    if token is not None:
+        remember.set_cookie(response, request.app.state.settings, remembered, token.expires_at)
     return RememberedVisitOut(
         campus_key=visit_request.campus_key,
         campus_name=campus.name if campus is not None else visit_request.campus_key,
         slot_date=slot.slot_date,
         start_time=slot.start_time,
         end_time=slot.end_time,
+        day_closed=closed,
+        can_modify=parent_change_open(visit_request, hours, day_closed=closed),
+        campus_phone=_campus_phone(profile),
     )
 
 
@@ -302,16 +328,41 @@ async def open_remembered_visit(
 async def forget_remembered_visit(
     request: Request,
     remembered: str | None = Cookie(default=None, alias=remember.REMEMBER_COOKIE),
+    session_token: str | None = Cookie(default=None, alias=PARENT_SESSION_COOKIE),
     db: AsyncSession = Depends(get_db_session),
 ) -> Response:
-    """「不是我」：這台裝置不再記住預約。只清 cookie，不動預約本身與修改連結。"""
+    """「不是我」：這台裝置不再記住預約。這台裝置登入的是同一筆時一起登出；不動預約本身與修改連結。"""
+    out = _forget(request)
     if remembered:
         # 使用次數（2026-11-19 §7）：只在 cookie 還對得到案件時記，查不到就只清 cookie。
         visit_request = await access_service.visit_request_for_token(db, remembered)
         if visit_request is not None:
+            # 先撤銷再記次數：和 open 取鎖的順序相同，兩邊同時按才不會互等。
+            if session_token and await access_service.revoke_session(db, session_token, visit_request.id):
+                _clear_parent_session(out, request)
             await remembered_stats.record_safely(db, visit_request, "dismissed")
             await db.commit()
-    return _forget(request)
+    return out
+
+
+@router.delete(
+    "/public/visit-manage/session",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_parent_request)],
+)
+async def end_parent_session(
+    request: Request,
+    session_token: str | None = Cookie(default=None, alias=PARENT_SESSION_COOKIE),
+    db: AsyncSession = Depends(get_db_session),
+) -> Response:
+    """管理頁「結束並清除這台裝置的登入」：登出並忘記這台裝置記住的預約（只登出的話，從預約頁的提示列
+    又能直接打開）。不動預約本身與修改連結。"""
+    if session_token:
+        await access_service.revoke_session(db, session_token)
+        await db.commit()
+    out = _forget(request)
+    _clear_parent_session(out, request)
+    return out
 
 
 @router.get("/public/visit-manage/me", response_model=ParentVisitRequestOut)
@@ -377,6 +428,7 @@ async def parent_reschedule(
     response: Response,
     request: Request,
     session_token: str | None = Cookie(default=None, alias=PARENT_SESSION_COOKIE),
+    remembered: str | None = Cookie(default=None, alias=remember.REMEMBER_COOKIE),
     db: AsyncSession = Depends(get_db_session),
 ) -> ParentVisitRequestOut:
     response.headers["Cache-Control"] = "private, no-store"
@@ -424,7 +476,12 @@ async def parent_reschedule(
     except workflow_service.InvalidTransition as exc:
         await db.rollback()
         raise _conflict("INVALID_TRANSITION", exc.message) from exc
+    # 改到較晚的場次會延長連結：這台裝置記住的是這一筆時，cookie 的期限跟著延。
+    token = await access_service.active_access_token(db, visit_request_id)
+    renewed_until = token.expires_at if token is not None and await _remembers(db, remembered, visit_request_id) else None
     await db.commit()
+    if renewed_until is not None:
+        remember.set_cookie(response, request.app.state.settings, remembered, renewed_until)
     await count_case_change(request, PARENT_RESCHEDULE_PER_CASE, visit_request_id)
     await db.refresh(visit_request, attribute_names=["slot"])
     return await _parent_output(db, visit_request)
@@ -458,9 +515,8 @@ async def parent_update_details(
     await require_change_window(db, visit_request, locked=True, session_token=session_token)
     settings = request.app.state.settings
     link_before = await access_service.active_access_token(db, visit_request_id)
-    # 只換「本來就記著這一筆」的裝置：從信裡開連結的共用電腦、記著另一筆預約的裝置都不動。
-    remembered_visit = await access_service.visit_request_for_token(db, remembered) if remembered else None
-    remembers_this = remembered_visit is not None and remembered_visit.id == visit_request_id
+    # 只換「本來就記著這一筆」的裝置。
+    remembers_this = await _remembers(db, remembered, visit_request_id)
     try:
         changed = await workflow_service.update_details_by_parent(
             db,
@@ -586,7 +642,7 @@ async def create_parent_access_link(
         # 沒設定寄信也照排，但下一輪背景工作會把這封標成略過（notifications/service._dispatch_parent_email：
         # 沒有寄信管道就回 False），之後才設好寄信也不會補寄；所以 emailed 在沒設定寄信時是 False，
         # 園方要自行把連結交給家長。
-        await enqueue_parent_email(db, visit_request, PARENT_VISIT_CHANGED)
+        await enqueue_parent_email(db, visit_request, PARENT_VISIT_CHANGED, change={"new_link": True})
     emailed = mail_parent and parent_email_enabled(request)
     fragment = access_service.manage_path(raw_token)
     # 家長點的是官網的改期頁，不是後台（2026-11-12：後台可能在獨立子網域）。

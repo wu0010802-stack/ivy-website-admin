@@ -8759,8 +8759,32 @@
           "current_mode": {
             "$ref": "#/components/schemas/BookingMode"
           },
+          "holidays": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HolidayCheckOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "impact": {
             "$ref": "#/components/schemas/BookingImpactOut"
+          },
+          "notify_recipients": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/BookingRecipientOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notify Recipients"
           }
         },
         "required": [
@@ -8789,6 +8813,37 @@
           "message"
         ],
         "title": "BookingReadinessReason",
+        "type": "object"
+      },
+      "BookingRecipientOut": {
+        "description": "會收到新預約通知的帳號。",
+        "properties": {
+          "all_campuses": {
+            "title": "All Campuses",
+            "type": "boolean"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "display_name",
+          "all_campuses"
+        ],
+        "title": "BookingRecipientOut",
         "type": "object"
       },
       "BrowserConversionOut": {
@@ -11379,6 +11434,16 @@
             "title": "Campaign",
             "type": "string"
           },
+          "line_sessions": {
+            "default": 0,
+            "title": "Line Sessions",
+            "type": "integer"
+          },
+          "phone_sessions": {
+            "default": 0,
+            "title": "Phone Sessions",
+            "type": "integer"
+          },
           "sessions": {
             "title": "Sessions",
             "type": "integer"
@@ -12239,6 +12304,16 @@
           },
           "booked_sessions": {
             "title": "Booked Sessions",
+            "type": "integer"
+          },
+          "line_sessions": {
+            "default": 0,
+            "title": "Line Sessions",
+            "type": "integer"
+          },
+          "phone_sessions": {
+            "default": 0,
+            "title": "Phone Sessions",
             "type": "integer"
           },
           "sessions": {
@@ -15329,6 +15404,43 @@
           "holidays"
         ],
         "title": "HolidayCalendarOut",
+        "type": "object"
+      },
+      "HolidayCheckOut": {
+        "description": "開放期間（今天到最遠開放天數）內，國定假日設成休假了沒。\n\n系統不另存辦公日曆，只知道各校匯入過的：unset 是別校已匯入、這校還沒設休假的日子；\nyears_not_imported 是這校完全沒匯入過的年度，那幾年有哪些假日要先匯入才知道。",
+        "properties": {
+          "date_from": {
+            "format": "date",
+            "title": "Date From",
+            "type": "string"
+          },
+          "date_to": {
+            "format": "date",
+            "title": "Date To",
+            "type": "string"
+          },
+          "unset": {
+            "items": {
+              "$ref": "#/components/schemas/UnsetHolidayOut"
+            },
+            "title": "Unset",
+            "type": "array"
+          },
+          "years_not_imported": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Years Not Imported",
+            "type": "array"
+          }
+        },
+        "required": [
+          "date_from",
+          "date_to",
+          "unset",
+          "years_not_imported"
+        ],
+        "title": "HolidayCheckOut",
         "type": "object"
       },
       "HolidayIn": {
@@ -20251,6 +20363,49 @@
         "title": "NotificationSlotOut",
         "type": "object"
       },
+      "NotifiedVisitOut": {
+        "description": "這天的停課通知已經寄給家長、預約仍是已確認的案件：取消休假後要去電說明照常參觀。",
+        "properties": {
+          "end_time": {
+            "format": "time",
+            "title": "End Time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "parent_name": {
+            "title": "Parent Name",
+            "type": "string"
+          },
+          "phone": {
+            "title": "Phone",
+            "type": "string"
+          },
+          "slot_date": {
+            "format": "date",
+            "title": "Slot Date",
+            "type": "string"
+          },
+          "start_time": {
+            "format": "time",
+            "title": "Start Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "parent_name",
+          "phone",
+          "slot_date",
+          "start_time",
+          "end_time"
+        ],
+        "title": "NotifiedVisitOut",
+        "type": "object"
+      },
       "OfficeHoursOut": {
         "properties": {
           "hours": {
@@ -25170,6 +25325,27 @@
             "title": "Campus Name",
             "type": "string"
           },
+          "campus_phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campus Phone"
+          },
+          "can_modify": {
+            "default": true,
+            "title": "Can Modify",
+            "type": "boolean"
+          },
+          "day_closed": {
+            "default": false,
+            "title": "Day Closed",
+            "type": "boolean"
+          },
           "end_time": {
             "format": "time",
             "title": "End Time",
@@ -27969,6 +28145,25 @@
         "title": "TransitionRequest",
         "type": "object"
       },
+      "UnsetHolidayOut": {
+        "properties": {
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "name"
+        ],
+        "title": "UnsetHolidayOut",
+        "type": "object"
+      },
       "UserCapabilitiesRequest": {
         "properties": {
           "capabilities": {
@@ -28870,6 +29065,13 @@
             "title": "Created Slots",
             "type": "integer"
           },
+          "notified_visits": {
+            "items": {
+              "$ref": "#/components/schemas/NotifiedVisitOut"
+            },
+            "title": "Notified Visits",
+            "type": "array"
+          },
           "reopened_slots": {
             "title": "Reopened Slots",
             "type": "integer"
@@ -29117,6 +29319,11 @@
               }
             ],
             "title": "Reason"
+          },
+          "requested_by_parent": {
+            "default": false,
+            "title": "Requested By Parent",
+            "type": "boolean"
           }
         },
         "title": "VisitRequestCancelRequest",
@@ -49907,7 +50114,7 @@
     },
     "/api/website/v1/admin/visit-requests/{visit_request_id}/cancel": {
       "post": {
-        "description": "本文可省略；有填原因就記在案件歷程。",
+        "description": "本文可省略；有填原因就記在案件歷程。requested_by_parent＝家長要求取消，由同仁代按。",
         "operationId": "cancel_visit_request_api_website_v1_admin_visit_requests__visit_request_id__cancel_post",
         "parameters": [
           {
@@ -51108,7 +51315,7 @@
     },
     "/api/website/v1/admin/visit-schedule/{campus_key}/exceptions/{exception_id}": {
       "delete": {
-        "description": "取消休假：重開因休假關閉的時段、依規則補上當天場次；手動關閉的不動。",
+        "description": "取消休假：重開因休假關閉的時段、依規則補上當天場次；手動關閉的不動。\n已經寄出的停課通知收不回，回應列出要去電說明的家長。",
         "operationId": "remove_visit_exception_api_website_v1_admin_visit_schedule__campus_key__exceptions__exception_id__delete",
         "parameters": [
           {
@@ -51186,6 +51393,95 @@
           }
         },
         "summary": "Remove Visit Exception",
+        "tags": [
+          "booking"
+        ]
+      }
+    },
+    "/api/website/v1/admin/visit-schedule/{campus_key}/exceptions/{exception_id}/notified-visits": {
+      "get": {
+        "description": "取消休假前的試算：哪些家長已收到那天的停課通知，取消後要去電說明照常參觀。",
+        "operationId": "list_notified_visits_api_website_v1_admin_visit_schedule__campus_key__exceptions__exception_id__notified_visits_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "campus_key",
+            "required": true,
+            "schema": {
+              "title": "Campus Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "exception_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Exception Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-csrf-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_admin_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/NotifiedVisitOut"
+                  },
+                  "title": "Response List Notified Visits Api Website V1 Admin Visit Schedule  Campus Key  Exceptions  Exception Id  Notified Visits Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Notified Visits",
         "tags": [
           "booking"
         ]
@@ -53747,6 +54043,22 @@
               ],
               "title": "Ivy Parent Session"
             }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_visit_remember",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Visit Remember"
+            }
           }
         ],
         "requestBody": {
@@ -53787,9 +54099,68 @@
         ]
       }
     },
+    "/api/website/v1/public/visit-manage/session": {
+      "delete": {
+        "description": "管理頁「結束並清除這台裝置的登入」：登出並忘記這台裝置記住的預約（只登出的話，從預約頁的提示列\n又能直接打開）。不動預約本身與修改連結。",
+        "operationId": "end_parent_session_api_website_v1_public_visit_manage_session_delete",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Ivy-Parent",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Ivy-Parent"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_parent_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Parent Session"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "End Parent Session",
+        "tags": [
+          "parent-access"
+        ]
+      }
+    },
     "/api/website/v1/public/visit-remembered": {
       "delete": {
-        "description": "「不是我」：這台裝置不再記住預約。只清 cookie，不動預約本身與修改連結。",
+        "description": "「不是我」：這台裝置不再記住預約。這台裝置登入的是同一筆時一起登出；不動預約本身與修改連結。",
         "operationId": "forget_remembered_visit_api_website_v1_public_visit_remembered_delete",
         "parameters": [
           {
@@ -53823,6 +54194,22 @@
               ],
               "title": "Ivy Visit Remember"
             }
+          },
+          {
+            "in": "cookie",
+            "name": "ivy_parent_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ivy Parent Session"
+            }
           }
         ],
         "responses": {
@@ -53849,6 +54236,18 @@
         "description": "只回日期、場次與校區。案件已不是「已確認」（取消、完成、未到場時連結也已撤銷）、場次已結束、\n連結被園方重新產生或過期，都當作沒有，並清掉 cookie。",
         "operationId": "get_remembered_visit_api_website_v1_public_visit_remembered_get",
         "parameters": [
+          {
+            "description": "只是送單前後核對，畫面沒有顯示那一列：不計入顯示次數",
+            "in": "query",
+            "name": "check",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "只是送單前後核對，畫面沒有顯示那一列：不計入顯示次數",
+              "title": "Check",
+              "type": "boolean"
+            }
+          },
           {
             "in": "header",
             "name": "X-Ivy-Parent",

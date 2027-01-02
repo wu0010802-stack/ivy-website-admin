@@ -2,7 +2,7 @@
 import { campusFilms } from '~/utils/campusFilms'
 import { responsiveTourImage } from '~/utils/tour-image'
 import { eventTimeDetail, homeArticles, isSampleNews, NEWS_PATH, newsPath, safeWebUrl, sampleCoverage, taipeiToday, tidyNewsText, titleClauses, upcomingEvents, type SampleCoverage } from '~/utils/news-content'
-import { campusFilterOptions, countdownLabel, dateParts, homeFeed } from '~/utils/news-home'
+import { campusFilterOptions, countdownLabel, dateParts, homeFeed, monthDay } from '~/utils/news-home'
 import type { Campus, NewsArticle, NewsContent, NewsEvent } from '~/types/site-content'
 
 /**
@@ -79,9 +79,19 @@ function openList() {
   view.value = { kind: 'list' }
   showDialog()
 }
-function openEvent(item: NewsEvent) {
+// 換內容時原本有焦點的按鈕會跟著移除，焦點掉到 body：進詳情移到新標題，回清單移回剛才那一項。
+async function openEvent(item: NewsEvent) {
   view.value = { kind: 'events', item }
   showDialog()
+  await nextTick()
+  dialogEl.value?.querySelector<HTMLElement>('#home-news-dialog-title')?.focus()
+}
+async function backToList() {
+  const id = view.value?.kind === 'events' ? view.value.item.id : ''
+  view.value = { kind: 'list' }
+  await nextTick()
+  const index = Math.max(0, events.value.findIndex((item) => item.id === id))
+  dialogEl.value?.querySelectorAll<HTMLElement>('.hn-event')[index]?.focus()
 }
 function close() {
   dialogEl.value?.close()
@@ -103,10 +113,6 @@ function onDialogClick(event: MouseEvent) {
 }
 
 const formatDate = (date: string) => date.replaceAll('-', '.')
-const monthDay = (date: string) => {
-  const p = dateParts(date)
-  return `${p.month} 月 ${p.day} 日`
-}
 // 活動的時間與地點：時間只在園方填了開始時間時寫（不替園方寫「全天」）。
 const eventBrief = (item: NewsEvent) => [eventTimeDetail(item), item.location ?? ''].filter(Boolean).join(' · ')
 const imageFor = (item: NewsArticle, sizes: string) => responsiveTourImage(item.image, sizes, false, item.imageMedia)
@@ -187,7 +193,7 @@ const imageStyle = (item: NewsArticle) => (item.imageMedia?.position ? { objectP
               <figure :style="{ viewTransitionName: mediaName(feed.lead) }">
                 <ResponsivePicture v-bind="imageFor(feed.lead, leadSizes)" :style="imageStyle(feed.lead)" :alt="feed.lead.alt" loading="lazy" />
               </figure>
-              <p class="hn-meta"><b>{{ feed.lead.campus }}</b><span v-if="feed.lead.category">{{ feed.lead.category }}</span><span v-if="tagged(feed.lead, articlesSample)" class="hn-sample-tag">示意</span><time :datetime="feed.lead.date">{{ monthDay(feed.lead.date) }}</time></p>
+              <p class="hn-meta"><b>{{ feed.lead.campus }}</b><span v-if="feed.lead.category">{{ feed.lead.category }}</span><span v-if="tagged(feed.lead, articlesSample)" class="hn-sample-tag">示意</span><time :datetime="feed.lead.date">{{ monthDay(feed.lead.date, today) }}</time></p>
               <h3><NuxtLink :to="newsPath(feed.lead.id)"><span v-for="(part, k) in titleClauses(feed.lead.title)" :key="k" class="hn-clause">{{ part }}</span></NuxtLink></h3>
               <p class="hn-desc">{{ tidyNewsText(feed.lead.description) }}</p>
             </article>
@@ -199,7 +205,7 @@ const imageStyle = (item: NewsArticle) => (item.imageMedia?.position ? { objectP
                       <ResponsivePicture v-bind="imageFor(item, '124px')" :style="imageStyle(item)" :alt="item.alt" loading="lazy" />
                     </figure>
                     <div>
-                      <p class="hn-meta"><b>{{ item.campus }}</b><span v-if="item.category">{{ item.category }}</span><span v-if="tagged(item, articlesSample)" class="hn-sample-tag">示意</span><time :datetime="item.date">{{ monthDay(item.date) }}</time></p>
+                      <p class="hn-meta"><b>{{ item.campus }}</b><span v-if="item.category">{{ item.category }}</span><span v-if="tagged(item, articlesSample)" class="hn-sample-tag">示意</span><time :datetime="item.date">{{ monthDay(item.date, today) }}</time></p>
                       <h3><NuxtLink :to="newsPath(item.id)"><span v-for="(part, k) in titleClauses(item.title)" :key="k" class="hn-clause">{{ part }}</span></NuxtLink></h3>
                     </div>
                   </article>
@@ -214,7 +220,7 @@ const imageStyle = (item: NewsArticle) => (item.imageMedia?.position ? { objectP
                         <ResponsivePicture v-bind="imageFor(item, '124px')" :style="imageStyle(item)" :alt="item.alt" loading="lazy" />
                       </figure>
                       <div>
-                        <p class="hn-meta"><b>{{ item.campus }}</b><span v-if="item.category">{{ item.category }}</span><span v-if="tagged(item, articlesSample)" class="hn-sample-tag">示意</span><time :datetime="item.date">{{ monthDay(item.date) }}</time></p>
+                        <p class="hn-meta"><b>{{ item.campus }}</b><span v-if="item.category">{{ item.category }}</span><span v-if="tagged(item, articlesSample)" class="hn-sample-tag">示意</span><time :datetime="item.date">{{ monthDay(item.date, today) }}</time></p>
                         <h3><NuxtLink :to="newsPath(item.id)"><span v-for="(part, k) in titleClauses(item.title)" :key="k" class="hn-clause">{{ part }}</span></NuxtLink></h3>
                       </div>
                     </article>
@@ -252,6 +258,7 @@ const imageStyle = (item: NewsArticle) => (item.imageMedia?.position ? { objectP
           </div>
         </template>
         <template v-else-if="view?.kind === 'events'">
+          <button type="button" class="hn-more hn-back" @click="backToList">回活動清單</button>
           <span class="hn-kicker">{{ view.item.campus }}{{ isSample(view.item) ? ' · 活動示意' : '' }}</span>
           <h2 id="home-news-dialog-title" tabindex="-1">{{ view.item.title }}</h2>
           <p v-if="isSample(view.item)" class="hn-detail-date">日期未定</p>
@@ -302,6 +309,7 @@ const imageStyle = (item: NewsArticle) => (item.imageMedia?.position ? { objectP
 .hn-count.is-today::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--ivy-news-green); }
 .hn-event-card h3 { font-size: var(--fs-2xl); line-height: 1.4; margin-bottom: 10px; }
 .home-news .hn-clause { display: inline-block; }
+.hn-dialog .hn-back { margin-bottom: 14px; }
 .home-news .hn-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 0; font-size: var(--fs-sm); line-height: 1.7; }
 .home-news .hn-facts > span { display: inline-flex; align-items: center; gap: 6px; }
 .home-news .hn-facts .icon { width: 1.1em; height: 1.1em; }

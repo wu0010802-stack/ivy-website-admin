@@ -258,6 +258,12 @@ async def list_exceptions(db: AsyncSession, campus_key: str, *, since: date | No
     return list(result.scalars())
 
 
+async def get_exception(db: AsyncSession, campus_key: str, exception_id: uuid.UUID) -> VisitException | None:
+    return await db.scalar(
+        select(VisitException).where(VisitException.id == exception_id, VisitException.campus_key == campus_key)
+    )
+
+
 async def add_exception(
     db: AsyncSession, campus_key: str, exception_date: date, reason: str | None, created_by: uuid.UUID
 ) -> tuple[VisitException, int, int]:

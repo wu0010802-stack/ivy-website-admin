@@ -98,7 +98,9 @@ export function listStateQuery(s: ListState): Record<string, string> {
 // 10 碼純數字；搜尋字看起來像電話就先去掉符號再查，匯出也一樣。
 // 還在打國碼或前幾碼（+886、+88、09-）時照原字查：只剩「0」「88」會查出幾乎每一筆。
 export function searchTerm(raw: string): string {
-  const value = raw.trim()
+  // 輸入法切到全形時打的電話也要找得到；姓名照原字查，不轉。
+  const half = raw.normalize('NFKC').trim()
+  const value = /^[\d\s()+-]+$/.test(half) ? half : raw.trim()
   if (!/^[\d\s()+-]+$/.test(value)) return value
   const digits = value.replace(/\D/g, '')
   // 國碼可能帶「+」或沒帶（886912345678）；沒帶的要夠長才算，免得把號碼片段當國碼。

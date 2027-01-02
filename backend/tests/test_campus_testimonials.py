@@ -27,7 +27,7 @@ requires_ffmpeg = pytest.mark.skipif(
 )
 
 BASE = {
-    "name": "義華校", "district": "鳳山區", "address": "地址", "phone": "07", "facebook": "", "line": "",
+    "name": "義華校", "district": "鳳山區", "address": "地址", "phone": "07-000-0000", "facebook": "", "line": "",
 }
 
 

@@ -96,6 +96,6 @@ describe('五校線稿墨線版', () => {
     const visit = read('../app/assets/css/visit-booking.css')
     expect(rule(visit, '.visit-result-art ')).not.toMatch(/mix-blend-mode|filter:/)
     expect(rule(visit, '.visit-result-art.is-blend ')).toContain('mix-blend-mode:multiply')
-    expect(read('../app/components/VisitForm.vue')).toContain(`lineArtInkImage(selectedCampus, '220px')`)
+    expect(read('../app/components/VisitForm.vue')).toContain(`lineArtInkImage(shownCampus, '220px')`)
   })
 })

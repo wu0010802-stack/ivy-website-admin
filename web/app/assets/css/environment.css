@@ -128,7 +128,7 @@ html.renv-fx .renv-door.is-shut img{transform:scale(1.12)}
    拱窗＝同一幅大畫面用 clip-path 只露出中間偏右的一段（寬 34%），整幅往右移 --tx 讓拱靠右；打開時裁切放開、移回原位。
    --al＝拱的左緣（相對舞台）；--hbt＝章節積木的頂（舞台內容上下置中，所以要把剩下的高度 --lo 算進來）；
    --F＝大標的字級：拱左邊的空位 ÷ 最長那一行的字數（--n，元件給），最大是收好之後的 2 倍，也不超過章節積木以上的高度（--l 行）。 */
-@media (min-width:1100px) and (min-height:600px) and (prefers-reduced-motion:no-preference){
+@media screen and (min-width:1100px) and (min-height:600px) and (prefers-reduced-motion:no-preference){
   .renv:not(.renv-still) .renv-hero-stage{
     --q:1;--qt:1;--hb:98px;
     --tx:max(0px,min(var(--renv-cw) / 2 - 24px - var(--fw) * .34,(100vw - var(--fw)) / 2 - 2px));
@@ -262,7 +262,7 @@ html.renv-pin .renv-stops-side i{position:absolute;inset:0;background:var(--cb,v
 html.renv-pin .renv-stops-nav{display:flex;gap:6px;position:absolute;z-index:5;left:calc(var(--ww) + 54px);bottom:-13px}
 /* 進度：六顆小積木（形狀同各站的窗），目前這一站放大上色；觸控目標 48px */
 .renv-sn{display:grid;place-items:center;width:48px;height:48px;padding:0;border:0;border-radius:14px;background:none}
-.renv-sn i{display:block;width:26px;height:22px;border-radius:5px;background:rgb(var(--ink) / .3);transition:transform .35s var(--renv-ease),background-color .35s var(--renv-ease)}
+.renv-sn i{display:block;width:26px;height:22px;border-radius:5px;background:rgb(var(--ink) / .55);transition:transform .35s var(--renv-ease),background-color .35s var(--renv-ease)}
 .renv-sn .m-circle{width:22px;border-radius:50%}
 .renv-sn .m-arch{width:20px;height:25px;border-radius:10px 10px 3px 3px}
 .renv-sn .m-u{width:22px;border-radius:3px 3px 11px 11px}
@@ -511,6 +511,8 @@ html.renv-pin .renv-stops-nav{display:flex;gap:6px;position:absolute;z-index:5;l
   .renv :is(.renv-kicker,.renv-hb,.renv-win,.renv-hw-frame,.renv-feat-card,.renv-btn,.renv-plate,.renv-tour-tab,.renv-tour-panel,.renv-corner,.renv-panel-next,.renv-next-link,.renv-day){border:2px solid CanvasText}
   .renv :is(.renv-tour-tab[aria-selected="true"],.renv-corner[aria-pressed="true"]){forced-color-adjust:none;background:Highlight;color:HighlightText}
   .renv-day-rail{display:none}
+  .renv-sn i{forced-color-adjust:none;background:CanvasText}
+  .renv-sn[aria-current="true"] i{background:Highlight}
 }
 
 /* 舊版 Safari（iOS 15）的後備，只在不支援的瀏覽器成立，其他瀏覽器畫面不變。說明見 styles.css 檔尾、tests/legacy-safari-20261113.spec.ts。
@@ -521,4 +523,12 @@ html.renv-pin .renv-stops-nav{display:flex;gap:6px;position:absolute;z-index:5;l
 @supports not (grid-template-rows:subgrid){
   .renv-ci{display:block}
   html:not(.renv-pin) .renv-stop{display:block}
+}
+
+/* 列印（2027-01-01）：動態與釘住由腳本關掉（utils/environment-windows.ts 的 MOTION_QUERY／PIN_QUERY 只認螢幕），
+   這裡只補還關著的窗：不等腳本、也不留轉場。頁首是固定的，會每一頁重複壓在內容上，不印（同入學頁）。 */
+@media print{
+  .header:has(~ main.renv){display:none}
+  html.renv-fx .renv-door .renv-ph,html.renv-fx .renv-door.is-shut .renv-ph{clip-path:none;transition:none}
+  html.renv-fx .renv-door img,html.renv-fx .renv-door.is-shut img{transform:none;transition:none}
 }

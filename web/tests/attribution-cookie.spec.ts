@@ -116,7 +116,9 @@ describe('哪些請求算進站', () => {
     expect(isLandingRequest({ ...base, secFetchDest: 'empty', accept: 'text/html' })).toBe(false)
     expect(isLandingRequest({ ...base, method: 'HEAD', secFetchDest: 'document' })).toBe(false)
     expect(isLandingRequest({ ...base, isPublicPage: false, secFetchDest: 'document' })).toBe(false)
-    expect(isLandingRequest({ ...base, secFetchDest: 'document', purpose: 'prefetch' })).toBe(false)
+    // 2027-01-01：預抓的頁面點進來時不會再打一次伺服器，所以要算；預先渲染不算。
+    expect(isLandingRequest({ ...base, secFetchDest: 'document', purpose: 'prefetch' })).toBe(true)
+    expect(isLandingRequest({ ...base, secFetchDest: 'document', purpose: 'prefetch;prerender' })).toBe(false)
   })
 })
 

@@ -5,11 +5,12 @@ import { countEngagementAction } from '~/utils/engagement'
 import { createCarouselClock } from '~/utils/carouselClock'
 import { campusMapUrl } from '~/utils/site-links'
 import { canMorphCampusPhoto, isPlainLeftClick, morphCampusPhoto } from '~/utils/campusPhotoMorph'
-import { developSketch, keepSketches, paintSketchStill, pickLineArt, prepareSketch, releaseSketches, sketchRegistration, sketchScale, type CardSize, type DevelopHandle } from '~/utils/campusSketch'
+import { developSketch, keepSketches, paintSketchStill, pickLineArt, prepareSketch, releaseSketches, sketchRegistration, sketchScale, SKETCH_MAX_WAIT, whenImageLoaded, type CardSize, type DevelopHandle } from '~/utils/campusSketch'
 import type { Campus, CampusBoardContent } from '~/types/site-content'
 import { loadCampusBooking } from '~/composables/useCampusBooking'
 import { campusVisitCta, resolveBookingAction, type BookingAction } from '~/utils/booking-action'
 import { cancelScrollFrame, requestScrollFrame, type ScrollFrameTask } from '~/utils/scrollFrame'
+import { telHref } from '~/utils/tel-href'
 
 const props = defineProps<{ board: CampusBoardContent; campuses: Campus[] }>()
 const orderedCampuses = computed(() => props.board.campusOrder
@@ -39,7 +40,9 @@ const focused = ref(false)
 // 滑鼠停在下方校名／地址／預約欄時暫停：照片區照舊自動播放（2026-09-22 裁定），但「預約參觀Ｘ校」
 // 不能在游標底下換成別校（2026-09-29 評析實測停 12 秒連結換了 4 次，使用者同意改）。
 const hoveringDetails = ref(false)
-const paused = ref(false)
+// 家長自己選過學校（分頁、滑動、選單，或上次記住的）就停在那一校，播放鈕可以恢復（2027-01-01）：
+// 多數校的按鈕是直接撥號，自己換校會讓選好的那一校連電話一起換掉。沒選過照常輪播。
+const paused = ref(remembered.recall(rememberedKeys.value) !== null)
 // 手指正在水平拖曳照片（見 onPointerMove）；拖曳中暫停計時，手指底下的照片不會被自動換掉。
 const dragging = ref(false)
 const reducedMotion = ref(false)
@@ -59,6 +62,20 @@ let develop: DevelopHandle | null = null
 const lineArt = shallowRef(new Set<string>())
 // 第一張也先準備線稿；SSR 即標記，head 的 JS 標記啟用遮照片，避免 hydration／慢下載時先閃彩色。
 const initialSketch = ref(current.value && sketchRegistration(current.value) ? current.value.key : null)
+const mounted = ref(false)
+// 照片已經載好、線稿卻還沒來（網路很慢或沒有回應）：最多再等這麼久就直接露出照片，不留一塊空白。
+let lateSketchTimer: ReturnType<typeof setTimeout> | undefined
+function limitSketchWait() {
+  const key = initialSketch.value
+  const img = root.value?.querySelector<HTMLImageElement>('.photo-card.is-current img')
+  if (!key || !img) return
+  void whenImageLoaded(img).then(() => {
+    clearTimeout(lateSketchTimer)
+    lateSketchTimer = setTimeout(() => {
+      if (initialSketch.value === key && !lineArt.value.has(key)) initialSketch.value = null
+    }, SKETCH_MAX_WAIT)
+  })
+}
 let lineArtStarted = false
 let lineArtSize = ''
 function setLineArt(key: string, on: boolean) {
@@ -281,6 +298,7 @@ function select(next: number, automatic = false) {
 // 訪客自己切換校區（點分頁、鍵盤、拖曳、點旁邊的卡）：換完記住；自動輪播與內容更新不走這裡。
 function pick(next: number) {
   const previous = current.value?.key
+  paused.value = true
   select(next)
   const key = current.value?.key
   if (key) {
@@ -288,6 +306,19 @@ function pick(next: number) {
     if (key !== previous) countEngagementAction(`campus_${key}`)
   }
 }
+// 在頁首選單選了校：這裡跟著停在那一校（按過播放後再選同一校也算）。還沒捲到過就只換起點，第一次抵達的線稿照常從那一校畫起。
+watch([() => remembered.recall(rememberedKeys.value), () => remembered.picks?.value], ([key]) => {
+  const chosen = orderedCampuses.value.findIndex(campus => campus.key === key)
+  if (chosen < 0) return
+  paused.value = true
+  if (chosen === index.value) return
+  if (drewOnce) { select(chosen); return }
+  index.value = chosen
+  clock.reset()
+  if (initialSketch.value) initialSketch.value = sketchRegistration(current.value!) ? current.value!.key : null
+  refreshLineArt()
+  if (lineArtStarted) void nextTick(limitSketchWait)
+})
 function onKey(event: KeyboardEvent, from: number) {
   const total = orderedCampuses.value.length
   const next = event.key === 'ArrowRight' ? (from + 1) % total
@@ -476,6 +507,10 @@ onMounted(() => {
     } else refreshLineArt()
   }
   const visibilityChanged = () => { hidden.value = document.hidden }
+  // 程式太晚才啟動、樣式已經先讓照片露出來（見 campus-photo-late）：不再蓋回線稿。
+  const firstPhoto = root.value?.querySelector('.photo-card[data-initial-sketch] img')
+  if (firstPhoto && document.documentElement.hasAttribute('data-ivy-motion') && Number(getComputedStyle(firstPhoto).opacity) > 0) initialSketch.value = null
+  mounted.value = true
   paperColour = root.value ? getComputedStyle(root.value).getPropertyValue('--paper').trim() : ''
   skyRgb = readSkyRgb()
   motionChanged()
@@ -489,6 +524,7 @@ onMounted(() => {
     // 第一張與左右預覽卡一起畫好，捲到時先看到線稿
     lineArtStarted = true
     refreshLineArtOnResize()
+    limitSketchWait()
   }, { rootMargin: '800px 0px' })
   if (root.value) preloadObserver.observe(root.value)
   const observer = new IntersectionObserver(entries => {
@@ -554,7 +590,7 @@ onMounted(() => {
 })
 // 淡彩速寫的圖層、多邊形、暫存 canvas 與閒置佇列放在模組層（utils/campusSketch.ts），換頁後不放掉會一直佔著；
 // 先取消上色（暫存 canvas 收回來）再一起清
-onBeforeUnmount(() => { dispose(); clock.destroy(); stopUncovered(); develop?.cancel(); releaseSketches() })
+onBeforeUnmount(() => { dispose(); clearTimeout(lateSketchTimer); clock.destroy(); stopUncovered(); develop?.cancel(); releaseSketches() })
 </script>
 
 <template>
@@ -601,7 +637,7 @@ onBeforeUnmount(() => { dispose(); clock.destroy(); stopUncovered(); develop?.ca
             v-for="(campus, i) in orderedCampuses" :key="campus.key"
             class="photo-card" :class="{ 'is-current': i === index, 'is-neighbor': Math.abs(offset(i)) === 1, 'is-repositioning': repositioning.has(i) }"
             :style="{ '--offset': offset(i) }" :data-art="lineArt.has(campus.key) ? 'line' : undefined"
-            :data-initial-sketch="initialSketch === campus.key ? '' : undefined"
+            :data-initial-sketch="initialSketch === campus.key ? (mounted ? 'ready' : '') : undefined"
             tabindex="-1" :aria-hidden="i !== index" :inert="Math.abs(offset(i)) > 1"
             :role="i === index ? undefined : 'button'" :aria-label="i === index ? undefined : `選擇${campus.name}`"
             draggable="false" @click.capture="onPhotoClick($event, i)"
@@ -656,7 +692,7 @@ onBeforeUnmount(() => { dispose(); clock.destroy(); stopUncovered(); develop?.ca
           <svg class="icon" aria-hidden="true"><use href="#i-map-pin" /></svg>
           <a :href="campusMapUrl(current)" :data-track-action="`map_${current.key}`" :aria-label="`${current.address}，在 Google 地圖開啟（另開分頁）`" target="_blank" rel="noopener noreferrer">{{ current.address }}</a>
         </div>
-        <div class="contact-row"><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg><a class="phone" :href="`tel:${current.phone}`">{{ current.phone }}</a></div>
+        <div class="contact-row"><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg><a class="phone" :href="telHref(current.phone)">{{ current.phone }}</a></div>
         <!-- 沒有的社群不出現（2026-11-04 TA 檢視）：原本缺 LINE 時寫「LINE · 待園方提供」，是上線前給審稿的字，
              10-29 選單已拿掉同樣的字。後台填了 LINE 網址就會出現「Line」（2026-11-12 使用者要求由「LINE 好友」改短）；不要拿義華的 LINE 代填。 -->
         <div class="social-slot">
@@ -771,6 +807,9 @@ onBeforeUnmount(() => { dispose(); clock.destroy(); stopUncovered(); develop?.ca
 /* JS 由 head 啟用：第一張線稿尚未載好時保留紙底；無 JS 照常顯示照片。 */
 html[data-ivy-motion] .photo-card[data-initial-sketch]{background:var(--paper)}
 html[data-ivy-motion] .photo-card[data-initial-sketch] img{opacity:0;transition:none}
+/* 保底：程式一直沒啟動（慢網路、載入失敗）時，5 秒後照片自己露出來。 */
+html[data-ivy-motion] .photo-card[data-initial-sketch=""] img{animation:campus-photo-late .4s 5s forwards}
+@keyframes campus-photo-late{to{opacity:1}}
 @media(prefers-reduced-motion:reduce),(forced-colors:active){
   html[data-ivy-motion] .photo-card[data-initial-sketch] img{opacity:1}
 }
@@ -946,12 +985,23 @@ html[data-ivy-motion] .photo-card[data-initial-sketch] img{opacity:0;transition:
 }
 /* 288 以下分頁只剩 43px，校名連左右 3px 內距放不下，改成可換行後會斷成兩行；內距看不見，拿掉就維持一行。 */
 @media(max-width:300px){.campus-tab-label{padding-inline:0}}
+/* 五個圓點加播放鈕要 296px；更窄時（摺疊機外螢幕、頁面放大）播放鈕換到下一列，圓點維持 44px。 */
+@media(max-width:296px){.playback-controls{flex-wrap:wrap;justify-content:center}.gallery-media{--toolbar-height:120px}}
 @media(prefers-reduced-motion:reduce){.campus-gallery *,.campus-gallery *::before,.campus-gallery *::after{transition:none!important;animation:none!important}}
 /* 減少動態時使用者手動開始輪播，進度條照樣前進（改 CSS 動畫前由 JS 逐格寫入，不受上面全面關動畫影響）。 */
 @media(prefers-reduced-motion:reduce){.progress-track>span[data-run]{animation:campus-progress 4s linear forwards paused!important;animation-delay:var(--run-from,0s)!important}.progress-track>span[data-run=playing]{animation-play-state:running!important}}
 @media(forced-colors:active){.photo-card,.round-button,.pagination,.booking-link{border:1px solid CanvasText}.campus-tabs button[aria-selected=true],.page-dot[aria-pressed=true]{outline:2px solid Highlight}.progress-track{background:CanvasText}}
 @media(forced-colors:active){.campus-tab-figure{visibility:hidden}.campus-tabs button[aria-selected=true] .campus-tab-label::after{background:Highlight}}
 @media(forced-colors:active){.photo-card .sketch-canvas{display:none}.photo-card.is-sketch img,.photo-card[data-art=line] img{opacity:1;-webkit-mask:none;mask:none}}
+/* 列印：只印目前這一校的照片，不管進場動畫走到哪一步；線稿畫布與播放控制不印。 */
+@media print{
+  .gallery-toolbar,.photo-card .sketch-canvas,.photo-card:not(.is-current){display:none!important}
+  .gallery-track{height:auto}
+  .photo-card.is-current{position:static;width:100%;height:auto;margin:0;transform:none}
+  html .photo-card.is-current[class] img{height:auto;max-height:9cm;opacity:1!important;animation:none!important;-webkit-mask:none!important;mask:none!important}
+  .gallery-viewport{width:var(--card-width);margin-inline:auto}
+  .campus-details,.gallery-heading{break-inside:avoid}
+}
 /* 舊版 Safari（iOS 15）的後備，2026-11-13：只在不支援的瀏覽器成立，其他瀏覽器畫面不變。說明見 styles.css 檔尾、tests/legacy-safari-20261113.spec.ts。 */
 @supports not (color:color-mix(in oklch,red,blue)){.campus-panorama.campus-gallery{--selected:var(--background)}}
 @supports not (container-type:inline-size){@media(max-width:490px){.social-row:has(> :nth-child(4)){display:grid;grid-template-columns:repeat(2,minmax(0,max-content));column-gap:28px}}}

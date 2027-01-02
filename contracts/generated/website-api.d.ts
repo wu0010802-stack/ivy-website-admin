@@ -3652,7 +3652,7 @@ export interface paths {
         put?: never;
         /**
          * Cancel Visit Request
-         * @description 本文可省略；有填原因就記在案件歷程。
+         * @description 本文可省略；有填原因就記在案件歷程。requested_by_parent＝家長要求取消，由同仁代按。
          */
         post: operations["cancel_visit_request_api_website_v1_admin_visit_requests__visit_request_id__cancel_post"];
         delete?: never;
@@ -3917,8 +3917,29 @@ export interface paths {
         /**
          * Remove Visit Exception
          * @description 取消休假：重開因休假關閉的時段、依規則補上當天場次；手動關閉的不動。
+         *     已經寄出的停課通知收不回，回應列出要去電說明的家長。
          */
         delete: operations["remove_visit_exception_api_website_v1_admin_visit_schedule__campus_key__exceptions__exception_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/website/v1/admin/visit-schedule/{campus_key}/exceptions/{exception_id}/notified-visits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Notified Visits
+         * @description 取消休假前的試算：哪些家長已收到那天的停課通知，取消後要去電說明照常參觀。
+         */
+        get: operations["list_notified_visits_api_website_v1_admin_visit_schedule__campus_key__exceptions__exception_id__notified_visits_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -4692,6 +4713,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/website/v1/public/visit-manage/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * End Parent Session
+         * @description 管理頁「結束並清除這台裝置的登入」：登出並忘記這台裝置記住的預約（只登出的話，從預約頁的提示列
+         *     又能直接打開）。不動預約本身與修改連結。
+         */
+        delete: operations["end_parent_session_api_website_v1_public_visit_manage_session_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/website/v1/public/visit-remembered": {
         parameters: {
             query?: never;
@@ -4709,7 +4751,7 @@ export interface paths {
         post?: never;
         /**
          * Forget Remembered Visit
-         * @description 「不是我」：這台裝置不再記住預約。只清 cookie，不動預約本身與修改連結。
+         * @description 「不是我」：這台裝置不再記住預約。這台裝置登入的是同一筆時一起登出；不動預約本身與修改連結。
          */
         delete: operations["forget_remembered_visit_api_website_v1_public_visit_remembered_delete"];
         options?: never;
@@ -7497,7 +7539,10 @@ export interface components {
             /** Campus Key */
             campus_key: string;
             current_mode: components["schemas"]["BookingMode"];
+            holidays?: components["schemas"]["HolidayCheckOut"] | null;
             impact: components["schemas"]["BookingImpactOut"];
+            /** Notify Recipients */
+            notify_recipients?: components["schemas"]["BookingRecipientOut"][] | null;
         };
         /**
          * BookingReadinessReason
@@ -7508,6 +7553,18 @@ export interface components {
             code: string;
             /** Message */
             message: string;
+        };
+        /**
+         * BookingRecipientOut
+         * @description 會收到新預約通知的帳號。
+         */
+        BookingRecipientOut: {
+            /** All Campuses */
+            all_campuses: boolean;
+            /** Display Name */
+            display_name: string | null;
+            /** Email */
+            email: string;
         };
         /** BrowserConversionOut */
         BrowserConversionOut: {
@@ -8419,6 +8476,16 @@ export interface components {
             booked_sessions: number;
             /** Campaign */
             campaign: string;
+            /**
+             * Line Sessions
+             * @default 0
+             */
+            line_sessions: number;
+            /**
+             * Phone Sessions
+             * @default 0
+             */
+            phone_sessions: number;
             /** Sessions */
             sessions: number;
             /** Source */
@@ -8686,6 +8753,16 @@ export interface components {
             booked_rate: number | null;
             /** Booked Sessions */
             booked_sessions: number;
+            /**
+             * Line Sessions
+             * @default 0
+             */
+            line_sessions: number;
+            /**
+             * Phone Sessions
+             * @default 0
+             */
+            phone_sessions: number;
             /** Sessions */
             sessions: number;
             /** Source */
@@ -9738,6 +9815,29 @@ export interface components {
             source_label: string;
             /** Years */
             years: number[];
+        };
+        /**
+         * HolidayCheckOut
+         * @description 開放期間（今天到最遠開放天數）內，國定假日設成休假了沒。
+         *
+         *     系統不另存辦公日曆，只知道各校匯入過的：unset 是別校已匯入、這校還沒設休假的日子；
+         *     years_not_imported 是這校完全沒匯入過的年度，那幾年有哪些假日要先匯入才知道。
+         */
+        HolidayCheckOut: {
+            /**
+             * Date From
+             * Format: date
+             */
+            date_from: string;
+            /**
+             * Date To
+             * Format: date
+             */
+            date_to: string;
+            /** Unset */
+            unset: components["schemas"]["UnsetHolidayOut"][];
+            /** Years Not Imported */
+            years_not_imported: number[];
         };
         /** HolidayIn */
         HolidayIn: {
@@ -11347,6 +11447,36 @@ export interface components {
              * Format: time
              */
             end_time: string;
+            /**
+             * Slot Date
+             * Format: date
+             */
+            slot_date: string;
+            /**
+             * Start Time
+             * Format: time
+             */
+            start_time: string;
+        };
+        /**
+         * NotifiedVisitOut
+         * @description 這天的停課通知已經寄給家長、預約仍是已確認的案件：取消休假後要去電說明照常參觀。
+         */
+        NotifiedVisitOut: {
+            /**
+             * End Time
+             * Format: time
+             */
+            end_time: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Parent Name */
+            parent_name: string;
+            /** Phone */
+            phone: string;
             /**
              * Slot Date
              * Format: date
@@ -12972,6 +13102,18 @@ export interface components {
             campus_key: string;
             /** Campus Name */
             campus_name: string;
+            /** Campus Phone */
+            campus_phone?: string | null;
+            /**
+             * Can Modify
+             * @default true
+             */
+            can_modify: boolean;
+            /**
+             * Day Closed
+             * @default false
+             */
+            day_closed: boolean;
             /**
              * End Time
              * Format: time
@@ -13853,6 +13995,16 @@ export interface components {
             /** Withdraw Reason Category */
             withdraw_reason_category?: ("抽中公幼／非營利" | "改讀其他私立幼兒園" | "搬家／距離因素" | "費用考量" | "家庭照顧安排改變" | "孩子健康／適應因素" | "課程／環境有疑慮" | "未註明／聯絡不上") | null;
         };
+        /** UnsetHolidayOut */
+        UnsetHolidayOut: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Name */
+            name: string;
+        };
         /** UserCapabilitiesRequest */
         UserCapabilitiesRequest: {
             /** Capabilities */
@@ -14164,6 +14316,8 @@ export interface components {
         VisitExceptionRemovedOut: {
             /** Created Slots */
             created_slots: number;
+            /** Notified Visits */
+            notified_visits?: components["schemas"]["NotifiedVisitOut"][];
             /** Reopened Slots */
             reopened_slots: number;
         };
@@ -14245,6 +14399,11 @@ export interface components {
         VisitRequestCancelRequest: {
             /** Reason */
             reason?: string | null;
+            /**
+             * Requested By Parent
+             * @default false
+             */
+            requested_by_parent: boolean;
         };
         /** VisitRequestCreate */
         VisitRequestCreate: {
@@ -22934,6 +23093,42 @@ export interface operations {
             };
         };
     };
+    list_notified_visits_api_website_v1_admin_visit_schedule__campus_key__exceptions__exception_id__notified_visits_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path: {
+                campus_key: string;
+                exception_id: string;
+            };
+            cookie?: {
+                ivy_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotifiedVisitOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_visit_slot_usage_api_website_v1_admin_visit_slot_usage_get: {
         parameters: {
             query: {
@@ -24371,6 +24566,7 @@ export interface operations {
             path?: never;
             cookie?: {
                 ivy_parent_session?: string | null;
+                ivy_visit_remember?: string | null;
             };
         };
         requestBody: {
@@ -24399,9 +24595,43 @@ export interface operations {
             };
         };
     };
-    get_remembered_visit_api_website_v1_public_visit_remembered_get: {
+    end_parent_session_api_website_v1_public_visit_manage_session_delete: {
         parameters: {
             query?: never;
+            header?: {
+                "X-Ivy-Parent"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                ivy_parent_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_remembered_visit_api_website_v1_public_visit_remembered_get: {
+        parameters: {
+            query?: {
+                /** @description 只是送單前後核對，畫面沒有顯示那一列：不計入顯示次數 */
+                check?: boolean;
+            };
             header?: {
                 "X-Ivy-Parent"?: string | null;
             };
@@ -24448,6 +24678,7 @@ export interface operations {
             path?: never;
             cookie?: {
                 ivy_visit_remember?: string | null;
+                ivy_parent_session?: string | null;
             };
         };
         requestBody?: never;

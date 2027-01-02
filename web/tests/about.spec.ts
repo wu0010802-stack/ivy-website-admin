@@ -274,7 +274,7 @@ describe('一路走來：年份里程表、一校一站', () => {
     expect(component).toContain('wash: campus && !blend ? responsiveImage(`campus-line-art-${item.key}-wash`, SKETCH_SIZES) : null')
     expect(template).toContain(`<figure v-if="item.campus && item.ink" class="abh-sketch" :class="{ 'is-blend': item.blend }" data-draw>`)
     expect(template).toContain(':alt="`${item.campus.name}校舍的手繪圖`"')
-    expect(template).toContain('<a :href="`tel:${item.campus.phone.replace(/[^0-9+]/g, \'\')}`">')
+    expect(template).toContain('<a :href="telHref(item.campus.phone)">')
     // 2026-11-12 使用者：「只要學校就好 不用校園特色」——各校校園探索的場景照不放在這頁（完整的在環境頁）
     expect(code).not.toMatch(/tourScenes|responsiveTourImage|abh-scenes/)
     expect(cssCode).not.toContain('abh-scenes')

@@ -10,17 +10,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.deps import get_current_user, get_db_session
 from app.auth.models import User
-from app.auth.permissions import require_scope
-from app.booking import consent, readiness, service
+from app.auth.permissions import campus_scope, has_capability, require_scope
+from app.booking import consent, holidays, readiness, service
+from app.common.contact_phone import checked_contact_phone
+from app.common.timezones import today_local
 from app.operations import audit_service
 from app.booking.models import BookingMode
 from app.notifications import line_parent, line_pnp
+from app.notifications.service import get_notification_recipients
 from app.booking.schemas import (
     BookingConfigOut,
     BookingConfigUpdateRequest,
     BookingImpactOut,
     BookingReadinessOut,
     BookingReadinessReason,
+    BookingRecipientOut,
+    HolidayCheckOut,
     PrivacyNoticeOut,
     PublicBookingConfigOut,
     has_control_chars,
@@ -60,6 +65,14 @@ async def update_booking_config(
     await _campus_or_404(db, campus_key)
     config = await service.get_or_create_config(db, campus_key, for_update=True)
     before = service.config_snapshot(config)
+    try:
+        phone = checked_contact_phone(payload.phone, config.phone)
+    except ValueError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=[{"loc": ["body", "phone"], "msg": str(exc), "type": "value_error"}],
+        ) from exc
 
     try:
         await service.update_config(
@@ -67,7 +80,7 @@ async def update_booking_config(
             config,
             mode=payload.mode,
             line_url=payload.line_url,
-            phone=payload.phone,
+            phone=phone,
             external_url=payload.external_url,
             message=payload.message,
             expected_version=payload.expected_version,
@@ -128,6 +141,17 @@ async def get_booking_readiness(
     config = await service.get_or_create_config(db, campus_key)
     blockers = await readiness.data_blockers(db, campus_key, config)
     impact = await readiness.impact(db, campus_key, config)
+    holiday_check = await holidays.check_open_period(
+        db, campus_key, today=today_local(), max_advance_days=config.max_advance_days
+    )
+    recipients = None
+    if has_capability(current_user, "booking.manage"):
+        recipients = [
+            BookingRecipientOut(
+                email=user.email, display_name=user.display_name, all_campuses=campus_scope(user) is None
+            )
+            for user in await get_notification_recipients(db, campus_key)
+        ]
     await db.commit()
     return BookingReadinessOut(
         campus_key=campus_key,
@@ -137,6 +161,8 @@ async def get_booking_readiness(
             for mode, reasons in blockers.items()
         },
         impact=BookingImpactOut(**impact),
+        holidays=HolidayCheckOut(**holiday_check),
+        notify_recipients=recipients,
     )
 
 

@@ -440,7 +440,7 @@ function openDayNotice() {
           <template v-if="tab === 'calendar'">
             <!-- 鍵盤與讀屏的順序：月曆 → 當天名單 → 每週固定場次；寬螢幕名單排到右欄，順序不變。 -->
             <div class="calendar__area"><div class="calendar__board" :class="{ 'is-setup': rulesFirst }">
-              <WeeklySessionsCard v-if="campusFilter && rulesFirst" ref="sessionsCard" class="calendar__rules" :campus-key="campusFilter" :can-manage="canManage" :can-configure-booking="canConfigureBooking" @saved="load()" @mode="otherMode = $event" @day-link="revealPanel" />
+              <WeeklySessionsCard v-if="campusFilter && rulesFirst" ref="sessionsCard" class="calendar__rules" :campus-key="campusFilter" :can-manage="canManage" :can-configure-booking="canConfigureBooking" @saved="load()" @mode="otherMode = $event" @day-link="revealPanel" @import-holidays="holidayOpen = true" />
               <div class="calendar__main">
                 <p v-if="otherMode" class="hint calendar__mode">官網目前是「{{ BOOKING_MODE_LABELS[otherMode] ?? otherMode }}」，家長看不到這些場次。<router-link v-if="canConfigureBooking" :to="`/booking?campus=${encodeURIComponent(campusFilter)}`">到各校預約方式</router-link></p>
                 <div class="toolbar calendar__toolbar">
@@ -512,7 +512,7 @@ function openDayNotice() {
               </div>
               <!-- 讀取失敗時不給當天面板：場次與休假都不知道，停止、恢復、加開、設休假都可能做錯（2026-12-16）。 -->
               <DayPanel v-if="campusFilter && !error" ref="dayPanel" class="calendar__detail" :day="selectedDay" :campus-key="campusFilter" :slots="selectedSlots" :holiday="holidays.get(selectedDay) ?? null" :can-manage="canManage" :can-handle="canHandle" :attendance-busy="attendanceBusy" :opens-until="opensUntil" :pending="loadedFor !== showing" @changed="load()" @notify="openDayNotice" @attendance="markAttendance" @book="openBooking" @step="(days) => showDay(addDays(selectedDay, days))" />
-              <WeeklySessionsCard v-if="campusFilter && rulesFirst === false" ref="sessionsCard" class="calendar__rules" :campus-key="campusFilter" :can-manage="canManage" :can-configure-booking="canConfigureBooking" @saved="load()" @mode="otherMode = $event" @day-link="revealPanel" />
+              <WeeklySessionsCard v-if="campusFilter && rulesFirst === false" ref="sessionsCard" class="calendar__rules" :campus-key="campusFilter" :can-manage="canManage" :can-configure-booking="canConfigureBooking" @saved="load()" @mode="otherMode = $event" @day-link="revealPanel" @import-holidays="holidayOpen = true" />
             </div></div>
             <ClosureDialog v-if="canManage" v-model="closureOpen" :campus-keys="visibleCampusKeys" :default-campus="campusFilter" :fixed="closureFixed" @done="load()" />
             <HolidayImportDialog v-if="canManage" v-model="holidayOpen" :campus-keys="visibleCampusKeys" :default-campus="campusFilter" @done="load()" />

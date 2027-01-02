@@ -20,6 +20,11 @@ const FETCH_TIMEOUT_MS = 8000
 // 不改成一律先回上一份：API 正常時約 100ms 內就驗證完，編輯剛發布的內容要立刻看得到。
 export const STALE_AFTER_MS = 800
 
+// 沒有上一份內容、又剛等到逾時：這段時間內直接回失敗（2027-01-01）。錯誤頁自己也會讀一次內容，
+// 不擋的話訪客要再等滿 8 秒才看得到各校電話。很快就失敗的（後端重啟中拒絕連線）不算，下一次照樣立刻重試。
+const TIMEOUT_COOLDOWN_MS = 3000
+const SLOW_FAILURE_MS = 2000
+
 interface CachedSite {
   base: string
   etag: string | null
@@ -32,12 +37,14 @@ interface CachedSite {
 // 看到的是上一版官網而不是 503。只存在這個程序的記憶體：web 重啟後第一次
 // 請求仍須 API 可用。
 let cached: CachedSite | null = null
+let timedOut: { base: string; at: number } | null = null
 let inflight: { base: string; promise: Promise<PublishedSite>; startedAt: number } | null = null
 
 /** 測試用：清掉快取與進行中的請求。 */
 export function resetPublishedSiteCache(): void {
   cached = null
   inflight = null
+  timedOut = null
 }
 
 async function fetchPublishedSite(base: string): Promise<PublishedSite> {
@@ -62,12 +69,19 @@ export async function loadPublishedSite(config: { websiteEnv: string; websiteApi
   }
   const base = config.websiteApiInternalBase
   if (cached?.base === base && Date.now() - cached.checkedAt < PUBLISHED_SITE_TTL_MS) return cached.site
+  if (cached?.base !== base && timedOut?.base === base && Date.now() - timedOut.at < TIMEOUT_COOLDOWN_MS) {
+    throw createError({ statusCode: 503, statusMessage: '網站內容服務暫時無法使用' })
+  }
   // 同時進來的請求共用同一次讀取，過期瞬間不會一起打 API。
   if (inflight?.base !== base) {
-    const promise = fetchPublishedSite(base).finally(() => {
+    const startedAt = Date.now()
+    const promise = fetchPublishedSite(base).catch((error: unknown) => {
+      if (Date.now() - startedAt >= SLOW_FAILURE_MS) timedOut = { base, at: Date.now() }
+      throw error
+    }).finally(() => {
       if (inflight?.promise === promise) inflight = null
     })
-    inflight = { base, promise, startedAt: Date.now() }
+    inflight = { base, promise, startedAt }
   }
   try {
     if (cached?.base !== base) return await inflight.promise

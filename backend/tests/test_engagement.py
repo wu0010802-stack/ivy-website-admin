@@ -141,9 +141,9 @@ async def test_admin_summary(admin_client, minghua_client, public_client):
         {"id": "garden-2", "title": None, "visits": 1, "previous_visits": 0, "median_active_ms": 8_000, "read_rate": 0.0},
     ]
     assert body["sources"] == [
-        {"source": "direct", "sessions": 1, "booked_sessions": 0, "booked_rate": 0.0},
-        {"source": "facebook", "sessions": 1, "booked_sessions": 1, "booked_rate": 1.0},
-        {"source": "search", "sessions": 1, "booked_sessions": 0, "booked_rate": 0.0},
+        {"source": "direct", "sessions": 1, "booked_sessions": 0, "booked_rate": 0.0, "phone_sessions": 0, "line_sessions": 0},
+        {"source": "facebook", "sessions": 1, "booked_sessions": 1, "booked_rate": 1.0, "phone_sessions": 0, "line_sessions": 0},
+        {"source": "search", "sessions": 1, "booked_sessions": 0, "booked_rate": 0.0, "phone_sessions": 0, "line_sessions": 0},
     ]
 
     conversion = {(row["kind"], row["page"], row["key"]): row for row in body["conversion"]}
@@ -271,8 +271,8 @@ async def test_journey_campaigns_device_and_trend(admin_client, public_client, d
     assert {"pages": ["home", "admission"], "sessions": 1, "rate": 0.3333} in journey["paths"]
 
     assert body["campaigns"] == [
-        {"campaign": "open-day", "source": "facebook", "sessions": 2, "booked_sessions": 1, "booked_rate": 0.5},
-        {"campaign": "line-oct", "source": "line", "sessions": 1, "booked_sessions": 0, "booked_rate": 0.0},
+        {"campaign": "open-day", "source": "facebook", "sessions": 2, "booked_sessions": 1, "booked_rate": 0.5, "phone_sessions": 0, "line_sessions": 0},
+        {"campaign": "line-oct", "source": "line", "sessions": 1, "booked_sessions": 0, "booked_rate": 0.0, "phone_sessions": 0, "line_sessions": 0},
     ]
 
     assert len(body["daily"]) == 7
@@ -291,7 +291,7 @@ async def test_journey_campaigns_device_and_trend(admin_client, public_client, d
     assert desktop["device"] == "desktop"
     assert (desktop["totals"]["visits"], desktop["totals"]["sessions"]) == (2, 2)
     assert [row["page"] for row in desktop["pages"]] == ["about", "news"]
-    assert desktop["campaigns"] == [{"campaign": "line-oct", "source": "line", "sessions": 1, "booked_sessions": 0, "booked_rate": 0.0}]
+    assert desktop["campaigns"] == [{"campaign": "line-oct", "source": "line", "sessions": 1, "booked_sessions": 0, "booked_rate": 0.0, "phone_sessions": 0, "line_sessions": 0}]
     assert (await admin_client.get(f"{ADMIN_URL}?days=7&device=tablet")).status_code == 422
     # 紀錄只留 90 天：選 90 天沒有完整的上一期。
     ninety = (await admin_client.get(f"{ADMIN_URL}?days=90")).json()
@@ -594,3 +594,20 @@ async def test_admin_route_uses_the_configured_stats_start(app, admin_client, db
     body = (await admin_client.get(f"{ADMIN_URL}?days=28")).json()
     assert body["since"] == (today - timedelta(days=2)).isoformat()
     assert len(body["daily"]) == 3 and body["totals"]["sessions"] == 1
+
+
+@pytest.mark.asyncio
+async def test_sources_and_campaigns_count_contact_clicks(public_client, admin_client):
+    """廣告帶來的家長在只能來電或傳 LINE 的學校按了聯絡方式：來源表與活動代碼表要看得到，而且不算預約。"""
+    phone, line, neither = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
+    for session, actions in (
+        (phone, {"contact_phone_minghua": 2}), (phone, {"contact_phone_renwu": 1}),
+        (line, {"contact_line_renwu": 1}), (neither, {}),
+    ):
+        body = _visit(session=session, source="ads", page="visit", campus="minghua", actions=actions, campaign="ig-minghua")
+        assert (await public_client.post(URL, json=body)).status_code == 204
+
+    body = (await admin_client.get(f"{ADMIN_URL}?days=7")).json()
+    counts = {"sessions": 3, "booked_sessions": 0, "booked_rate": 0.0, "phone_sessions": 1, "line_sessions": 1}
+    assert body["sources"] == [{"source": "ads", **counts}]
+    assert body["campaigns"] == [{"campaign": "ig-minghua", "source": "ads", **counts}]

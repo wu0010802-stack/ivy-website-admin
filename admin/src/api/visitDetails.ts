@@ -19,11 +19,13 @@ export function isAnonymizedCase(detail: Pick<VisitRequestFullOut, 'anonymized'>
  * 後端會去掉空白與各種連字號再檢查（booking/schemas.py 的 _PHONE_STRIP_RE），這裡去掉同一組字：
  * 原本只去 -、－，從別處貼來的「0912–345–678」（en dash）後端收、這裡卻按不了儲存（2026-10-13）。
  * 官網預約表單（web/app/utils/visit-form.ts）用的也是這一組。全形數字換成半形（後端照收，2026-12-24）。
+ * 括號、點、隱形的方向字元也去掉，國碼 +886／00886／886 換回 09（2027-01-01）。
  */
 export function normalizePhoneInput(value: string): string {
   return value
-    .replace(/[\s\-\u2010-\u2015\u2212\uFF0D\u3000]/g, '')
-    .replace(/[０-９]/g, (digit) => String.fromCharCode(digit.charCodeAt(0) - 0xfee0))
+    .replace(/[\s\-\u2010-\u2015\u2212\uFF0D\u3000().（）．\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g, '')
+    .replace(/[０-９＋]/g, (digit) => String.fromCharCode(digit.charCodeAt(0) - 0xfee0))
+    .replace(/^(?:\+|00)?8860?9/, '09')
 }
 
 export function phoneError(value: string): string {

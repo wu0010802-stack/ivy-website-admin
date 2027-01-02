@@ -45,7 +45,9 @@ describe('預約月曆：沒選日期就送出只標一顆', () => {
     expect([...host.querySelectorAll<HTMLInputElement>('input[aria-invalid="true"]')].map((input) => input.value)).toEqual(['2026-11-09'])
     app!.unmount(); app = null; document.body.innerHTML = ''
     host = await mountPicker({ modelValue: '', invalid: false })
-    expect(host.querySelectorAll('input[aria-invalid]')).toHaveLength(0)
+    expect(host.querySelectorAll('input[aria-invalid="true"]')).toHaveLength(0)
+    // 明寫 false：不寫的話瀏覽器會把必填未選的 radio 當成無效。
+    expect(host.querySelectorAll('input[aria-invalid="false"]')).toHaveLength(host.querySelectorAll('input').length)
     expect(host.querySelector('fieldset')!.classList.contains('is-invalid')).toBe(false)
   })
 
@@ -133,20 +135,20 @@ describe('選單「找到你的校園」', () => {
     expect(header).not.toContain('@focus="menuCampusKey = c.key"')
     // Safari 點按鈕不會給焦點，手機也沒有滑過，要靠 click；點了另外記住這一校（2026-11-16，cookie ivy_campus）。
     expect(header).toContain('@click="chooseMenuCampus(c.key)"')
-    expect(header).toMatch(/function chooseMenuCampus\(key: string\) \{\s*menuCampusKey\.value = key/)
+    expect(header).toMatch(/function chooseMenuCampus\(key: string\) \{[^}]*remembered\.remember\(key, campusKeys\.value\)/)
     const css = read('../app/assets/css/studio.css')
     const rules = css.split('\n').filter((line) => line.includes('#menu-campuses'))
     expect(rules.length).toBeGreaterThan(0)
     expect(css).not.toContain('#menu-campuses a')
     // 沒有底盤、沒有滑過／選中的反白方塊：選中只加深字色、校名畫底線。
-    const block = css.slice(css.indexOf('#menu-campuses {display:grid'), css.indexOf('.menu-socials {display:flex'))
+    const block = css.slice(css.indexOf('#menu-campuses {display:flex'), css.indexOf('.menu-socials {display:flex'))
     expect(block).not.toMatch(/background:var\(/)
     expect(block).toContain('#menu-campuses button.is-active>span {text-decoration:underline')
   })
 
   it('參觀專線只出現選中那一校的電話，跟著上面五校切換（2026-11-13）', () => {
     // 11-12 改成五校並列，11-13 使用者要只出現那間分校的電話。
-    expect(template).toContain(':href="`tel:${menuPhone.number}`"')
+    expect(template).toContain(':href="telHref(menuPhone.number)"')
     expect(template).toContain('<small>{{ menuPhone.note }}</small><strong>{{ menuPhone.number }}</strong>')
     expect(template).not.toContain('campusPhones')
     expect(header).toContain("? { number: contactCampus.value.phone?.trim() ?? '', note: `${contactCampus.value.name}參觀專線` }")

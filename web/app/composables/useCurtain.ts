@@ -40,6 +40,14 @@ export function useCurtain(
 
   const clamp = (n: number) => Math.max(0, Math.min(1, n))
 
+  // 擦完只做記號、不設 inert（2027-01-01）：inert 會把整章從讀屏拿掉，Shift+Tab 也回不去。
+  // 焦點進到已經擦掉的內容時由 onFocusIn 捲回看得到的位置；背景影片看這個記號停播（DayExperience）。同值不寫。
+  const CLOSED_AT = 0.995
+  function setClosed(panel: HTMLElement, closed: boolean) {
+    const value = closed ? 'closed' : 'open'
+    if (panel.dataset.curtain !== value) panel.dataset.curtain = value
+  }
+
   // 捲動時由共用排程傳入這一幀的 scrollY（utils/scrollFrame.ts）：前一道簾幕剛寫完 clip-path，
   // 這裡再讀 window.scrollY 會逼整頁同步重排。measure 裡直接呼叫時版面剛量過，讀現值即可。
   function update(scrollY = window.scrollY) {
@@ -52,7 +60,7 @@ export function useCurtain(
       lastProgress = null
       panel.style.clipPath = ''
       edge?.value?.(panel, null, screen)
-      panel.inert = false
+      setClosed(panel, false)
       onProgress?.(null, screen)
       return
     }
@@ -61,7 +69,7 @@ export function useCurtain(
     lastProgress = progress
     // edge 接手時由它自己寫 clip-path（遮罩底下仍要裁掉，否則被遮掉的地方還會吃到點擊）
     if (!edge?.value?.(panel, progress, screen)) panel.style.clipPath = `inset(0 0 ${(progress * screen).toFixed(1)}px 0)`
-    if (panel.inert !== (progress >= 0.995)) panel.inert = progress >= 0.995
+    setClosed(panel, progress >= CLOSED_AT)
     onProgress?.(progress, screen)
   }
 
@@ -95,12 +103,26 @@ export function useCurtain(
 
   // 下層用負邊距疊在 panel 底下，幾何上已經在視窗內，鍵盤 Tab 過去時瀏覽器不會捲動，焦點就藏在還沒擦掉的 panel 後面
   // （2026-12-24，手機的五校第一個分頁）。等瀏覽器自己捲完再看：還被蓋住就捲到這道簾幕擦完的位置。滑鼠、觸控點擊不動。
+  // 反過來，焦點（Shift+Tab、讀屏往回讀）進到 panel 裡已經擦掉的部分：捲回還沒開始擦的位置。
   function onFocusIn(event: FocusEvent) {
     const target = event.target
-    if (!(target instanceof HTMLElement) || trackRef.value?.contains(target) || !target.matches(':focus-visible')) return
+    if (!(target instanceof HTMLElement) || !target.matches(':focus-visible')) return
+    // 瀏覽器自己捲的位置不知道簾幕，可能只露出一半或壓在頁首底下，所以看焦點進來之前有沒有擦掉
+    const wiped = (lastProgress ?? 0) > 0
     requestAnimationFrame(() => {
       if (disposed || rootRef.value?.dataset.motion !== 'on' || document.activeElement !== target) return
       const progress = clamp((window.scrollY - start) / distance)
+      const panel = panelRef.value
+      if (panel && trackRef.value?.contains(target)) {
+        const rect = target.getBoundingClientRect()
+        const clear = Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0
+        if (!wiped || (progress < CLOSED_AT && rect.top >= clear && rect.bottom <= (1 - progress) * screen)) return
+        // panel 黏住時自己的高度不變：焦點在 panel 裡的位置加上 track 頂端，就是它原本在文件裡的位置
+        const own = panel.getBoundingClientRect()
+        const top = start + screen - own.height
+        window.scrollTo(0, Math.floor(Math.max(top, Math.min(start, top + rect.top - own.top - (screen - rect.height) / 2))))
+        return
+      }
       if (progress < 1 && target.getBoundingClientRect().top < (1 - progress) * screen) window.scrollTo(0, Math.ceil(start + distance))
     })
   }

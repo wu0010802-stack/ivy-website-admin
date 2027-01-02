@@ -8,6 +8,7 @@ import { publicCopy } from './public-copy'
 //
 // - page：home｜admission｜visit（預約頁的個資說明）｜privacy（隱私權政策）｜curriculum（特色教學頁）｜about（關於常春藤頁）
 //   ｜environment（常春藤環境頁，看校園探索的草稿）｜news（最新消息列表頁）
+//   news 加 article=<id> 是那一則的單篇頁
 // - viewport=mobile：在頁面中間放一個手機寬度的 iframe 載入同一個預覽
 //   （iframe 內帶 embed=1，不再顯示工具列），看得到真正的手機斷行與裁切
 // - date=YYYY-MM-DD：用哪一天判斷消息與活動的上架／下架日期，預設台北今天
@@ -52,10 +53,21 @@ export function previewDate(query: Query, today: string): string {
   return Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value ? today : value
 }
 
+/**
+ * 預覽裡的消息連結（/news、/news/<id>）改開同一份草稿的預覽（2027-01-01）：公開頁只讀已發布的內容，
+ * 還沒發布的那一則是 404，最新消息關閉時還會跳回首頁。回傳換好的參數；不是消息連結回 null。
+ */
+export function previewNewsQuery(pathname: string, search: string, query: Query): Record<string, string | undefined> | null {
+  const match = /^\/news(?:\/([^/]+))?\/?$/.exec(pathname)
+  if (!match) return null
+  const keep = Object.fromEntries(['date', 'viewport', 'embed', 'live'].map((key) => [key, text(query[key]) || undefined]))
+  return { ...keep, page: 'news', article: match[1] ? decodeURIComponent(match[1]) : undefined, campus: new URLSearchParams(search).get('campus') ?? undefined }
+}
+
 /** 手機 iframe 的網址：同一個預覽（頁面、校區、日期），加 embed=1、拿掉 viewport。 */
 export function previewFrameSrc(query: Query): string {
   const params = new URLSearchParams()
-  for (const key of ['page', 'campus', 'date']) {
+  for (const key of ['page', 'article', 'campus', 'date']) {
     const value = text(query[key])
     if (value) params.set(key, value)
   }

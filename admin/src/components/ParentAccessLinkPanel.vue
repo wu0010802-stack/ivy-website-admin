@@ -22,6 +22,8 @@ const props = defineProps<{
   // 該校有沒有設定寄信（預約設定 parent_email_enabled）。null＝讀不到或還在讀，
   // 文案照「可能會寄」寫，不誤判成沒設定。
   emailEnabled?: boolean | null
+  // 該校是不是自選場次：不是的話家長開連結不能改場次，只能修改資料與取消。null＝讀不到，照可以改寫。
+  canReschedule?: boolean | null
   // 場次已經開始、還沒標到場（2026-12-24）：寄送端一律略過，不能請櫃台按「重寄」、也不能說會寄到信箱。
   visitStarted?: boolean
 }>()
@@ -118,7 +120,7 @@ async function copy() {
   <div class="access">
     <p class="settings-row__label">家長管理連結</p>
     <!-- 補登的案件家長沒有自己送出過，不寫「家長已收到」；寄信沒設定時也不提信箱。 -->
-    <p class="hint">家長可以用這條連結改場次、修改資料或取消（{{ deadlineHours ? `${parentDeadlineLabel(deadlineHours)}截止` : '截止時間依本校預約設定' }}）。</p>
+    <p class="hint">家長可以用這條連結{{ canReschedule === false ? '修改資料或取消' : '改場次、修改資料或取消' }}（{{ deadlineHours ? `${parentDeadlineLabel(deadlineHours)}截止` : '截止時間依本校預約設定' }}）。{{ canReschedule === false ? '本校目前沒有開放線上選場次，要改時間請家長來電，由您在這一頁改期。' : '' }}</p>
     <p v-if="mailOff" class="hint access__mail-off">尚未設定寄信，請產生連結後用簡訊或 LINE 交給家長。</p>
     <p v-else-if="visitStarted && email && status === 'confirmed'" class="hint access__mail-off">參觀時間已過，不會再寄信；需要的話請直接把連結交給家長。</p>
 

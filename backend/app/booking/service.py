@@ -109,6 +109,17 @@ async def get_or_create_config(
     return config
 
 
+def _message_after_switch(config: BookingConfig, mode: BookingMode, message: str | None) -> str | None:
+    """各種預約方式共用同一個說明欄。自選場次切進或切出時，這次沒改過的說明是替原本的方式寫的
+    （例如開放後表單上還寫「線上預約即將開放」），拿掉；改成暫停時則要求重寫，因為暫停一定要有說明。"""
+    unchanged = (message or "").strip() == (config.message or "").strip()
+    if mode == config.mode or BookingMode.SLOTS not in (mode, config.mode) or not unchanged:
+        return message
+    if mode == BookingMode.PAUSED and (message or "").strip():
+        raise readiness.ModeNotReady([readiness.PAUSED_MESSAGE_STALE])
+    return None
+
+
 async def update_config(
     db: AsyncSession,
     config: BookingConfig,
@@ -125,6 +136,7 @@ async def update_config(
     if config.version != expected_version:
         raise ConfigVersionConflict()
 
+    message = _message_after_switch(config, mode, message)
     # 不符啟用條件丟 readiness.ModeNotReady（逐條列出原因）。
     await readiness.check_update(
         db, config, mode=mode, line_url=line_url, phone=phone, external_url=external_url, message=message

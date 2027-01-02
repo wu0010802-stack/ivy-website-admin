@@ -67,6 +67,17 @@ export function admissionHiddenLocation(location: string): string {
   return location.replace(/#.*$/, '').replace(/\/admission(?=\?|$)/, '/')
 }
 
+/** 舊站「活動分享」的去處是最新消息；後台關閉最新消息時改去首頁的孩子的一天，不轉兩次（2027-01-01）。 */
+export function isLegacyNewsPath(url: string): boolean {
+  const key = normalizeLegacyPath(url.split('?', 1)[0]!)
+  return Boolean(key && LEGACY_REDIRECTS[key] === '/news')
+}
+
+/** 最新消息關閉時的去處：把算好的 Location 的 /news 換成首頁的孩子的一天，主機與查詢字串照留。 */
+export function newsHiddenLocation(location: string): string {
+  return `${location.replace(/\/news(?=\?|$)/, '/')}#life`
+}
+
 /** 解碼、NFC、小寫、去掉結尾斜線；解不開的百分比編碼回 null（不轉）。 */
 export function normalizeLegacyPath(pathname: string): string | null {
   let decoded: string

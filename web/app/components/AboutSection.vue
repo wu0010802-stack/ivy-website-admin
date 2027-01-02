@@ -4,6 +4,8 @@ import { plainTitle } from '~/utils/page-content'
 import type { AboutContent } from '~/types/site-content'
 import { useCurtain, useRelayProgress } from '~/composables/useCurtain'
 import { aboutCopy } from '~/utils/about-copy'
+import { homeAboutBody } from '~/utils/about-content'
+import { taipeiIsoDate } from '~/utils/taipei-date'
 
 const props = defineProps<{ about: AboutContent }>()
 const expanded = ref(false)
@@ -12,7 +14,9 @@ const expanded = ref(false)
 // @media (scripting: none)。不用 head 的 noscript 樣式：公開頁的 CSP 只放行登記過的 inline 內容（tests/script-csp.spec.ts）；
 // 不支援這個媒體查詢的舊瀏覽器維持原狀。
 // 摘要＝第一段的第一句；內文可以換行分段（2026-11-04，規則在 utils/about-copy.ts）。
-const copy = computed(() => aboutCopy(props.about.bodyText))
+const copy = computed(() => aboutCopy(homeAboutBody(props.about.bodyText, Number.parseInt(taipeiIsoDate(), 10))))
+// 一句一塊：窄螢幕或字放大時在兩句之間換行，不從句子中間斷開。
+const titleParts = computed(() => plainTitle(props.about.title).split(/\s+/).filter(Boolean))
 const hasMore = computed(() => Boolean(copy.value.rest || copy.value.more.length))
 // 2026-09-23 起只放一張圓角照片（原本主照＋小照疊放）；資料仍是陣列，取第一張。
 const photo = computed(() => props.about.photos[0])
@@ -58,7 +62,7 @@ useCurtain(rootEl, trackEl, panelEl, 'belief', useRelayProgress(panelEl))
           <div class="belief-layout" :class="{ 'has-since': about.sinceLabel }">
             <div class="belief-main">
               <p v-if="about.sinceLabel" class="belief-since" lang="en">{{ about.sinceLabel }}</p>
-              <h2 id="about-title">{{ plainTitle(about.title) }}</h2>
+              <h2 id="about-title"><template v-for="(part, i) in titleParts" :key="i">{{ i ? ' ' : '' }}<span>{{ part }}</span></template></h2>
               <!-- 內文包成一格：桌機 .belief-main 是 subgrid（SINCE／標題／內文三列），分段後的段落若各佔一列，
                    會被跨列的照片撐出大段空白。 -->
               <div class="belief-copy">

@@ -19,7 +19,7 @@ import type { Pigment } from '~/utils/watercolor'
 
 const props = defineProps<{ page: CurriculumPageContent }>()
 
-// 班別與年齡同入學資訊頁：當年 9 月 1 日前滿幾歲（utils/admission-classes.ts）。
+// 班別與年齡同入學資訊頁：當年 9 月 1 日（含）以前滿幾歲（utils/admission-classes.ts）。
 // 顏料團一歲比一歲大（scale），數字也跟著長。標語與說明在後台。
 const YEARS = [
   { age: 2, name: '幼幼班', pigment: 'mint', scale: 0.6 },
@@ -193,7 +193,7 @@ useWatercolor(root)
             <p class="cur-year-name"><b>{{ year.name }}</b></p>
             <h3>「{{ year.motto }}」</h3>
             <p>{{ year.text }}</p>
-            <small>當年 9 月 1 日前滿 {{ year.age }} 歲</small>
+            <small>當年 9 月 1 日（含）以前滿 {{ year.age }} 歲</small>
           </li>
         </ol>
       </div>

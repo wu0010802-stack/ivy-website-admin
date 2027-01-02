@@ -10,6 +10,7 @@ import VisitCalendarView from '../views/VisitCalendarView.vue'
 import { api } from '../api/client'
 import { useAuthStore } from '../stores/auth'
 import { testUser } from './fixtures'
+import { boxText } from './visitCaseKit'
 import { staffLabelById, visitSourceLabel, formatShortSlotWhen, visitDisplay, visitDisplayStatus, visitStatus } from '../api/labels'
 import { NAV_GROUPS } from '../router/nav'
 import type { RevisionHistoryHandle } from '../composables/useContentItem'
@@ -264,7 +265,7 @@ describe('2026-10-02 接待工作流 UX', () => {
       const wrapper = await mountDetail(confirmedCase())
       const prompt = vi.spyOn(ElMessageBox, 'prompt').mockRejectedValue('cancel' as never)
       await wrapper.find('.detail__cancel').trigger('click')
-      expect(String(prompt.mock.calls[0]![0])).toContain('家長沒來請改用上方的「沒來」')
+      expect(boxText(prompt.mock.calls[0]![0])).toContain('家長沒來請改用上方的「沒來」')
     })
 
     it('頁首和列表同一種說法：預約時間已過・尚未確認到場；確認時間和送出同一分鐘不重複列', async () => {

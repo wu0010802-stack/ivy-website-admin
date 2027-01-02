@@ -7,6 +7,7 @@ from typing import Callable
 
 from pydantic import BaseModel
 
+from app.common.contact_phone import checked_contact_phone
 from app.content.page_schemas import AboutPagePayload, CurriculumPagePayload, EnvironmentPagePayload
 from app.content.schemas import (
     AdmissionContentPayload,
@@ -232,6 +233,8 @@ def _booking_publish_blocker(payload: dict) -> str | None:
 
     2026-10-02 起官網預約不用勾選同意，同意條款文字不再顯示，也不再檢查
     （2026-10-08 欄位本身拿掉，見 BookingContentPayload）。"""
+    if blank := _booking_cta_blocker(payload):
+        return blank
     texts = [payload.get("privacy_title", "")]
     for section in payload.get("privacy_sections", []):
         texts += [section.get("heading", ""), section.get("body", "")]
@@ -318,6 +321,19 @@ def _public_site_meta(payload: dict, today: str) -> dict:
     return {**view, "page_seo": page_seo}
 
 
+def _require_filled(fields: tuple[tuple[str, str], ...], where: str) -> Callable[[dict], str | None]:
+    """官網直接拿來顯示、沒有內建文字可退的欄位：存草稿照常放行，空白時只擋發布。"""
+
+    def blocker(payload: dict) -> str | None:
+        blank = [label for key, label in fields if not str(payload.get(key) or "").strip()]
+        return f"{'、'.join(blank)}不能空白，{where}，請填寫後再發布" if blank else None
+
+    return blocker
+
+
+_booking_cta_blocker = _require_filled((("cta_label", "預約按鈕（中文）"),), "官網每一頁的預約按鈕會沒有文字")
+
+
 _CAMPUS_PROFILE_REQUIRED = (("name", "校名"), ("district", "行政區"), ("address", "地址"), ("phone", "參觀專線"))
 
 
@@ -349,6 +365,22 @@ def _campus_tour_publish_blocker(payload: dict) -> str | None:
     return None
 
 
+class FieldProblem(ValueError):
+    """存檔時某個欄位不合格；路由回 422，格式和欄位驗證相同。"""
+
+    def __init__(self, field_name: str, message: str) -> None:
+        self.field_name = field_name
+        super().__init__(message)
+
+
+def _check_campus_phone(payload: dict, previous: dict | None) -> dict:
+    stored = (previous or {}).get("phone")
+    try:
+        return {**payload, "phone": checked_contact_phone(payload["phone"], stored)}
+    except ValueError as exc:
+        raise FieldProblem("phone", str(exc)) from exc
+
+
 @dataclass(frozen=True)
 class ContentKindConfig:
     payload_model: type[BaseModel]
@@ -365,6 +397,9 @@ class ContentKindConfig:
     extract_media_refs: Callable[[dict], list[MediaRef]] = field(default=lambda payload: [])
     # 存草稿前的伺服器端調整（新 payload, 上一版 payload 或 None）→ 新 payload。
     before_save: Callable[[dict, dict | None], dict] = field(default=lambda payload, previous: payload)
+    # 編輯存檔時只針對「這次改到」的欄位做的檢查（新 payload, 上一版 payload 或 None）→ 新 payload；不合格丟
+    # FieldProblem。還原舊版不走這裡：舊資料要能原樣還原。
+    check_edit: Callable[[dict, dict | None], dict] = field(default=lambda payload, previous: payload)
     # 發布前檢查；回傳字串代表不能發布的原因。
     publish_blocker: Callable[[dict], str | None] = field(default=lambda payload: None)
     # 公開 API 輸出前的過濾（例如依上下架日期），參數是 payload 與台北
@@ -381,7 +416,10 @@ class ContentKindConfig:
 
 CONTENT_KIND_REGISTRY: dict[str, ContentKindConfig] = {
     "home_about": ContentKindConfig(
-        HomeAboutPayload, shared_only=True, extract_media_refs=_extract_home_about_media_refs
+        HomeAboutPayload,
+        shared_only=True,
+        extract_media_refs=_extract_home_about_media_refs,
+        publish_blocker=_require_filled((("title", "標題"),), "首頁「關於常春藤」會沒有標題"),
     ),
     "home_hero": ContentKindConfig(
         HomeHeroPayload,
@@ -394,9 +432,16 @@ CONTENT_KIND_REGISTRY: dict[str, ContentKindConfig] = {
         SiteMetaPayload,
         shared_only=True,
         extract_media_refs=_extract_site_meta_media_refs,
+        publish_blocker=_require_filled(
+            (("title", "網站標題"), ("description", "網站描述")), "首頁在搜尋結果與分享連結上會沒有標題或說明"
+        ),
         public_view=_public_site_meta,
     ),
-    "home_campus_board": ContentKindConfig(HomeCampusBoardPayload, shared_only=True),
+    "home_campus_board": ContentKindConfig(
+        HomeCampusBoardPayload,
+        shared_only=True,
+        publish_blocker=_require_filled((("section_title", "標題"),), "首頁五校區塊會沒有標題"),
+    ),
     "booking_content": ContentKindConfig(
         BookingContentPayload,
         shared_only=True,
@@ -437,6 +482,7 @@ CONTENT_KIND_REGISTRY: dict[str, ContentKindConfig] = {
         CampusProfilePayload,
         shared_only=False,
         extract_media_refs=_extract_campus_profile_media_refs,
+        check_edit=_check_campus_phone,
         publish_blocker=_campus_profile_publish_blocker,
         public_view=_public_without_retired(CampusProfilePayload),
     ),

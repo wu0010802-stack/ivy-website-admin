@@ -65,6 +65,9 @@ async function mountFilledForm() {
   for (const name of ['ResponsivePicture', 'NuxtLink', 'VisitRememberedNotice', 'VisitDatePicker', 'PrivacyNoticeDialog', 'VisitCalendarActions', 'VisitLineNotify']) app.component(name, Stub)
   app.mount(host)
   await settle()
+  // 2027-01-01 起家長碰了表單才載入驗證；什麼時候載入另見 visit-form-20270101.spec.ts。
+  host.querySelector('form')!.dispatchEvent(new Event('focusin'))
+  await settle()
 }
 const pressSubmit = async () => { host.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true })); await settle() }
 const botCheck = () => host.querySelector('.visit-turnstile')!

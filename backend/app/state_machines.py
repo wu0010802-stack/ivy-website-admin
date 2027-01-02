@@ -44,7 +44,7 @@ VISIT_REQUEST = StateMachine(
                    guard="後台補登（電話、LINE、親自到園）"),
         Transition("confirmed", "cancelled", "app.booking.workflow_service:cancel",
                    guard="已取消再取消是冪等的（直接回傳、不寫歷程）；未到場、已到場不能取消",
-                   effects="寫 cancelled_at、cancel_reason；撤銷家長連結；通知園方；有場次才寄取消信；名額釋出"),
+                   effects="寫 cancelled_at、cancel_reason；撤銷家長連結；通知園方；場次還沒開始才寄取消信；名額釋出"),
         Transition("confirmed", "no_show", "app.booking.workflow_service:mark_no_show",
                    guard="場次開始後才能標；家長事先說不來走取消",
                    effects="撤銷家長連結；名額仍占用"),

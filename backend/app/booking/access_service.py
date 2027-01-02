@@ -322,6 +322,16 @@ def session_id_of(raw_session_token: str) -> str:
     return _hash(raw_session_token)
 
 
+async def revoke_session(db: AsyncSession, raw_session_token: str, visit_request_id: uuid.UUID | None = None) -> bool:
+    """撤銷這台裝置的家長 session（修改連結與其他裝置不動）。帶 visit_request_id 時只在屬於那一筆才撤銷。
+    回傳有沒有撤銷到。"""
+    filters = [ParentSession.id == _hash(raw_session_token), ParentSession.revoked_at.is_(None)]
+    if visit_request_id is not None:
+        filters.append(ParentSession.visit_request_id == visit_request_id)
+    result = await db.execute(update(ParentSession).where(*filters).values(revoked_at=datetime.now(timezone.utc)))
+    return bool(result.rowcount)
+
+
 async def parent_session_active(db: AsyncSession, raw_session_token: str, visit_request_id: uuid.UUID) -> bool:
     """這個 session 現在還有效、而且屬於這個案件。家長異動先在鎖外驗過 session，取得案件列鎖之後
     要再驗一次（2026-10-13 審查）：園方在這段空檔換發連結、更正 Email 或撤銷存取並 commit 後，
