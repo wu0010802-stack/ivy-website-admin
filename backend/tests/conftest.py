@@ -25,6 +25,7 @@ from app.common.ratelimit import RateLimiter
 from app.common.timezones import today_local
 from app.config import Settings
 from app.db import Base
+from app import main as main_module
 from app.main import create_app
 from tests.route_cache import install as install_route_cache
 
@@ -129,17 +130,23 @@ async def app():
     )
 
 
-def freeze_rate_limit_clock(app) -> None:
-    """把 app 的限流器換成凍結時鐘的版本。
-
-    限流是固定窗口加權近似：一連串請求若剛好跨過窗口邊界，前一窗的次數會被
-    打折，「打到上限再多一次」的測試就會在某些秒數誤放行（test_traffic 曾在
-    main CI 這樣紅過）。要數到上限的測試先呼叫這個，所有請求落在同一個窗口，
-    結果不隨執行時間改變。"""
+def _frozen_rate_limiter(engine, secret) -> RateLimiter:
     frozen = time.time()
-    app.state.rate_limiter = RateLimiter(
-        app.state.rate_limit_engine, app.state.settings.session_secret, clock=lambda: frozen
-    )
+    return RateLimiter(engine, secret, clock=lambda: frozen)
+
+
+# 測試建的 app 一律用凍結時鐘的限流器（2027-01-02）。限流是固定窗口加權近似：一連串請求若剛好跨過
+# 窗口邊界，前一窗的次數會被打折，「打到上限再多一次」的測試就會在某些秒數誤放行。原本要數到上限的
+# 測試各自呼叫 freeze_rate_limit_clock，漏掉的遇到整點就紅、擋下 main 的部署。要讓時間前進的測試
+# 自己換限流器或時鐘（見 test_rate_limits.py、test_secfix_auth.py）。
+main_module.RateLimiter = _frozen_rate_limiter
+
+
+def freeze_rate_limit_clock(app) -> None:
+    """把 app 的限流器換成凍結在「現在」的版本：所有請求落在同一個窗口，結果不隨執行時間改變。
+
+    測試建的 app 預設已經凍結；自己改過時鐘、要重新對到現在時才需要呼叫。"""
+    app.state.rate_limiter = _frozen_rate_limiter(app.state.rate_limit_engine, app.state.settings.session_secret)
 
 
 # 每個測試前清空的表：ORM 的全部資料表，只留五校 seed。直接取自 metadata，新增資料表
