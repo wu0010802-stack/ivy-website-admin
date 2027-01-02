@@ -14,6 +14,23 @@ Google OAuth 的 API 變數、公開 callback、管理員資格及 migration 順
 - 後台：<https://www.ivykidschool.com/admin/>
 - Railway 網址：<https://web-production-04caa.up.railway.app/>（部署 smoke 與過渡期使用，robots 全擋；轉址與收尾見 `docs/website-admin/migration-checklist.md`「切換後待辦」）
 
+## 2027-01-02 全站品質檢查的修正（第一批 main `f9b2c0ba`、PR #211 main `b73c9cfc`；已部署）
+
+內容見根目錄 README 2027-01-01 段落。沒有 migration、沒有新的環境變數，不需先備份；API 只多選填欄位與兩個端點。要回退可以直接切回上一個映像。
+
+使用者同意後分兩次上線：
+
+- **第一批**（恢復部署關卡、收緊 Meta 像素來源）：兩個提交先在 PR 分支上全綠，再把 main 快轉到 `f9b2c0ba`（[run 53220370057](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/53220370057)，第一次就全綠）。
+- **PR #211**（其餘修正）：merge commit `b73c9cfc`（[run 53222560217](https://github.com/wu0010802-stack/ivy-website-admin/actions/runs/53222560217)）。**第一次有一項後端測試失敗，部署被擋下**：測試連續打到登入上限時剛好跨過 30 分鐘的計數整點。和這次的程式無關，只重跑那一組就通過並部署；測試改成不受執行時間影響（PR #214）。
+
+正式站唯讀檢查（兩次部署前後同一支腳本，只發 GET、不登入、擋掉統計與第三方）：
+
+- `/release.json` 的 base_commit 先後是 `f9b2c0ba`、`b73c9cfc`；`/api/website/v1/health` 正常；官網與後台 21 個網址的狀態碼、五校預約設定、公開內容種類都和部署前相同（`/news` 轉回首頁、`/anniversary` 是 404，後台關閉中）。
+- 首頁、預約頁、義華校預約頁、關於頁、後台登入頁在 1440、390 沒有 JS 錯誤或水平溢出；SEO 檢查通過。
+- 新行為在正式站確認：首頁五校選過學校就停住、沒選過照常輪播；各校預約頁標題帶校名；電話連結只有數字；極端日期回 422；`/活動分享` 一次轉到底；CSP 只放行 Meta 的兩個網址。
+- **上線後要在後台做**：更新隱私權政策（等這一版上線才正確）、匯入 2027 年國定假日（以前匯入過、又要開週末場次的學校要再匯入一次）。
+- **沒驗證**：登入正式後台；真的信箱與 LINE 收到的內容；iPhone、Safari、Firefox 實機。
+
 ## 2026-12-24 招生統計打開先看招生進度（PR #204，main `e8f568fb`；已部署）
 
 內容見根目錄 README 2026-12-23 段落。沒有 migration、沒有新的環境變數，不需先備份；API 只多端點、欄位與選填參數。要回退可以直接切回上一個映像。
