@@ -160,6 +160,7 @@ Node 用 `.nvmrc` 的版本（22.x），系統預設版本可能不同；後端�
 - 頁首預約鈕全站一種：金色滿高色塊，手機退回膠囊；預約頁本身不放。
 - 頁首捲過 40px 收成深綠膠囊：`SiteHeader.vue` 的 `PILL_PAGES` 任何寬度都收，其他頁只在 900px 以下收。
 - `/about` 桌機手機是**同一份 DOM**（`AboutContent.vue`），現行版是 11-12 的「紅磚上的常春藤」；DESIGN.md 裡翻頁、畫冊、卡紙疊的舊章節不再適用。章節 id `story`、`whole-child`、`hope`、`voices` 不改（目次與後台預覽會用）。
+- 30 週年頁（`/anniversary`）首屏是紀念影片的放映區（`AnniversaryFilm.vue`）：按了才播、播放時整頁關燈、直拿播直式版；舊的 30 秒開場動畫與 `AnniversaryIntro.vue` 已拿掉。影片、預告、封面由 `scripts/build-anniversary-film.py` 產生到 `web/public/assets/anniversary-film/`（單檔 < 50 MB），時間軸的素材另由 `build-anniversary-media.py` 產生到 `assets/anniversary/`，兩個資料夾不要混。影片的製作程式在 `design/anniversary-film-*`，成品不進版控。
 - `web/` 的預約表單會真的送出（`POST /api/website/v1/public/visit-requests`）；凍結原型的表單只是示範。
 
 ## 驗證工具的本機繞法
